@@ -197,7 +197,8 @@ struct apple_cio {
  * @tb: USB4 domain and software connection manager
  * @nhi: NHI struct
  * @nhi_base: NHI registers
- * @pdf_base: PDF (Protocol Defined Field) configuration registers
+ * @pdf_base: PDF (Protocol Defined Field) configuration registers, or NULL
+ *            on CIO v2 which has no separate PDF aperture
  * @tx_irqs: Transmit ring interrupts indexed by HopID
  * @rx_irqs: Receive ring interrupts indexed by HopID
  * @tx_irq_names: Names of the transmit ring interrupts
@@ -453,7 +454,9 @@ static void apple_nhi_ring_configure(struct tb_ring *ring, u32 flags, u32 e2e_fl
 
 		sof_eof_mask = ring->sof_mask << 16 | ring->eof_mask;
 		writel(sof_eof_mask, options + 4);
-		writel(sof_eof_mask, anhi->pdf_base + ring->hop * APPLE_CIO_NHI_PDF_STRIDE);
+		if (anhi->pdf_base)
+			writel(sof_eof_mask,
+			       anhi->pdf_base + ring->hop * APPLE_CIO_NHI_PDF_STRIDE);
 	}
 
 	/*
@@ -520,12 +523,15 @@ static int apple_nhi_probe(struct platform_device *pdev)
 	}
 	apple_tunable_apply(anhi->nhi_base, tunable);
 
+	/* CIO v2 (e.g. t6041) has no separate PDF register aperture. */
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "pdf");
-	anhi->pdf_base = devm_ioremap_resource(&pdev->dev, res);
-	if (IS_ERR(anhi->pdf_base)) {
-		ret = dev_err_probe(&pdev->dev, PTR_ERR(anhi->pdf_base),
-				    "Unable to map PDF regs\n");
-		goto err;
+	if (res) {
+		anhi->pdf_base = devm_ioremap_resource(&pdev->dev, res);
+		if (IS_ERR(anhi->pdf_base)) {
+			ret = dev_err_probe(&pdev->dev, PTR_ERR(anhi->pdf_base),
+					    "Unable to map PDF regs\n");
+			goto err;
+		}
 	}
 
 	ret = apple_nhi_probe_irqs(anhi);
