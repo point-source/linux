@@ -35,7 +35,7 @@ and trackpad die). Use the 544 tree only.
 
 Check that the installed DTB has the tunnels:
 
-    dtc -I dtb -O dts /boot/dtb-<ver>/apple/t6041-j614c.dtb 2>/dev/null | grep -E "pcie@1c[567]0000000|usb4_[012]_pcie ="
+    scripts/dtc/dtc -I dtb -O dts /boot/dtb-<ver>/apple/t6041-j614c.dtb 2>/dev/null | grep -E "pcie@1c[567]0000000|usb4_[012]_pcie ="
 
 Expect three `pcie@1c…` nodes and three aliases.
 
