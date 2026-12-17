@@ -39,3 +39,16 @@ Use this together with `README-target.md` and the DT patch `0001-arm64-dts-apple
 1. Boot with the DT patch and the kboot acio-parent change (see README-target.md), with the display and dock connected after boot.
 2. Capture `dmesg` from both thunderbolt and pcie-apple, plus `lspci -tv`.
 3. If the root port comes up but nothing enumerates below it, look at items 1–3 first.
+
+## Also from the run25 trace (the full write-up is in the master Mac's `~/usb4-traces/replug-run25/ANALYSIS-run25.md`)
+
+- **PDF:** CIO v2 has no PDF block. The T6041 ADT has no range at the T8132-style pdf address. macOS's only SOF/EOF write is RX ring options +0x14 = 0xffffffff, and it starts only ring 0. So making "pdf" optional in thunderbolt/apple.c is correct. macOS acks IRQ status 0xd0000 with 0x0fffffff, where Linux acks only BIT(idx).
+- **RID2SID:** after enumeration, macOS writes one entry per DMA endpoint below the root port: index = SID = 1..n, value = BIT(31) | sid<<16 | rid. Bridges get no entry. Linux's bus-keyed SIDs (the DT maps buses 0-127) should also work.
+- **DP tunnel (the 12 s teardown):**
+  - The 12 s comes from `TB_DPRX_TIMEOUT` in tunnel.c.
+  - macOS completes DPRX polling before it does any crossbar or PHY work.
+  - In USB4 mode there is no lane switch. macOS only programs a DP PLL (atc-phy reg blocks [7]/[8]) plus a few enables.
+  - macOS routes atc0's dpxbar to **DPIN0 (bit 0)**, not to the DP PHY (bit 8) that `apple_dpxbar_set_t602x` uses.
+  - "Failed to get dp-phy: -517" is EPROBE_DEFER from `devm_phy_optional_get("dp-phy")` in dcp.c.
+  - In macOS, DCPEXT0 drove atc0. The Linux DT ties dispext0 to HDMI and atc0 to dcpext1.
+- **Unplug:** no register teardown, only power-gating. On replug, the full port init is redone from reset values.
