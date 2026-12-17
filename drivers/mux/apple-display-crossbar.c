@@ -36,6 +36,7 @@
 #define T602X_FIFO_RD_UNK_EN 0x02c
 #define T602X_REG_030 0x030
 #define T602X_REG_034 0x034
+#define T602X_REG_038 0x038
 
 #define T602X_REG_804_STAT 0x804 // status of 0x004
 #define T602X_REG_810_STAT 0x810 // status of 0x014
@@ -139,6 +140,18 @@ static inline void dpxbar_clear32(struct apple_dpxbar *xbar, u32 reg, u32 clear)
 	dpxbar_mask32(xbar, reg, clear, 0);
 }
 
+/*
+ * T602x and later: the select fields in T602X_REG_030 and the per-output
+ * enable bits (DPPHY = bit 8, DPIN1 = bit 4, DPIN0 = bit 0) follow the
+ * CROSSBAR_MUX_CTRL / ATC_* layout of the older crossbars.
+ *
+ * The DPPHY sequence is the one this driver has always used for DP alt mode
+ * and HDMI. The DPIN sequence (USB4 DP tunnelling, the crossbar output that
+ * feeds the host router's DP IN adapter) follows register writes observed in
+ * m1n1 hypervisor traces of macOS driving a DP tunnel from dispext0 on a
+ * T6041: +04, +14 and +24 clear the dispext/output bit, +08, +18, +28 set it,
+ * +34 = 0, then +00, +0c, +1c, +38, +2c are set.
+ */
 static int apple_dpxbar_set_t602x(struct mux_control *mux, int state)
 {
 	struct apple_dpxbar *dpxbar = mux_chip_priv(mux->chip);
@@ -147,6 +160,8 @@ static int apple_dpxbar_set_t602x(struct mux_control *mux, int state)
 	unsigned int mux_state;
 	unsigned int dispext_bit;
 	unsigned int dispext_bit_en;
+	u32 mux_mask, mux_set, atc_bit;
+	bool dpphy = index == MUX_DPPHY;
 	bool enable, was_active, now_active;
 	int ret = 0;
 
@@ -164,6 +179,32 @@ static int apple_dpxbar_set_t602x(struct mux_control *mux, int state)
 		mux_state = state;
 		enable = true;
 	} else {
+		return -EINVAL;
+	}
+
+	switch (index) {
+	case MUX_DPPHY:
+		mux_mask = CROSSBAR_MUX_CTRL_DPPHY_SELECT0 |
+			   CROSSBAR_MUX_CTRL_DPPHY_SELECT1;
+		mux_set = FIELD_PREP(CROSSBAR_MUX_CTRL_DPPHY_SELECT0, mux_state) |
+			  FIELD_PREP(CROSSBAR_MUX_CTRL_DPPHY_SELECT1, mux_state);
+		atc_bit = ATC_DPPHY;
+		break;
+	case MUX_DPIN0:
+		mux_mask = CROSSBAR_MUX_CTRL_DPIN0_SELECT0 |
+			   CROSSBAR_MUX_CTRL_DPIN0_SELECT1;
+		mux_set = FIELD_PREP(CROSSBAR_MUX_CTRL_DPIN0_SELECT0, mux_state) |
+			  FIELD_PREP(CROSSBAR_MUX_CTRL_DPIN0_SELECT1, mux_state);
+		atc_bit = ATC_DPIN0;
+		break;
+	case MUX_DPIN1:
+		mux_mask = CROSSBAR_MUX_CTRL_DPIN1_SELECT0 |
+			   CROSSBAR_MUX_CTRL_DPIN1_SELECT1;
+		mux_set = FIELD_PREP(CROSSBAR_MUX_CTRL_DPIN1_SELECT0, mux_state) |
+			  FIELD_PREP(CROSSBAR_MUX_CTRL_DPIN1_SELECT1, mux_state);
+		atc_bit = ATC_DPIN1;
+		break;
+	default:
 		return -EINVAL;
 	}
 
@@ -194,43 +235,58 @@ static int apple_dpxbar_set_t602x(struct mux_control *mux, int state)
 
 		dpxbar_clear32(dpxbar, T602X_FIFO_RD_UNK_EN, prev_dispext_bit);
 		dpxbar_clear32(dpxbar, T602X_FIFO_WR_DPTX_CLK_EN, prev_dispext_bit);
-		dpxbar_clear32(dpxbar, T602X_REG_00C, prev_dispext_bit_en);
-
-		dpxbar_clear32(dpxbar, T602X_REG_01C, 0x100);
+		if (dpphy) {
+			dpxbar_clear32(dpxbar, T602X_REG_00C, prev_dispext_bit_en);
+			dpxbar_clear32(dpxbar, T602X_REG_01C, ATC_DPPHY);
+		} else {
+			dpxbar_clear32(dpxbar, T602X_REG_00C, prev_dispext_bit);
+			dpxbar_clear32(dpxbar, T602X_REG_01C, atc_bit);
+			dpxbar_clear32(dpxbar, T602X_REG_038, atc_bit);
+		}
 
 		dpxbar_clear32(dpxbar, T602X_FIFO_WR_UNK_EN, prev_dispext_bit);
 		dpxbar_clear32(dpxbar, T602X_REG_018, prev_dispext_bit_en);
 
-		dpxbar_clear32(dpxbar, T602X_FIFO_RD_N_CLK_EN, 0x100);
+		dpxbar_clear32(dpxbar, T602X_FIFO_RD_N_CLK_EN, atc_bit);
 
 		dpxbar_set32(dpxbar, T602X_FIFO_WR_N_CLK_EN, prev_dispext_bit);
-		dpxbar_set32(dpxbar, T602X_REG_014, 0x4);
-
-		dpxbar_set32(dpxbar, FIFO_RD_PCLK1_EN, 0x100);
+		if (dpphy) {
+			dpxbar_set32(dpxbar, T602X_REG_014, 0x4);
+			dpxbar_set32(dpxbar, FIFO_RD_PCLK1_EN, ATC_DPPHY);
+		} else {
+			/* Not traced: undo the enable path below. */
+			dpxbar_set32(dpxbar, T602X_REG_014, prev_dispext_bit);
+			dpxbar_set32(dpxbar, T602X_FIFO_RD_PCLK2_EN, atc_bit);
+		}
 
 		dpxbar->selected_dispext[index] = -1;
 	}
 
 	if (enable) {
-		dpxbar_mask32(dpxbar, T602X_REG_030,
-			      GENMASK(23, 20) | GENMASK(11, 8),
-			      (state << 20) | (state << 8));
+		dpxbar_mask32(dpxbar, T602X_REG_030, mux_mask, mux_set);
 		udelay(10);
 
 		dpxbar_clear32(dpxbar, T602X_FIFO_WR_N_CLK_EN, dispext_bit);
-		dpxbar_clear32(dpxbar, T602X_REG_014, 0x4);
+		dpxbar_clear32(dpxbar, T602X_REG_014,
+			       dpphy ? 0x4 : dispext_bit);
 
-		dpxbar_clear32(dpxbar, T602X_FIFO_RD_PCLK2_EN, 0x100);
+		dpxbar_clear32(dpxbar, T602X_FIFO_RD_PCLK2_EN, atc_bit);
 
 		dpxbar_set32(dpxbar, T602X_FIFO_WR_UNK_EN, dispext_bit);
 		dpxbar_set32(dpxbar, T602X_REG_018, dispext_bit_en);
 
-		dpxbar_set32(dpxbar, T602X_FIFO_RD_N_CLK_EN, 0x100);
+		dpxbar_set32(dpxbar, T602X_FIFO_RD_N_CLK_EN, atc_bit);
+		if (!dpphy)
+			dpxbar_clear32(dpxbar, T602X_REG_034, ATC_DPPHY);
+
 		dpxbar_set32(dpxbar, T602X_FIFO_WR_DPTX_CLK_EN, dispext_bit);
 		dpxbar_set32(dpxbar, T602X_REG_00C, dispext_bit);
 
-		dpxbar_set32(dpxbar, T602X_REG_01C, 0x100);
-		dpxbar_set32(dpxbar, T602X_REG_034, 0x100);
+		dpxbar_set32(dpxbar, T602X_REG_01C, atc_bit);
+		if (dpphy)
+			dpxbar_set32(dpxbar, T602X_REG_034, ATC_DPPHY);
+		else
+			dpxbar_set32(dpxbar, T602X_REG_038, atc_bit);
 
 		dpxbar_set32(dpxbar, T602X_FIFO_RD_UNK_EN, dispext_bit);
 
