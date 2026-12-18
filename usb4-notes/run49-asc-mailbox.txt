@@ -1,0 +1,148 @@
+[1797635038.616] [AcioASCTracer@/arm-io/acio-phy-cpu1] RECV: 00100000000c000c:0010010000000000  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x0, INPTR=0x1, EP=0x0
+[1797635038.616] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management] <0x1(HELLO) 00100000000c000c (TYPE=0x1)
+[1797635038.617] [AcioASCTracer@/arm-io/acio-phy-cpu1] SEND: 00200000000c000c:0000000000000000  | EP=0x0
+[1797635038.617] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management] >0x2(HELLO_ACK) 00200000000c000c (TYPE=0x2)
+[1797635038.620] [AcioASCTracer@/arm-io/acio-phy-cpu1] RECV: 0080000000000003:0010120000000000  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x1, INPTR=0x2, EP=0x0
+[1797635038.620] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management]   Adding endpoint #0x0 (management)
+[1797635038.620] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management]   Adding endpoint #0x1
+[1797635038.620] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management] <0x8(EPMap) 0080000000000003 (TYPE=0x8, LAST=0, BASE=0, BITMAP=0x3)
+[1797635038.622] [AcioASCTracer@/arm-io/acio-phy-cpu1] SEND: 0050000100000002:0000000000000000  | EP=0x0
+[1797635038.622] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management]   Starting endpoint #0x1
+[1797635038.622] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management] >0x5(StartEP) 0050000100000002 (TYPE=0x5, EP=0x1, FLAG=2)
+[1797635038.628] [AcioASCTracer@/arm-io/acio-phy-cpu1] SEND: 0080000000000001:0000000000000000  | EP=0x0
+[1797635038.628] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management] >0x8(EPMap_Ack) 0080000000000001 (TYPE=0x8, LAST=0, BASE=0, MORE=1)
+[1797635038.631] [AcioASCTracer@/arm-io/acio-phy-cpu1] RECV: 0088000100000007:0010230000000000  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x2, INPTR=0x3, EP=0x0
+[1797635038.631] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management]   Adding endpoint #0x20
+[1797635038.631] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management]   Adding endpoint #0x21
+[1797635038.631] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management]   Adding endpoint #0x22
+[1797635038.631] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management] <0x8(EPMap) 0088000100000007 (TYPE=0x8, LAST=1, BASE=1, BITMAP=0x7)
+[1797635038.633] [AcioASCTracer@/arm-io/acio-phy-cpu1] SEND: 0088000100000000:0000000000000000  | EP=0x0
+[1797635038.633] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management] >0x8(EPMap_Ack) 0088000100000000 (TYPE=0x8, LAST=1, BASE=1, MORE=0)
+[1797635038.636] [AcioASCTracer@/arm-io/acio-phy-cpu1] RECV: 0010100010007df0:0020350000000001  | OUTCNT=0x2, INCNT=0x0, OUTPTR=0x3, INPTR=0x5, EP=0x1
+[1797635038.636] [AcioASCTracer@/arm-io/acio-phy-cpu1] <ep:01 0010100010007df0 ()
+[1797635038.638] [AcioASCTracer@/arm-io/acio-phy-cpu1] RECV: 0070000000000020:0010450000000000  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x4, INPTR=0x5, EP=0x0
+[1797635038.638] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management] <0x7(None) 0070000000000020 (TYPE=0x7)
+[1797635038.640] [AcioASCTracer@/arm-io/acio-phy-cpu1] SEND: 0050002000000002:0000000000000000  | EP=0x0
+[1797635038.640] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management]   Starting endpoint #0x20
+[1797635038.640] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management] >0x5(StartEP) 0050002000000002 (TYPE=0x5, EP=0x20, FLAG=2)
+[1797635038.642] [AcioASCTracer@/arm-io/acio-phy-cpu1] SEND: 001010038b0c7df0:0000000000000001  | EP=0x1
+[1797635038.642] [AcioASCTracer@/arm-io/acio-phy-cpu1] >ep:01 001010038b0c7df0 ()
+[1797635038.645] [AcioASCTracer@/arm-io/acio-phy-cpu1] SEND: 00b0000000000020:0000000000000000  | EP=0x0
+[1797635038.645] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management] >0xb(SetAPPower) 00b0000000000020 (TYPE=0xb, STATE=0x20)
+[1797635038.648] [AcioASCTracer@/arm-io/acio-phy-cpu1] RECV: 00b0000000000020:0010560000000000  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x5, INPTR=0x6, EP=0x0
+[1797635038.648] [AcioASCTracer@/arm-io/acio-phy-cpu1] [management] <0xb(SetAPPowerAck) 00b0000000000020 (TYPE=0xb, STATE=0x20)
+[1797635038.660] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 00100000000c000b:0010010000000000  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x0, INPTR=0x1, EP=0x0
+[1797635038.660] [AcioASCTracer@/arm-io/acio-cpu1] [management] <0x1(HELLO) 00100000000c000b (TYPE=0x1)
+[1797635038.678] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 00200000000c000c:0000000000000000  | EP=0x0
+[1797635038.678] [AcioASCTracer@/arm-io/acio-cpu1] [management] >0x2(HELLO_ACK) 00200000000c000c (TYPE=0x2)
+[1797635038.681] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0080000000000007:0010120000000000  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x1, INPTR=0x2, EP=0x0
+[1797635038.681] [AcioASCTracer@/arm-io/acio-cpu1] [management]   Adding endpoint #0x0 (management)
+[1797635038.681] [AcioASCTracer@/arm-io/acio-cpu1] [management]   Adding endpoint #0x1
+[1797635038.681] [AcioASCTracer@/arm-io/acio-cpu1] [management]   Adding endpoint #0x2 (aciosyslog)
+[1797635038.681] [AcioASCTracer@/arm-io/acio-cpu1] [management] <0x8(EPMap) 0080000000000007 (TYPE=0x8, LAST=0, BASE=0, BITMAP=0x7)
+[1797635038.683] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000100000002:0000000000000000  | EP=0x0
+[1797635038.683] [AcioASCTracer@/arm-io/acio-cpu1] [management]   Starting endpoint #0x1
+[1797635038.683] [AcioASCTracer@/arm-io/acio-cpu1] [management] >0x5(StartEP) 0050000100000002 (TYPE=0x5, EP=0x1, FLAG=2)
+[1797635038.685] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000200000002:0000000000000000  | EP=0x0
+[1797635038.685] [AcioASCTracer@/arm-io/acio-cpu1] [management]   Starting endpoint #0x2 (aciosyslog)
+[1797635038.685] [AcioASCTracer@/arm-io/acio-cpu1] [management] >0x5(StartEP) 0050000200000002 (TYPE=0x5, EP=0x2, FLAG=2)
+[1797635038.687] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0080000000000001:0000000000000000  | EP=0x0
+[1797635038.687] [AcioASCTracer@/arm-io/acio-cpu1] [management] >0x8(EPMap_Ack) 0080000000000001 (TYPE=0x8, LAST=0, BASE=0, MORE=1)
+[1797635038.689] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0088000100000001:0010230000000000  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x2, INPTR=0x3, EP=0x0
+[1797635038.689] [AcioASCTracer@/arm-io/acio-cpu1] [management]   Adding endpoint #0x20
+[1797635038.689] [AcioASCTracer@/arm-io/acio-cpu1] [management] <0x8(EPMap) 0088000100000001 (TYPE=0x8, LAST=1, BASE=1, BITMAP=0x1)
+[1797635038.691] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0088000100000000:0000000000000000  | EP=0x0
+[1797635038.691] [AcioASCTracer@/arm-io/acio-cpu1] [management] >0x8(EPMap_Ack) 0088000100000000 (TYPE=0x8, LAST=1, BASE=1, MORE=0)
+[1797635038.695] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0010400010009680:0020350000000001  | OUTCNT=0x2, INCNT=0x0, OUTPTR=0x3, INPTR=0x5, EP=0x1
+[1797635038.695] [AcioASCTracer@/arm-io/acio-cpu1] <ep:01 0010400010009680 ()
+[1797635038.696] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0070000000000020:0010450000000000  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x4, INPTR=0x5, EP=0x0
+[1797635038.696] [AcioASCTracer@/arm-io/acio-cpu1] [management] <0x7(None) 0070000000000020 (TYPE=0x7)
+[1797635038.697] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0010400389089680:0000000000000001  | EP=0x1
+[1797635038.697] [AcioASCTracer@/arm-io/acio-cpu1] >ep:01 0010400389089680 ()
+[1797635038.699] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 00b0000000000020:0000000000000000  | EP=0x0
+[1797635038.699] [AcioASCTracer@/arm-io/acio-cpu1] [management] >0xb(SetAPPower) 00b0000000000020 (TYPE=0xb, STATE=0x20)
+[1797635038.701] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0080000050000008:00505a0000000002  | OUTCNT=0x5, INCNT=0x0, OUTPTR=0x5, INPTR=0xa, EP=0x2
+[1797635038.701] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] syslog init: count 8, entrysize 80
+[1797635038.701] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] <0x8(Init) 0080000050000008 (TYPE=0x8, ENTRYSIZE=0x50, COUNT=0x8)
+[1797635038.703] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 001010001000d684:00406a0000000002  | OUTCNT=0x4, INCNT=0x0, OUTPTR=0x6, INPTR=0xa, EP=0x2
+[1797635038.703] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] syslog getbuf (fw): size 0x1 dva 0x1000d684
+[1797635038.703] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] <0x1(GetBuf) 001010001000d684 (TYPE=0x1, SIZE=0x1, DVA=0x1000d684)
+[1797635038.704] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 00b0000000000020:00307a0000000000  | OUTCNT=0x3, INCNT=0x0, OUTPTR=0x7, INPTR=0xa, EP=0x0
+[1797635038.704] [AcioASCTracer@/arm-io/acio-cpu1] [management] <0xb(SetAPPowerAck) 00b0000000000020 (TYPE=0xb, STATE=0x20)
+[1797635038.705] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000000:00208a0000000002  | OUTCNT=0x2, INCNT=0x0, OUTPTR=0x8, INPTR=0xa, EP=0x2
+[1797635038.707] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [main.c:61]#ACIO FW IS READY# FW_VERSION_STRING=AppleCIOFirmwareV2-761.40.2~2051__2026-11-
+[1797635038.708] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000001:00109a0000000002  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x9, INPTR=0xa, EP=0x2
+[1797635038.710] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [main.c:62]FW state=1
+[1797635038.712] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000000:0000000000000002  | EP=0x2
+[1797635038.715] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000001:0000000000000002  | EP=0x2
+[1797635039.704] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000002:0020ac0000000002  | OUTCNT=0x2, INCNT=0x0, OUTPTR=0xa, INPTR=0xc, EP=0x2
+[1797635039.705] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [lane_init.c:194]Entering Phase 1. action=0
+[1797635039.707] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000003:0010bc0000000002  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0xb, INPTR=0xc, EP=0x2
+[1797635039.709] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [lane_init.c:92]Lane init parmas = 0x00000415
+[1797635039.709] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000002:0000000000000002  | EP=0x2
+[1797635039.711] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000003:0000000000000002  | EP=0x2
+[1797635039.754] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000004:0010cd0000000002  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0xc, INPTR=0xd, EP=0x2
+[1797635039.756] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [lane_init.c:388]Entering Phase 2
+[1797635039.759] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000004:0000000000000002  | EP=0x2
+[1797635039.768] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000005:0060d30000000002  | OUTCNT=0x6, INCNT=0x0, OUTPTR=0xd, INPTR=0x3, EP=0x2
+[1797635039.770] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [lane_init.c:441]Entering Phase 3
+[1797635039.771] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000006:0050e30000000002  | OUTCNT=0x5, INCNT=0x0, OUTPTR=0xe, INPTR=0x3, EP=0x2
+[1797635039.773] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [lane_init.c:876]Got AT register 10 = 0x00
+[1797635039.774] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000007:0040f30000000002  | OUTCNT=0x4, INCNT=0x0, OUTPTR=0xf, INPTR=0x3, EP=0x2
+[1797635039.776] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [lane_init.c:945]Got AT register 12. 3 bytes. 0x00 0xb3 0x02
+[1797635039.777] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000000:0030030000000002  | OUTCNT=0x3, INCNT=0x0, OUTPTR=0x0, INPTR=0x3, EP=0x2
+[1797635039.779] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [lane_init.c:1090]Entering Connected
+[1797635039.780] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000001:0020130000000002  | OUTCNT=0x2, INCNT=0x0, OUTPTR=0x1, INPTR=0x3, EP=0x2
+[1797635039.782] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [port_group.c:248]RT Broadcast - LOCAL: gen=2, legacy_speed=1, rs_fec=1
+[1797635039.783] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000002:0010230000000002  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x2, INPTR=0x3, EP=0x2
+[1797635039.784] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [port_group.c:249]usb4=0, l0_en=1, l1_en=1, 3tx=0, 3rx=0
+[1797635039.785] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000005:0000000000000002  | EP=0x2
+[1797635039.790] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000006:0000000000000002  | EP=0x2
+[1797635039.794] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000007:0000000000000002  | EP=0x2
+[1797635039.799] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000000:0000000000000002  | EP=0x2
+[1797635039.806] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000001:0000000000000002  | EP=0x2
+[1797635039.809] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000002:0000000000000002  | EP=0x2
+[1797635040.014] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000003:0020350000000002  | OUTCNT=0x2, INCNT=0x0, OUTPTR=0x3, INPTR=0x5, EP=0x2
+[1797635040.016] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [lane_txffe_tx.c:297]TXFFE TX complete - Lane=1, preset=5
+[1797635040.017] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000004:0020460000000002  | OUTCNT=0x2, INCNT=0x0, OUTPTR=0x4, INPTR=0x6, EP=0x2
+[1797635040.019] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [lane_txffe_tx.c:297]TXFFE TX complete - Lane=0, preset=5
+[1797635040.020] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000005:0010560000000002  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x5, INPTR=0x6, EP=0x2
+[1797635040.023] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [lane_txffe_rx.c:443]TXFFE RX complete - Lane=0, preset=2
+[1797635040.025] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000006:0010670000000002  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x6, INPTR=0x7, EP=0x2
+[1797635040.027] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [lane_txffe_rx.c:443]TXFFE RX complete - Lane=1, preset=5
+[1797635040.028] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000003:0000000000000002  | EP=0x2
+[1797635040.030] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000004:0000000000000002  | EP=0x2
+[1797635040.034] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000005:0000000000000002  | EP=0x2
+[1797635040.037] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000006:0000000000000002  | EP=0x2
+[1797635040.213] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000007:0010780000000002  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x7, INPTR=0x8, EP=0x2
+[1797635040.215] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [lane_training_cl0.c:21]Gen2/3 lane=0 entered CL0, error_recovery=1
+[1797635040.217] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000000:0010890000000002  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x8, INPTR=0x9, EP=0x2
+[1797635040.219] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [lane_training_cl0.c:21]Gen2/3 lane=1 entered CL0, error_recovery=1
+[1797635040.222] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000007:0000000000000002  | EP=0x2
+[1797635040.224] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000000:0000000000000002  | EP=0x2
+[1797635077.647] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000001:00109a0000000002  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x9, INPTR=0xa, EP=0x2
+[1797635077.649] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [tmu_cpu_manager.c:321]TMU CONFIGURED: is_master=1, mode=1, time_sync_interval=0
+[1797635077.655] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000001:0000000000000002  | EP=0x2
+[1797635080.808] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000002:0010ab0000000002  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0xa, INPTR=0xb, EP=0x2
+[1797635080.810] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [ration_space_null.c:170]RX path: null port=0, queue=1, target port=13, hopid=8
+[1797635080.814] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000002:0000000000000002  | EP=0x2
+[1797635080.820] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000003:0010bc0000000002  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0xb, INPTR=0xc, EP=0x2
+[1797635080.822] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [guration_space_tx.c:105]TX path: src port=13, null port=0, hopid=8
+[1797635080.822] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000003:0000000000000002  | EP=0x2
+[1797635085.392] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000004:0010cd0000000002  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0xc, INPTR=0xd, EP=0x2
+[1797635085.393] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [guration_space_tx.c:105]TX path: src port=15, null port=0, hopid=9
+[1797635085.394] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000004:0000000000000002  | EP=0x2
+[1797635085.500] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000005:0010de0000000002  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0xd, INPTR=0xe, EP=0x2
+[1797635085.501] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [guration_space_tx.c:105]TX path: src port=16, null port=0, hopid=10
+[1797635085.502] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000005:0000000000000002  | EP=0x2
+[1797635085.580] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0050000000000006:0010ef0000000002  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0xe, INPTR=0xf, EP=0x2
+[1797635085.582] [AcioASCTracer@/arm-io/acio-cpu1] [aciosyslog] * [ration_space_null.c:170]RX path: null port=0, queue=2, target port=16, hopid=8
+[1797635085.583] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0050000000000006:0000000000000002  | EP=0x2
+[1797635127.141] [AcioASCTracer@/arm-io/acio-cpu1] SEND: 0000000000000022:0000000000000001  | EP=0x1
+[1797635127.141] [AcioASCTracer@/arm-io/acio-cpu1] >ep:01 0000000000000022 ()
+[1797635127.146] [AcioASCTracer@/arm-io/acio-cpu1] RECV: 0010400010009680:0010f00000000001  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0xf, INPTR=0x0, EP=0x1
+[1797635127.146] [AcioASCTracer@/arm-io/acio-cpu1] <ep:01 0010400010009680 ()
+[1797635127.171] [AcioASCTracer@/arm-io/acio-phy-cpu1] SEND: 0000000000000022:0000000000000001  | EP=0x1
+[1797635127.171] [AcioASCTracer@/arm-io/acio-phy-cpu1] >ep:01 0000000000000022 ()
+[1797635127.175] [AcioASCTracer@/arm-io/acio-phy-cpu1] RECV: 0010100010007df0:0010670000000001  | OUTCNT=0x1, INCNT=0x0, OUTPTR=0x6, INPTR=0x7, EP=0x1
+[1797635127.175] [AcioASCTracer@/arm-io/acio-phy-cpu1] <ep:01 0010100010007df0 ()
