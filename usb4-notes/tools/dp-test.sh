@@ -3,6 +3,7 @@
 # Usage (as root):
 #   dp-test.sh cm <mask>        set thunderbolt.apple_dp_quirks=<mask>, then REPLUG the
 #                               dock when told; reports whether DPRX_DONE sets.
+#                               CABLE=<hex> (env) sets thunderbolt_apple.cable_info_or.
 #   dp-test.sh dcp [dcp] [vword cword target]
 #                               quirks $QUIRKS (env, default 0), dptx_bypass_phy=1, REPLUG when told, then send
 #                               validateConnection/connectTo/requestDisplay on <dcp>
@@ -15,6 +16,11 @@
 #                               0x4b300000, the run33 macOS value) and watch DPRX.
 #   dp-test.sh lc               replug, then write the run33 lead F values on the dock and
 #                               Dell (LC SX_CTRL, r101 0x2c0, r101 0x29) and watch DPRX.
+#   dp-test.sh xbar [read]      (iomem=relaxed) replug, then write atc1 dpxbar+0x30 = 0 twice
+#                               as macOS does before DPRX_DONE (env QUIRKS, CABLE).
+#   dp-test.sh xpwr [write]     keep the atc1 crossbar powered (runtime PM) across a replug;
+#                               "write" also writes dpxbar+0x30 = 0 x2 if powered. env QUIRKS, CABLE.
+#   dp-test.sh xbar is UNSAFE when the crossbar is runtime-suspended (SError panic).
 #   dp-test.sh status           print DP IN 0:5 / DP OUT 101:10 DP registers now.
 set -u
 LOG=/home/user/src/build-logs/pcie/dp-test.log
@@ -61,8 +67,10 @@ watch_dprx() { # $1 seconds
 case "${1:-}" in
 cm)
 	echo "${2:?mask}" > $TBP/apple_dp_quirks
-	say "== cm test, apple_dp_quirks=$(cat $TBP/apple_dp_quirks)"
-	wait_replug && { status; watch_dprx 10; status; journalctl -k -b --no-pager -o cat | grep -E "apple: |DP resource" | tail -8 | tee -a $LOG; }
+	CI=/sys/module/thunderbolt_apple/parameters/cable_info_or
+	[ -w $CI ] && echo "${CABLE:-0}" > $CI
+	say "== cm test, apple_dp_quirks=$(cat $TBP/apple_dp_quirks) cable_info_or=$(cat $CI 2>/dev/null)"
+	wait_replug && { status; watch_dprx 10; status; journalctl -k -b --no-pager -o cat | grep -E "apple: |DP resource|cable info|Lane init parmas|TMU CONFIGURED|at_rt" | tail -12 | tee -a $LOG; }
 	;;
 phy)
 	# run33/run48: right after DP IN AE|VE macOS writes, on the port's ATC PHY,
@@ -111,6 +119,52 @@ lc)
 		say "after: r1 1a9=$(reg $n-1 x 1a9) 2a9=$(reg $n-1 x 2a9) r101 1a9=$(reg $n-101 x 1a9) 2a9=$(reg $n-101 x 2a9) 2c0=$(reg $n-101 x 2c0) 29=$(reg $n-101 x 29)"
 		status; watch_dprx 10; status
 	}
+	;;
+xbar)
+	# run33/run48: macOS writes atc1 dpxbar+0x30 (source select) = 0 twice
+	# between DP IN AE|VE and DPRX_DONE. Needs iomem=relaxed.
+	M=/usr/local/sbin/mmio32; [ -x $M ] || M=/home/user/src/build-logs/pcie/mmio32
+	X=${XBAR_REG:-38b24c030}
+	echo "${QUIRKS:-0}" > $TBP/apple_dp_quirks
+	CI=/sys/module/thunderbolt_apple/parameters/cable_info_or; [ -w $CI ] && echo "${CABLE:-0}" > $CI
+	[ "$(cat /sys/devices/platform/soc/38b24c000.mux/power/runtime_status)" = active ] || { say "xbar: crossbar runtime-suspended, refusing raw MMIO (use xpwr)"; exit 1; }
+	say "== xbar test, quirks $(cat $TBP/apple_dp_quirks) cable_info_or=$(cat $CI 2>/dev/null)"
+	say "before plug: $($M $X | tail -1)"
+	[ "${2:-}" = read ] && exit 0
+	wait_replug && {
+		say "after activation: $($M $X | tail -1)"
+		say "$($M $X 0 2 | tr '\n' ' ')"
+		status; watch_dprx 10; status
+		say "end: $($M $X | tail -1)"
+	}
+	;;
+xpwr)
+	# Keep the atc1 crossbar (power domain atc1_phymxwrap) powered through
+	# runtime PM, then replug. Under Linux it is runtime-suspended during the
+	# DP tunnel; macOS writes it before DPRX_DONE, so it is powered there.
+	# Optional "write": also write dpxbar+0x30 = 0 twice after activation
+	# (only while runtime_status is active; needs iomem=relaxed).
+	XD=/sys/devices/platform/soc/38b24c000.mux
+	M=/usr/local/sbin/mmio32; [ -x $M ] || M=/home/user/src/build-logs/pcie/mmio32
+	echo "${QUIRKS:-0}" > $TBP/apple_dp_quirks
+	CI=/sys/module/thunderbolt_apple/parameters/cable_info_or; [ -w $CI ] && echo "${CABLE:-0}" > $CI
+	echo on > $XD/power/control
+	sleep 0.2
+	say "== xpwr test, quirks $(cat $TBP/apple_dp_quirks) cable_info_or=$(cat $CI 2>/dev/null) xbar control=$(cat $XD/power/control) status=$(cat $XD/power/runtime_status)"
+	wait_replug && {
+		st=$(cat $XD/power/runtime_status); say "xbar runtime_status after plug: $st"
+		if [ "${2:-}" = write ]; then
+			if [ "$st" = active ]; then
+				say "0x30: $($M 38b24c030 | tail -1)"
+				say "$($M 38b24c030 0 2 | tr '\n' ' ')"
+			else
+				say "NOT touching dpxbar: not active"
+			fi
+		fi
+		status; watch_dprx 10; status
+	}
+	echo auto > $XD/power/control
+	say "xbar control restored: $(cat $XD/power/control)"
 	;;
 dcp)
 	DCP=${2:-3a2e00000.dcp}; V=${3:-2101}; C=${4:-170a2101}; T=${5:-8011}
