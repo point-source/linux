@@ -101,6 +101,9 @@ MODULE_PARM_DESC(dprx_timeout,
 #define TB_APPLE_DP_OUT_CS3	BIT(1)	/* DP OUT ADP_DP_CS_3 bit 8 before enable */
 #define TB_APPLE_DP_IN_CS3	BIT(2)	/* DP IN ADP_DP_CS_3 0x400 then 0 */
 #define TB_APPLE_DP_NO_LTTPR_NS	BIT(3)	/* don't set LTTPR_NS in DP IN remote caps */
+#define TB_APPLE_DP_AUX_CREDITS	BIT(4)	/* DP IN AUX hop: 2 credits + IFC (vendor defined) */
+#define TB_APPLE_DP_AUX_EFC	BIT(5)	/* AUX paths: egress FC on the last hop too */
+#define TB_APPLE_DP_AUX_IN_CREDITS	2
 #define TB_APPLE_DP_NFC_BUFFERS	5
 static unsigned int apple_dp_quirks;
 module_param(apple_dp_quirks, uint, 0644);
@@ -1549,6 +1552,22 @@ static void tb_dp_init_aux_path(struct tb_path *path, bool pm_support)
 		if (pm_support)
 			tb_init_pm_support(hop);
 	}
+
+	/*
+	 * Apple CIO v2: macOS programs the DP IN adapter's AUX hop with
+	 * 2 credits and ingress/egress flow control. path.c leaves these
+	 * vendor-defined fields at zero on USB4 protocol adapters.
+	 */
+	if (READ_ONCE(apple_dp_quirks) & TB_APPLE_DP_AUX_CREDITS) {
+		path->program_adapter_hops = true;
+		tb_path_for_each_hop(path, hop) {
+			if (tb_port_is_dpin(hop->in_port) &&
+			    tb_switch_is_usb4(hop->in_port->sw))
+				hop->initial_credits = TB_APPLE_DP_AUX_IN_CREDITS;
+		}
+	}
+	if (READ_ONCE(apple_dp_quirks) & TB_APPLE_DP_AUX_EFC)
+		path->egress_fc_enable = TB_PATH_ALL;
 }
 
 static int tb_dp_init_video_credits(struct tb_path_hop *hop)

@@ -562,7 +562,8 @@ int tb_path_activate(struct tb_path *path)
 		 * program them only for pre-USB4 and lane adapters.
 		 */
 		if (tb_port_is_null(path->hops[i].in_port) ||
-		    !tb_switch_is_usb4(path->hops[i].in_port->sw)) {
+		    !tb_switch_is_usb4(path->hops[i].in_port->sw) ||
+		    path->program_adapter_hops) {
 			hop.initial_credits = path->hops[i].initial_credits;
 			hop.ingress_fc = path->ingress_fc_enable & in_mask;
 			hop.ingress_shared_buffer =

@@ -443,6 +443,7 @@ struct tb_path {
 	unsigned int priority:3;
 	int weight:4;
 	bool drop_packages;
+	bool program_adapter_hops;
 	bool activated;
 	bool clear_fc;
 	int path_length;
