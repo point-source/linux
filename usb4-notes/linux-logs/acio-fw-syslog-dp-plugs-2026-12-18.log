@@ -1,0 +1,207 @@
+Dec 18 14:23:26.373830 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:1110: SBX disconnected!
+Dec 18 14:23:26.374023 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:194: Entering Phase 1. action=0
+Dec 18 14:23:26.375099 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:1528: Port Group - entering Dead End state
+Dec 18 14:23:26.388798 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=13, null_port_index=0.
+Dec 18 14:23:26.389563 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:199: path_configuration_space_rx_path_tear_down - null_port_index=0, physical_queue_
+Dec 18 14:23:26.391202 host kernel: thunderbolt-apple-nhi 389f00000.nhi: 0:5 <-> 101:10 (DP): deactivating
+Dec 18 14:23:26.392361 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=15, null_port_index=0.
+Dec 18 14:23:26.393435 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=16, null_port_index=0.
+Dec 18 14:23:26.394254 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:199: path_configuration_space_rx_path_tear_down - null_port_index=0, physical_queue_
+Dec 18 14:23:29.350825 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: Initializing (protocol version 12)
+Dec 18 14:23:29.350958 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: main.c:61: #ACIO FW IS READY# FW_VERSION_STRING=AppleCIOFirmwareV2-761.40.2~2051__2026-11-
+Dec 18 14:23:29.351076 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: main.c:62: FW state=1
+Dec 18 14:23:29.365825 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:194: Entering Phase 1. action=0
+Dec 18 14:23:29.365929 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:92: Lane init parmas = 0x00000411
+Dec 18 14:23:29.415831 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:388: Entering Phase 2
+Dec 18 14:23:29.433839 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:441: Entering Phase 3
+Dec 18 14:23:29.434840 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:876: Got AT register 10 = 0x00
+Dec 18 14:23:29.436841 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:945: Got AT register 12. 3 bytes. 0x00 0xb3 0x02
+Dec 18 14:23:29.437039 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:1090: Entering Connected
+Dec 18 14:23:29.437215 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:248: RT Broadcast - LOCAL: gen=2, legacy_speed=1, rs_fec=1
+Dec 18 14:23:29.437399 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:249: usb4=0, l0_en=1, l1_en=1, 3tx=0, 3rx=0
+Dec 18 14:23:29.681834 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_rx.c:443: TXFFE RX complete - Lane=0, preset=2
+Dec 18 14:23:29.687834 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_rx.c:443: TXFFE RX complete - Lane=1, preset=2
+Dec 18 14:23:29.714846 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_tx.c:297: TXFFE TX complete - Lane=1, preset=5
+Dec 18 14:23:29.715387 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_tx.c:297: TXFFE TX complete - Lane=0, preset=5
+Dec 18 14:23:29.923965 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_training_cl0.c:21: Gen2/3 lane=1 entered CL0, error_recovery=0
+Dec 18 14:23:29.925976 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_training_cl0.c:21: Gen2/3 lane=0 entered CL0, error_recovery=0
+Dec 18 14:23:30.201901 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:23:30.304836 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:23:30.405835 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:23:30.736488 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=13, null port=0, hopid=8
+Dec 18 14:23:30.740680 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:170: RX path: null port=0, queue=1, target port=13, hopid=8
+Dec 18 14:23:32.898384 host kernel: thunderbolt-apple-nhi 389f00000.nhi: 0:5 <-> 101:10 (DP): activating
+Dec 18 14:23:32.900915 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=15, null port=0, hopid=9
+Dec 18 14:23:32.905128 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=16, null port=0, hopid=10
+Dec 18 14:23:32.911679 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:170: RX path: null port=0, queue=2, target port=16, hopid=8
+Dec 18 14:23:33.556826 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 12 (0x2101, 0x8011) -> ret 0 reply (0x2101, 0x8011)
+Dec 18 14:23:33.556933 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 11 (0x170a2101, 0x8011) -> ret 0 reply (0x170a2101, 0x8011)
+Dec 18 14:23:33.557825 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 26
+Dec 18 14:23:33.559845 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: activating PHY
+Dec 18 14:23:33.559936 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: PHY activation returned: 0
+Dec 18 14:23:33.560826 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: requestDisplay -> 0
+Dec 18 14:23:34.570827 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:35.075824 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:35.586827 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:36.098838 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:39.901822 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: setHPD(1) -> 0
+Dec 18 14:23:41.104825 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:41.106824 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 24
+Dec 18 14:23:41.107825 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 21
+Dec 18 14:23:41.108825 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 20
+Dec 18 14:23:41.623827 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:42.134838 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:42.646827 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:43.153832 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:48.161047 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:48.162838 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 24
+Dec 18 14:23:48.163834 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 21
+Dec 18 14:23:48.164032 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 20
+Dec 18 14:24:05.312830 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:1110: SBX disconnected!
+Dec 18 14:24:05.312966 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:194: Entering Phase 1. action=0
+Dec 18 14:24:05.314143 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:1528: Port Group - entering Dead End state
+Dec 18 14:24:05.314386 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=13, null_port_index=0.
+Dec 18 14:24:05.314542 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:199: path_configuration_space_rx_path_tear_down - null_port_index=0, physical_queue_
+Dec 18 14:24:05.314848 host kernel: thunderbolt-apple-nhi 389f00000.nhi: 0:5 <-> 101:10 (DP): deactivating
+Dec 18 14:24:05.314996 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=15, null_port_index=0.
+Dec 18 14:24:05.315128 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=16, null_port_index=0.
+Dec 18 14:24:05.315263 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:199: path_configuration_space_rx_path_tear_down - null_port_index=0, physical_queue_
+Dec 18 14:24:40.271833 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: Initializing (protocol version 12)
+Dec 18 14:24:40.272943 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: main.c:61: #ACIO FW IS READY# FW_VERSION_STRING=AppleCIOFirmwareV2-761.40.2~2051__2026-11-
+Dec 18 14:24:40.273028 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: main.c:62: FW state=1
+Dec 18 14:24:40.298570 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:194: Entering Phase 1. action=0
+Dec 18 14:24:40.298928 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:92: Lane init parmas = 0x00000411
+Dec 18 14:24:40.338846 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:388: Entering Phase 2
+Dec 18 14:24:40.353836 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:441: Entering Phase 3
+Dec 18 14:24:40.355839 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:876: Got AT register 10 = 0x00
+Dec 18 14:24:40.356843 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:945: Got AT register 12. 3 bytes. 0x00 0xb3 0x03
+Dec 18 14:24:40.357200 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:1090: Entering Connected
+Dec 18 14:24:40.357543 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:248: RT Broadcast - LOCAL: gen=2, legacy_speed=1, rs_fec=1
+Dec 18 14:24:40.357899 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:249: usb4=1, l0_en=1, l1_en=1, 3tx=0, 3rx=0
+Dec 18 14:24:40.402841 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:256: RT Broadcast - REMOTE: gen=2, legacy_speed=1, rs_fec=1
+Dec 18 14:24:40.403203 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:257: usb4=1, l0_en=1, l1_en=1, 3tx=0, 3rx=0
+Dec 18 14:24:40.608846 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_rx.c:443: TXFFE RX complete - Lane=1, preset=2
+Dec 18 14:24:40.611843 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_rx.c:443: TXFFE RX complete - Lane=0, preset=2
+Dec 18 14:24:40.865956 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_tx.c:297: TXFFE TX complete - Lane=0, preset=5
+Dec 18 14:24:40.866484 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_training_cl0.c:21: Gen2/3 lane=0 entered CL0, error_recovery=0
+Dec 18 14:24:40.867660 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_tx.c:297: TXFFE TX complete - Lane=1, preset=5
+Dec 18 14:24:40.868037 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_training_cl0.c:21: Gen2/3 lane=1 entered CL0, error_recovery=0
+Dec 18 14:24:41.116841 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:24:41.218828 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:24:41.318824 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:24:41.319585 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=13, null port=0, hopid=8
+Dec 18 14:24:41.321965 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:170: RX path: null port=0, queue=1, target port=13, hopid=8
+Dec 18 14:24:41.326023 host kernel: thunderbolt-apple-nhi 389f00000.nhi: 0:5 <-> 1:10 (DP): activating
+Dec 18 14:24:41.327729 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=15, null port=0, hopid=9
+Dec 18 14:24:41.330657 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=16, null port=0, hopid=10
+Dec 18 14:24:41.334179 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:170: RX path: null port=0, queue=2, target port=16, hopid=8
+Dec 18 14:24:59.399840 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:1110: SBX disconnected!
+Dec 18 14:24:59.400299 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:194: Entering Phase 1. action=0
+Dec 18 14:24:59.401454 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:1528: Port Group - entering Dead End state
+Dec 18 14:24:59.410482 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=13, null_port_index=0.
+Dec 18 14:24:59.411425 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:199: path_configuration_space_rx_path_tear_down - null_port_index=0, physical_queue_
+Dec 18 14:24:59.411780 host kernel: thunderbolt-apple-nhi 389f00000.nhi: 0:5 <-> 1:10 (DP): deactivating
+Dec 18 14:24:59.412800 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=15, null_port_index=0.
+Dec 18 14:24:59.413568 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=16, null_port_index=0.
+Dec 18 14:24:59.414368 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:199: path_configuration_space_rx_path_tear_down - null_port_index=0, physical_queue_
+Dec 18 14:25:02.206828 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: Initializing (protocol version 12)
+Dec 18 14:25:02.206961 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: main.c:61: #ACIO FW IS READY# FW_VERSION_STRING=AppleCIOFirmwareV2-761.40.2~2051__2026-11-
+Dec 18 14:25:02.207069 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: main.c:62: FW state=1
+Dec 18 14:25:02.232433 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:194: Entering Phase 1. action=0
+Dec 18 14:25:02.232774 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:92: Lane init parmas = 0x00000411
+Dec 18 14:25:02.272843 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:388: Entering Phase 2
+Dec 18 14:25:02.287839 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:441: Entering Phase 3
+Dec 18 14:25:02.288854 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:876: Got AT register 10 = 0x00
+Dec 18 14:25:02.290836 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:945: Got AT register 12. 3 bytes. 0x00 0xb3 0x03
+Dec 18 14:25:02.291216 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:1090: Entering Connected
+Dec 18 14:25:02.291563 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:248: RT Broadcast - LOCAL: gen=2, legacy_speed=1, rs_fec=1
+Dec 18 14:25:02.291943 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:249: usb4=1, l0_en=1, l1_en=1, 3tx=0, 3rx=0
+Dec 18 14:25:02.335845 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:256: RT Broadcast - REMOTE: gen=2, legacy_speed=1, rs_fec=1
+Dec 18 14:25:02.336269 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:257: usb4=1, l0_en=1, l1_en=1, 3tx=0, 3rx=0
+Dec 18 14:25:02.541944 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_rx.c:443: TXFFE RX complete - Lane=0, preset=2
+Dec 18 14:25:02.545837 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_rx.c:443: TXFFE RX complete - Lane=1, preset=2
+Dec 18 14:25:02.799906 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_tx.c:297: TXFFE TX complete - Lane=0, preset=5
+Dec 18 14:25:02.800265 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_training_cl0.c:21: Gen2/3 lane=0 entered CL0, error_recovery=0
+Dec 18 14:25:02.802771 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_tx.c:297: TXFFE TX complete - Lane=1, preset=5
+Dec 18 14:25:02.803353 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_training_cl0.c:21: Gen2/3 lane=1 entered CL0, error_recovery=0
+Dec 18 14:25:03.031836 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:25:03.134836 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:25:03.235834 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:25:03.237382 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=13, null port=0, hopid=8
+Dec 18 14:25:03.239117 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:170: RX path: null port=0, queue=1, target port=13, hopid=8
+Dec 18 14:25:03.240450 host kernel: thunderbolt-apple-nhi 389f00000.nhi: 0:5 <-> 1:10 (DP): activating
+Dec 18 14:25:03.241335 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=15, null port=0, hopid=9
+Dec 18 14:25:03.242456 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=16, null port=0, hopid=10
+Dec 18 14:25:03.245010 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:170: RX path: null port=0, queue=2, target port=16, hopid=8
+Dec 18 14:25:35.281822 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:1110: SBX disconnected!
+Dec 18 14:25:35.281973 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:194: Entering Phase 1. action=0
+Dec 18 14:25:35.282807 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:1528: Port Group - entering Dead End state
+Dec 18 14:25:35.284666 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=13, null_port_index=0.
+Dec 18 14:25:35.284916 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:199: path_configuration_space_rx_path_tear_down - null_port_index=0, physical_queue_
+Dec 18 14:25:35.285031 host kernel: thunderbolt-apple-nhi 389f00000.nhi: 0:5 <-> 1:10 (DP): deactivating
+Dec 18 14:25:35.285260 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=15, null_port_index=0.
+Dec 18 14:25:35.285538 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=16, null_port_index=0.
+Dec 18 14:25:35.285858 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:199: path_configuration_space_rx_path_tear_down - null_port_index=0, physical_queue_
+Dec 18 14:25:39.918827 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: Initializing (protocol version 12)
+Dec 18 14:25:39.918951 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: main.c:61: #ACIO FW IS READY# FW_VERSION_STRING=AppleCIOFirmwareV2-761.40.2~2051__2026-11-
+Dec 18 14:25:39.919064 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: main.c:62: FW state=1
+Dec 18 14:25:39.930830 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:194: Entering Phase 1. action=0
+Dec 18 14:25:39.931063 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:92: Lane init parmas = 0x00000411
+Dec 18 14:25:39.980843 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:388: Entering Phase 2
+Dec 18 14:25:40.001841 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:441: Entering Phase 3
+Dec 18 14:25:40.002842 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:876: Got AT register 10 = 0x00
+Dec 18 14:25:40.004838 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:945: Got AT register 12. 3 bytes. 0x00 0xb3 0x02
+Dec 18 14:25:40.005041 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:1090: Entering Connected
+Dec 18 14:25:40.005221 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:248: RT Broadcast - LOCAL: gen=2, legacy_speed=1, rs_fec=1
+Dec 18 14:25:40.005400 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:249: usb4=0, l0_en=1, l1_en=1, 3tx=0, 3rx=0
+Dec 18 14:25:40.251849 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_rx.c:443: TXFFE RX complete - Lane=0, preset=1
+Dec 18 14:25:40.253847 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_rx.c:443: TXFFE RX complete - Lane=1, preset=2
+Dec 18 14:25:40.285853 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_tx.c:297: TXFFE TX complete - Lane=1, preset=5
+Dec 18 14:25:40.286058 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_tx.c:297: TXFFE TX complete - Lane=0, preset=5
+Dec 18 14:25:40.489881 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_training_cl0.c:21: Gen2/3 lane=0 entered CL0, error_recovery=0
+Dec 18 14:25:40.495839 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_training_cl0.c:21: Gen2/3 lane=1 entered CL0, error_recovery=0
+Dec 18 14:25:40.762872 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:25:40.866832 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:25:40.967833 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:25:40.970504 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=13, null port=0, hopid=8
+Dec 18 14:25:40.975222 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:170: RX path: null port=0, queue=1, target port=13, hopid=8
+Dec 18 14:25:54.656531 host kernel: thunderbolt-apple-nhi 389f00000.nhi: 0:5 <-> 101:10 (DP): activating
+Dec 18 14:25:54.659445 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=15, null port=0, hopid=9
+Dec 18 14:25:54.664260 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=16, null port=0, hopid=10
+Dec 18 14:25:54.671786 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:170: RX path: null port=0, queue=2, target port=16, hopid=8
+Dec 18 14:26:02.381824 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:1110: SBX disconnected!
+Dec 18 14:26:02.381932 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:194: Entering Phase 1. action=0
+Dec 18 14:26:02.382132 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:1528: Port Group - entering Dead End state
+Dec 18 14:26:02.395159 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=13, null_port_index=0.
+Dec 18 14:26:02.395313 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:199: path_configuration_space_rx_path_tear_down - null_port_index=0, physical_queue_
+Dec 18 14:26:02.395971 host kernel: thunderbolt-apple-nhi 389f00000.nhi: 0:5 <-> 101:10 (DP): deactivating
+Dec 18 14:26:02.396308 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=15, null_port_index=0.
+Dec 18 14:26:02.396691 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:121: path_configuration_space_tx_path_tear_down - source_port=16, null_port_index=0.
+Dec 18 14:26:02.397296 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:199: path_configuration_space_rx_path_tear_down - null_port_index=0, physical_queue_
+Dec 18 14:26:05.894825 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: Initializing (protocol version 12)
+Dec 18 14:26:05.894967 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: main.c:61: #ACIO FW IS READY# FW_VERSION_STRING=AppleCIOFirmwareV2-761.40.2~2051__2026-11-
+Dec 18 14:26:05.895104 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: main.c:62: FW state=1
+Dec 18 14:26:05.910829 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:194: Entering Phase 1. action=0
+Dec 18 14:26:05.910974 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:92: Lane init parmas = 0x00000411
+Dec 18 14:26:05.960840 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:388: Entering Phase 2
+Dec 18 14:26:05.977838 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:441: Entering Phase 3
+Dec 18 14:26:05.978838 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:876: Got AT register 10 = 0x00
+Dec 18 14:26:05.980836 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:945: Got AT register 12. 3 bytes. 0x00 0xb3 0x02
+Dec 18 14:26:05.981035 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_init.c:1090: Entering Connected
+Dec 18 14:26:05.981234 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:248: RT Broadcast - LOCAL: gen=2, legacy_speed=1, rs_fec=1
+Dec 18 14:26:05.981420 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: port_group.c:249: usb4=0, l0_en=1, l1_en=1, 3tx=0, 3rx=0
+Dec 18 14:26:06.227935 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_rx.c:443: TXFFE RX complete - Lane=0, preset=2
+Dec 18 14:26:06.232839 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_rx.c:443: TXFFE RX complete - Lane=1, preset=2
+Dec 18 14:26:06.268842 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_tx.c:297: TXFFE TX complete - Lane=1, preset=5
+Dec 18 14:26:06.269087 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_txffe_tx.c:297: TXFFE TX complete - Lane=0, preset=5
+Dec 18 14:26:06.480868 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_training_cl0.c:21: Gen2/3 lane=0 entered CL0, error_recovery=0
+Dec 18 14:26:06.487839 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: lane_training_cl0.c:21: Gen2/3 lane=1 entered CL0, error_recovery=0
+Dec 18 14:26:06.778845 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:26:06.879836 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:26:06.980836 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: w_speed_transport.c:398: Timeout for at_rt command response expired!!!. register=8
+Dec 18 14:26:07.219559 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=13, null port=0, hopid=8
+Dec 18 14:26:07.223639 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:170: RX path: null port=0, queue=1, target port=13, hopid=8
+Dec 18 14:26:07.225317 host kernel: thunderbolt-apple-nhi 389f00000.nhi: 0:5 <-> 101:10 (DP): activating
+Dec 18 14:26:07.226373 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=15, null port=0, hopid=9
+Dec 18 14:26:07.228430 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: guration_space_tx.c:105: TX path: src port=16, null port=0, hopid=10
+Dec 18 14:26:07.231134 host kernel: thunderbolt-apple-acio 389ac0000.cio: RTKit: syslog message: ration_space_null.c:170: RX path: null port=0, queue=2, target port=16, hopid=8

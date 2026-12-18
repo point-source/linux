@@ -1,0 +1,299 @@
+18:03:05 == cm test, apple_dp_quirks=1
+18:03:05 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+18:03:35 domain 0
+18:03:35 DP IN 0:5   CS_0=0xc0090400 CS_2=0x901021c2 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+18:03:35 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400005 REMOTE=0x15c72335
+18:03:46 DPRX_DONE not set after 10 s (DP_COMMON_CAP=0x08402334)
+18:03:46 domain 0
+18:03:46 DP IN 0:5   CS_0=0xc0090400 CS_2=0x901021c2 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+18:03:46 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000005 REMOTE=0x15c72335
+18:04:00 == cm test, apple_dp_quirks=7
+18:04:00 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+18:04:34 domain 0
+18:04:34 DP IN 0:5   CS_0=0xc0090400 CS_2=0x901021c2 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+18:04:34 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400105 REMOTE=0x15c72335
+18:04:46 DPRX_DONE not set after 10 s (DP_COMMON_CAP=0x08402334)
+18:04:46 domain 0
+18:04:46 DP IN 0:5   CS_0=0xc0090400 CS_2=0x901021c2 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+18:04:46 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000105 REMOTE=0x15c72335
+18:04:59 == dcp test on 3a2e00000.dcp words 2101 170a2101 8011 (quirks 0, dptx_bypass_phy=1)
+18:04:59 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+18:05:12 domain 0
+18:05:12 DP IN 0:5   CS_0=0xc0090400 CS_2=0x901021c2 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+18:05:12 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400005 REMOTE=0x15c72335
+18:05:12 connect write rc=1
+18:05:18 DPRX_DONE not set after 5 s (DP_COMMON_CAP=0x08402334)
+18:05:18 hpd write rc=1
+18:05:27 DPRX_DONE not set after 8 s (DP_COMMON_CAP=0x00000000)
+18:05:27 domain 0
+18:05:27 DP IN 0:5   CS_0=0x00090400 CS_2=0x00000000 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x00000000 COMMON=0x00000000
+18:05:27 DP OUT 101:10 CS_0=0x0000044f CS_2=0x000fff40 CS_3=0x00400005 REMOTE=0x00000000
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:6177: IOMFB: Could not find nvram service
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2785: virtual bool UnifiedPipeline::start_ios_gated(): Created AP Services
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2824: virtual bool UnifiedPipeline::start_ios_gated(): Flushed RTPs
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2193: set_device_enabled_gated: current state: 1, requested state: 1
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13666: IOMFB setup_video_limits called on secondary display with no timing set
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13763: 
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ifiedPipeline.cpp:14887: get_max_bandwidth: timing NULL. linetime not populated, so API data will be discarded by CA
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13666: IOMFB setup_video_limits called on secondary display with no timing set
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:9103: HPD not present, skipping mode export
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4626: hard_power_state 0 fTimingsUpdatePowerState 1 fControllerPowerState 1 fSoftPowerState 0  newCtrlrState 0
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4752: IOMFB: power on -> off vmaod 0 aot 0
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12839: set_run_mode_safe: no need to defer: 2 -> 1
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12839: set_run_mode_safe: no need to defer: 1 -> 0
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1242: shutdown_link_gated
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21920: Lower vid clock to 24Mhz
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21929: set_disp_perf_state: Call config_disp_perf_state :: Disp_Index = 1: perf_state = 1, Flags = 0
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2193: set_device_enabled_gated: current state: 1, requested state: 0
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7867: Forcing link status to true for synched-pipe config
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: DCP is_main_display: 0
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: dcp_hotplug() connected:0 valid_mode:0 nr_modes:0
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: dcp_enable_dp2hdmi_hpd: DP2HDMI HPD connected:0
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: retirement: powering down engine
+Dec 17 18:01:26 host kernel: apple-dcp 3a2e00000.dcp: retirement: powered off engine (1)
+Dec 17 18:05:12 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 12 (0x2101, 0x8011) -> ret -112 reply (0x0, 0x0)
+Dec 17 18:05:18 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: setHPD(1) -> -112
+18:12:03 domain 0
+18:12:03 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+18:12:03 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000005 REMOTE=0x15c72335
+18:12:10 == cm test, apple_dp_quirks=7
+18:12:10 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+18:12:57 domain 0
+18:12:57 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+18:12:57 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400105 REMOTE=0x15c72335
+18:13:08 DPRX_DONE not set after 10 s (DP_COMMON_CAP=0x08402334)
+18:13:09 domain 0
+18:13:09 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+18:13:09 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000105 REMOTE=0x15c72335
+18:13:14 == cm test, apple_dp_quirks=15
+18:13:14 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+18:13:27 domain 0
+18:13:27 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+18:13:27 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400105 REMOTE=0x15c72335
+18:13:38 DPRX_DONE not set after 10 s (DP_COMMON_CAP=0x08402334)
+18:13:38 domain 0
+18:13:38 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+18:13:38 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000105 REMOTE=0x15c72335
+18:13:53 == dcp test on 3a2e00000.dcp words 2101 170a2101 8011 (quirks 0, dptx_bypass_phy=1)
+18:13:53 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+18:14:05 domain 0
+18:14:05 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+18:14:05 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400005 REMOTE=0x15c72335
+18:14:05 connect write rc=0
+18:14:10 DPRX_DONE not set after 5 s (DP_COMMON_CAP=0x08402334)
+18:14:10 hpd write rc=0
+18:14:19 DPRX_DONE not set after 8 s (DP_COMMON_CAP=0x08402334)
+18:14:19 domain 0
+18:14:20 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+18:14:20 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000005 REMOTE=0x15c72335
+Dec 17 18:11:30 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: FramebufferDCP.cpp:2053: IOMFB: swap_submit_dcp: swallowed swap ID 1 as timinsg are not enabled for External Display
+Dec 17 18:11:30 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7867: Forcing link status to true for synched-pipe config
+Dec 17 18:14:05 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 12 (0x2101, 0x8011) -> ret 0 reply (0x2101, 0x8011)
+Dec 17 18:14:05 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 11 (0x170a2101, 0x8011) -> ret 0 reply (0x170a2101, 0x8011)
+Dec 17 18:14:05 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 26
+Dec 17 18:14:05 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: activating PHY
+Dec 17 18:14:05 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: PHY activation returned: 0
+Dec 17 18:14:05 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: requestDisplay -> 0
+Dec 17 18:14:06 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 17 18:14:06 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 17 18:14:07 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 17 18:14:07 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 17 18:14:10 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: setHPD(1) -> 0
+Dec 17 18:14:12 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 17 18:14:12 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 24
+Dec 17 18:14:12 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 21
+Dec 17 18:14:12 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 20
+Dec 17 18:14:13 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 17 18:14:13 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 17 18:14:14 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 17 18:14:14 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 17 18:14:19 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 17 18:14:19 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 24
+Dec 17 18:14:19 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 21
+Dec 17 18:14:19 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 20
+13:07:07 == cm test, apple_dp_quirks=16
+13:07:07 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+13:07:17 domain 0
+13:07:17 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+13:07:17 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+13:07:17 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+13:07:29 DPRX_DONE not set after 10 s (DP_COMMON_CAP=0x08402334)
+13:07:29 domain 0
+13:07:29 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+13:07:29 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+13:07:29 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+13:07:33 == cm test, apple_dp_quirks=48
+13:07:33 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+13:07:42 domain 0
+13:07:42 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+13:07:42 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+13:07:42 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+13:07:54 DPRX_DONE not set after 10 s (DP_COMMON_CAP=0x08402334)
+13:07:54 domain 0
+13:07:54 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+13:07:54 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+13:07:54 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+13:07:56 == cm test, apple_dp_quirks=63
+13:07:56 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+13:08:05 domain 0
+13:08:05 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+13:08:05 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400105 LOCAL=0x00c0a334 REMOTE=0x15c72335
+13:08:05 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+13:08:17 DPRX_DONE not set after 10 s (DP_COMMON_CAP=0x08402334)
+13:08:17 domain 0
+13:08:17 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+13:08:17 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000105 LOCAL=0x00c0a334 REMOTE=0x15c72335
+13:08:17 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+13:08:20 == dcp test on 3a2e00000.dcp words 2101 170a2101 8011 (quirks 48, dptx_bypass_phy=1)
+13:08:20 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+13:08:30 domain 0
+13:08:30 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+13:08:30 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+13:08:30 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+13:08:30 connect write rc=0
+13:08:36 DPRX_DONE not set after 5 s (DP_COMMON_CAP=0x08402334)
+13:08:36 hpd write rc=0
+13:08:45 DPRX_DONE not set after 8 s (DP_COMMON_CAP=0x08402334)
+13:08:45 domain 0
+13:08:45 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+13:08:45 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+13:08:45 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+Dec 18 13:05:02 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: FramebufferDCP.cpp:2053: IOMFB: swap_submit_dcp: swallowed swap ID 1 as timinsg are not enabled for External Display
+Dec 18 13:05:02 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7867: Forcing link status to true for synched-pipe config
+Dec 18 13:08:30 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 12 (0x2101, 0x8011) -> ret 0 reply (0x2101, 0x8011)
+Dec 18 13:08:30 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 11 (0x170a2101, 0x8011) -> ret 0 reply (0x170a2101, 0x8011)
+Dec 18 13:08:30 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 26
+Dec 18 13:08:30 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: activating PHY
+Dec 18 13:08:30 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: PHY activation returned: 0
+Dec 18 13:08:30 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: requestDisplay -> 0
+Dec 18 13:08:31 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 13:08:32 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 13:08:32 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 13:08:33 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 13:08:36 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: setHPD(1) -> 0
+Dec 18 13:08:38 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 13:08:38 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 24
+Dec 18 13:08:38 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 21
+Dec 18 13:08:38 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 20
+Dec 18 13:08:38 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 13:08:39 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 13:08:39 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 13:08:40 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 13:08:45 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 13:08:45 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 24
+Dec 18 13:08:45 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 21
+Dec 18 13:08:45 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 20
+14:15:54 == phy test, quirks 0, regs 38b007000 38b200014
+14:15:54 before: 0x38b007000 = 0x002f0001 / 0x38b200014 = 0x00000090
+14:16:02 == phy test, quirks 0, regs 38b007000 38b200014
+14:16:02 before: 0x38b007000 = 0x002f0001 / 0x38b200014 = 0x00000090
+14:16:10 == phy test, quirks 0, regs 38b007000 38b200014
+14:16:10 before: 0x38b007000 = 0x002f0001 / 0x38b200014 = 0x00000090
+14:16:10 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+14:16:17 after activation: 0x38b007000 = 0x002f0001 / 0x38b200014 = 0x00000090
+14:16:17 0x38b007000 <- 0x00280001 x1 0x38b007000 = 0x00280001 
+14:16:17 0x38b200014 <- 0x00000090 x4 0x38b200014 = 0x00000090 
+14:16:17 domain 0
+14:16:17 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+14:16:17 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+14:16:17 DP IN 0:5 AUX hop8 = 0x8000080a 0x027ff201 (macOS: 0x8004080a 0x03801201)
+14:16:28 DPRX_DONE not set after 10 s (DP_COMMON_CAP=0x08402334)
+14:16:28 domain 0
+14:16:28 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+14:16:28 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+14:16:28 DP IN 0:5 AUX hop8 = 0x8000080a 0x027ff201 (macOS: 0x8004080a 0x03801201)
+14:16:31 == phy test, quirks 63, regs 38b007000 38b200014
+14:16:31 before: 0x38b007000 = 0x00280001 / 0x38b200014 = 0x00000090
+14:16:31 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+14:16:40 after activation: 0x38b007000 = 0x002f0001 / 0x38b200014 = 0x00000090
+14:16:40 0x38b007000 <- 0x00280001 x1 0x38b007000 = 0x00280001 
+14:16:40 0x38b200014 <- 0x00000090 x4 0x38b200014 = 0x00000090 
+14:16:40 domain 0
+14:16:40 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+14:16:40 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400105 LOCAL=0x00c0a334 REMOTE=0x15c72335
+14:16:40 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+14:16:51 DPRX_DONE not set after 10 s (DP_COMMON_CAP=0x08402334)
+14:16:51 domain 0
+14:16:51 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+14:16:51 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000105 LOCAL=0x00c0a334 REMOTE=0x15c72335
+14:16:51 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+14:18:45 == lane test, quirks 0, 0:1 ADP_CS_4 <- 0x4b300000
+14:18:45 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+14:18:52 ADP_CS_4 now: 0:1=0x4b300000 1:3=0x0780000c 1:1=0x07800000 101:1=0x0780000c (macOS: 0x4b300000 0x0780000e - 0x0780000e)
+14:18:52 write rc=0
+14:18:52 0:1 ADP_CS_4 = 0x4b300000
+14:18:53 domain 0
+14:18:53 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+14:18:53 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+14:18:53 DP IN 0:5 AUX hop8 = 0x8000080a 0x027ff201 (macOS: 0x8004080a 0x03801201)
+14:19:04 DPRX_DONE not set after 10 s (DP_COMMON_CAP=0x08402334)
+14:19:04 domain 0
+14:19:04 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+14:19:04 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+14:19:04 DP IN 0:5 AUX hop8 = 0x8000080a 0x027ff201 (macOS: 0x8004080a 0x03801201)
+14:19:09 == lane test, quirks 63, 0:1 ADP_CS_4 <- 0x4b300000
+14:19:09 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+14:19:16 ADP_CS_4 now: 0:1=0x4b300000 1:3=0x0780000c 1:1=0x07800000 101:1=0x0780000c (macOS: 0x4b300000 0x0780000e - 0x0780000e)
+14:19:16 write rc=0
+14:19:16 0:1 ADP_CS_4 = 0x4b300000
+14:19:16 domain 0
+14:19:16 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+14:19:16 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400105 LOCAL=0x00c0a334 REMOTE=0x15c72335
+14:19:16 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+14:19:27 DPRX_DONE not set after 10 s (DP_COMMON_CAP=0x08402334)
+14:19:27 domain 0
+14:19:27 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+14:19:27 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000105 LOCAL=0x00c0a334 REMOTE=0x15c72335
+14:19:27 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+14:23:24 == dcp test on 3a2e00000.dcp words 2101 170a2101 8011 (quirks 63, dptx_bypass_phy=1)
+14:23:24 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+14:23:33 0x38b007000 <- 0x00280001 x1 0x38b007000 = 0x00280001 
+14:23:33 0x38b200014 <- 0x00000090 x4 0x38b200014 = 0x00000090 
+14:23:33 domain 0
+14:23:33 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+14:23:33 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400105 LOCAL=0x00c0a334 REMOTE=0x15c72335
+14:23:33 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+14:23:33 connect write rc=0
+14:23:39 DPRX_DONE not set after 5 s (DP_COMMON_CAP=0x08402334)
+14:23:39 hpd write rc=0
+14:23:49 DPRX_DONE not set after 8 s (DP_COMMON_CAP=0x08402334)
+14:23:49 domain 0
+14:23:49 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+14:23:49 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000105 LOCAL=0x00c0a334 REMOTE=0x15c72335
+14:23:49 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+Dec 18 13:12:03 host kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7867: Forcing link status to true for synched-pipe config
+Dec 18 14:15:10 host kernel: apple-dcp 3a2e00000.dcp: dcp_dptx_disconnect(port=0)
+Dec 18 14:23:33 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 12 (0x2101, 0x8011) -> ret 0 reply (0x2101, 0x8011)
+Dec 18 14:23:33 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 11 (0x170a2101, 0x8011) -> ret 0 reply (0x170a2101, 0x8011)
+Dec 18 14:23:33 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 26
+Dec 18 14:23:33 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: activating PHY
+Dec 18 14:23:33 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: PHY activation returned: 0
+Dec 18 14:23:33 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: requestDisplay -> 0
+Dec 18 14:23:34 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:35 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:35 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:36 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:39 host kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: setHPD(1) -> 0
+Dec 18 14:23:41 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:41 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 24
+Dec 18 14:23:41 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 21
+Dec 18 14:23:41 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 20
+Dec 18 14:23:41 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:42 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:42 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:43 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:48 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 14:23:48 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 24
+Dec 18 14:23:48 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 21
+Dec 18 14:23:48 host kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 20
+14:24:54 == cm test, apple_dp_quirks=63
+14:24:54 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+14:25:03 domain 0
+14:25:03 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+14:25:03 DP OUT 101:10 CS_0= CS_2= CS_3= LOCAL= REMOTE=
+14:25:03 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)
+14:25:16 DPRX_DONE not set after 10 s (DP_COMMON_CAP=0x08402334)
+14:25:16 domain 0
+14:25:16 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300005 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+14:25:16 DP OUT 101:10 CS_0= CS_2= CS_3= LOCAL= REMOTE=
+14:25:16 DP IN 0:5 AUX hop8 = 0x8004080a 0x037ff201 (macOS: 0x8004080a 0x03801201)

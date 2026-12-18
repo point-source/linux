@@ -126,3 +126,53 @@ Commit "Apple CIO v2 DP AUX path credit quirks" adds:
 
 **Not tested yet.** Planned runs: quirks 16, 48, 63, then the DCP calls
 with quirks 48.
+
+## Update 2026-12-18: AUX credits, ATC PHY writes, lane adapter, Dell direct
+
+All runs: `bw_alloc_mode=0 dprx_timeout=-1 retire_unused=0 iomem=relaxed`.
+DPRX_DONE never set; DP_COMMON_CAP stayed 0x08402334 in every run.
+
+| test | result |
+|---|---|
+| quirks 16 / 48 / 63 (AUX credits, AUX EFC, plus bits 0-3) | DP IN AUX hop 8 now 0x8004080a 0x037ff201 (macOS 0x8004080a 0x03801201; only the counter differs). No DPRX. |
+| DCP calls with quirks 48 | same as before: calls return 0, then DCP calls 22 (DEVICE_NOT_RESPONDING), 24, 21, 20 |
+| atc1 PHY writes (`phy`) | TX_DP_CTRL0 (core+0x7000) reads 0x002f0001 and returns to that on every replug. Writing the macOS 0x280001 (clears bits 16-18) changes nothing. power+0x14 already reads 0x90. |
+| host lane 0:1 ADP_CS_4 (`lane`) | already 0x4b300000 under Linux after plug (the 0x8b300000 read at init is before unlock). Not a difference. |
+| everything at once, macOS order (quirks 63, PHY writes, DCP calls 0.2 s later) | no DPRX, DCP still reports DEVICE_NOT_RESPONDING |
+| Dell U4021QW plugged directly (single hop 0:5 <-> 1:10, Titan Ridge 8086:15ef), quirks 63 | no DPRX. The OWC dock is ruled out. |
+
+Other observations:
+- DP IN REMOTE_CAP reads 0x0840a334 even when Linux writes 0x00c0a334
+  (bit 3 set, no LTTPR_NS written). The adapter changes this value
+  itself, so it is not a lead. The Dell's DP OUT LOCAL_CAP is 0x00c0a334
+  under Linux, as under macOS.
+- Dock lane adapters 1:3 and 101:1 get NFC 12 under Linux (0x0780000c),
+  14 under macOS. Video only.
+- TMU under Linux: host router 0 uni-directional LowRes; routers 1 and 101
+  stay bi-directional HiFi. macOS setting unknown.
+- ACIO firmware syslog on each plug: video `TX path: src port=15 hopid=9`,
+  AUX `TX path: src port=16 hopid=10` and `RX path: queue=2, target
+  port=16, hopid=8`. So the firmware sees the AUX path being set up.
+  About 0.1 to 0.5 s before every DP activation it also logs 2-3x
+  `w_speed_transport.c:398: Timeout for at_rt command response
+  expired!!!. register=8`. PCIe tunnels work despite this.
+
+Conclusion: every AP-side write that run33/run48 show before DPRX_DONE
+is now reproduced, apart from hop counter indices and the dock hops' AUX
+credits (ruled out by the Dell-direct run). The missing step is probably
+something the traces do not show yet.
+
+### Requests for the next macOS trace
+
+1. ACIO RTKit mailbox traffic (both directions, endpoint and raw words)
+   from plug to DPRX_DONE.
+2. ACIO firmware syslog for the same plug, if visible. Does macOS also
+   get the at_rt register=8 timeouts? Any DP/AUX messages after the path
+   lines?
+3. TMU setup: router 0 TMU_RTR_CS, TMU adapter regs on 0:1, routers 1/101.
+4. Router operations on route 0 (ROUTER_CS_26 opcode and metadata),
+   especially QUERY_DP_RESOURCE / ALLOC_DP_RESOURCE for 0:5.
+5. Reads (not only writes) of DP IN 0:5 between AE|VE and DPRX_DONE,
+   including any vendor-specific capability.
+6. A full dump after DPRX_DONE in the layout of
+   `linux-logs/dp-dump-2026-12-18-142614.txt`, for a direct diff.
