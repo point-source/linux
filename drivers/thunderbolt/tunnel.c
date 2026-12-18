@@ -109,6 +109,7 @@ MODULE_PARM_DESC(dprx_timeout,
 #define TB_APPLE_DP_SW_36	BIT(8)	/* host router SWITCH 0x36 |= BIT(2) before DP */
 #define TB_APPLE_DP_TMU_OFF	BIT(9)	/* host router TMU off before DP */
 #define TB_APPLE_DP_NO_RETIMER	BIT(10)	/* skip retimer scans */
+#define TB_APPLE_DP_AUX_MAC_CREDITS	BIT(12)	/* AUX hops: DP OUT first hop 7, middle hops 2 */
 #define TB_APPLE_DP_TMU_DTS	BIT(11)	/* host TMU interval 0 + DTS pulse per new link (tb.c) */
 #define TB_APPLE_DP_NFC_BUFFERS	5
 static unsigned int apple_dp_quirks;
@@ -1615,6 +1616,23 @@ static void tb_dp_init_aux_path(struct tb_path *path, bool pm_support)
 	}
 	if (READ_ONCE(apple_dp_quirks) & TB_APPLE_DP_AUX_EFC)
 		path->egress_fc_enable = TB_PATH_ALL;
+
+	/*
+	 * run33 macOS AUX credits: DP OUT's first AUX RX hop 7, intermediate
+	 * lane hops 2 (Linux uses 1 for both on Titan Ridge).
+	 */
+	if (READ_ONCE(apple_dp_quirks) & TB_APPLE_DP_AUX_MAC_CREDITS) {
+		int i;
+
+		for (i = 0; i < path->path_length; i++) {
+			struct tb_path_hop *h = &path->hops[i];
+
+			if (i == 0 && tb_port_is_dpout(h->in_port))
+				h->initial_credits = 7;
+			else if (i > 0 && i < path->path_length - 1)
+				h->initial_credits = 2;
+		}
+	}
 }
 
 static int tb_dp_init_video_credits(struct tb_path_hop *hop)
