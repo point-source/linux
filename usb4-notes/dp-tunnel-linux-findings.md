@@ -176,3 +176,27 @@ something the traces do not show yet.
    including any vendor-specific capability.
 6. A full dump after DPRX_DONE in the layout of
    `linux-logs/dp-dump-2026-12-18-142614.txt`, for a direct diff.
+
+## Update 2026-12-18 (afternoon): run33 answers A-D tested
+
+Commit "Apple CIO v2 host router quirks from run33" adds apple_dp_quirks
+bits 6-10. All ran on replug with the dock chain; DPRX_DONE never set
+(DP_COMMON_CAP 0x08402334 every time).
+
+| mask | applied | result |
+|---|---|---|
+| 64 | A: no QUERY/ALLOC_DP_RESOURCE on router 0 | allocation skipped; no DPRX |
+| 192 | + router ops 0x31 (md 0) and 0x32 (md 0x101), zero data | 0x31 -> status 0, md 0x2, data0 0x14 (same as macOS); 0x32 -> status 0, md 0x101; no DPRX |
+| 448 | + B: router 0 SWITCH 0x36 0x411 -> 0x415 | write sticks until replug (back to 0x411 after each plug); no DPRX |
+| 960 | + D: host router TMU off (interval 0) | "TMU: disabled"; no DPRX |
+| 2047 | all of the above, bits 0-5 (CM and AUX quirks), C: no retimer scan | at_rt register=8 timeouts gone (they came from the retimer scan); no DPRX |
+
+Bits 7-9 run at DP tunnel activation (about 1 s after link up), not at
+plug as on macOS. The whole USB4 domain is re-initialised on every plug
+(host TMU goes off -> LowRes each time), so these run once per plug.
+
+Not tested: lead F (dock/Dell LC SX_CTRL L2C/SLI bits, r101 0x2c0 bit 31,
+r101 0x29 USB_DISABLE), rated "probably not DP".
+
+Next: the macOS boot for requests 1 and 2 (ACIO RTKit mailbox traffic and
+ACIO firmware syslog, plug to DPRX_DONE).
