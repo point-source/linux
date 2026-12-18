@@ -955,6 +955,25 @@ int usb4_switch_alloc_dp_resource(struct tb_switch *sw, struct tb_port *in)
  *
  * Return: %0 on success, negative errno otherwise.
  */
+/*
+ * EXPERIMENTAL: run router operation @opcode with 16 zero data dwords and
+ * @metadata, as macOS does on the Apple CIO v2 host router (m1n1 run33:
+ * 0x31 with metadata 0, then 0x32 with metadata 0x101). Logs the result.
+ */
+int usb4_switch_apple_op(struct tb_switch *sw, u16 opcode, u32 metadata)
+{
+	u32 tx[USB4_DATA_DWORDS] = {}, rx[USB4_DATA_DWORDS] = {};
+	u32 md = metadata;
+	u8 status = 0;
+	int ret;
+
+	ret = usb4_switch_op_data(sw, opcode, &md, &status, tx, ARRAY_SIZE(tx),
+				  rx, ARRAY_SIZE(rx));
+	tb_sw_info(sw, "apple: router op %#x md %#x -> ret %d status %u md %#x data0 %#x\n",
+		   opcode, metadata, ret, status, md, rx[0]);
+	return ret ?: (status ? -EIO : 0);
+}
+
 int usb4_switch_dealloc_dp_resource(struct tb_switch *sw, struct tb_port *in)
 {
 	u32 metadata = in->port;

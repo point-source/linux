@@ -104,11 +104,55 @@ MODULE_PARM_DESC(dprx_timeout,
 #define TB_APPLE_DP_AUX_CREDITS	BIT(4)	/* DP IN AUX hop: 2 credits + IFC (vendor defined) */
 #define TB_APPLE_DP_AUX_EFC	BIT(5)	/* AUX paths: egress FC on the last hop too */
 #define TB_APPLE_DP_AUX_IN_CREDITS	2
+#define TB_APPLE_DP_NO_DP_RES	BIT(6)	/* host router: no QUERY/ALLOC_DP_RESOURCE */
+#define TB_APPLE_DP_OPS_31_32	BIT(7)	/* host router ops 0x31, 0x32 (md 0x101) before DP */
+#define TB_APPLE_DP_SW_36	BIT(8)	/* host router SWITCH 0x36 |= BIT(2) before DP */
+#define TB_APPLE_DP_TMU_OFF	BIT(9)	/* host router TMU off before DP */
+#define TB_APPLE_DP_NO_RETIMER	BIT(10)	/* skip retimer scans */
 #define TB_APPLE_DP_NFC_BUFFERS	5
 static unsigned int apple_dp_quirks;
 module_param(apple_dp_quirks, uint, 0644);
 MODULE_PARM_DESC(apple_dp_quirks,
 		 "EXPERIMENTAL Apple CIO v2 DP tunnel quirks bitmask (default: 0)");
+
+unsigned int tb_apple_dp_quirks(void)
+{
+	return READ_ONCE(apple_dp_quirks);
+}
+
+/*
+ * Host router setup that macOS does at plug time (m1n1 run33) and Linux
+ * does not. Done here, right before the DP tunnel is set up.
+ */
+static void tb_dp_apple_host_prep(struct tb_switch *sw)
+{
+	unsigned int q = READ_ONCE(apple_dp_quirks);
+	u32 hdr, val;
+
+	if (tb_route(sw) || !tb_switch_is_usb4(sw))
+		return;
+
+	if (q & TB_APPLE_DP_OPS_31_32) {
+		usb4_switch_apple_op(sw, 0x31, 0);
+		usb4_switch_apple_op(sw, 0x32, 0x101);
+	}
+
+	if ((q & TB_APPLE_DP_SW_36) &&
+	    !tb_sw_read(sw, &hdr, TB_CFG_SWITCH, 0x35, 1) && hdr == 0xca0005ff &&
+	    !tb_sw_read(sw, &val, TB_CFG_SWITCH, 0x36, 1)) {
+		u32 nval = val | BIT(2);
+
+		tb_sw_write(sw, &nval, TB_CFG_SWITCH, 0x36, 1);
+		tb_sw_read(sw, &nval, TB_CFG_SWITCH, 0x36, 1);
+		tb_sw_info(sw, "apple: SWITCH 0x36 %#010x -> %#010x\n", val, nval);
+	}
+
+	if (q & TB_APPLE_DP_TMU_OFF) {
+		int ret = tb_switch_tmu_disable(sw);
+
+		tb_sw_info(sw, "apple: host TMU off: %d\n", ret);
+	}
+}
 
 static void tb_dp_apple_set_nfc(struct tb_port *in, bool enable)
 {
@@ -1194,6 +1238,8 @@ static int tb_dp_activate(struct tb_tunnel *tunnel, bool active)
 	if (active) {
 		struct tb_path **paths;
 		int last;
+
+		tb_dp_apple_host_prep(tunnel->src_port->sw);
 
 		paths = tunnel->paths;
 		last = paths[TB_DP_VIDEO_PATH_OUT]->path_length - 1;

@@ -3712,6 +3712,9 @@ void tb_switch_suspend(struct tb_switch *sw, bool runtime)
  */
 bool tb_switch_query_dp_resource(struct tb_switch *sw, struct tb_port *in)
 {
+	if (!tb_route(sw) && tb_switch_is_usb4(sw) &&
+	    (tb_apple_dp_quirks() & TB_APPLE_Q_NO_DP_RES))
+		return true;
 	if (tb_switch_is_usb4(sw))
 		return usb4_switch_query_dp_resource(sw, in);
 	return tb_lc_dp_sink_query(sw, in);
@@ -3730,6 +3733,13 @@ bool tb_switch_query_dp_resource(struct tb_switch *sw, struct tb_port *in)
 int tb_switch_alloc_dp_resource(struct tb_switch *sw, struct tb_port *in)
 {
 	int ret;
+
+	if (!tb_route(sw) && tb_switch_is_usb4(sw) &&
+	    (tb_apple_dp_quirks() & TB_APPLE_Q_NO_DP_RES)) {
+		tb_sw_dbg(sw, "apple: skipping DP resource allocation for port %d\n",
+			  in->port);
+		return 0;
+	}
 
 	if (tb_switch_is_usb4(sw))
 		ret = usb4_switch_alloc_dp_resource(sw, in);

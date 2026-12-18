@@ -512,6 +512,9 @@ int tb_retimer_scan(struct tb_port *port, bool add)
 	u32 status[TB_MAX_RETIMER_INDEX + 1] = {};
 	int ret, i, max, last_idx = 0;
 
+	if (tb_apple_dp_quirks() & TB_APPLE_Q_NO_RETIMER)
+		return 0;
+
 	/*
 	 * Send broadcast RT to make sure retimer indices facing this
 	 * port are set.

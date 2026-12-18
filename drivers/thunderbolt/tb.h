@@ -1132,6 +1132,11 @@ tb_port_path_direction_downstream(const struct tb_port *src,
 	return src->sw->config.depth < dst->sw->config.depth;
 }
 
+unsigned int tb_apple_dp_quirks(void);
+#define TB_APPLE_Q_NO_DP_RES	BIT(6)
+#define TB_APPLE_Q_NO_RETIMER	BIT(10)
+int usb4_switch_apple_op(struct tb_switch *sw, u16 opcode, u32 metadata);
+
 static inline bool tb_port_use_credit_allocation(const struct tb_port *port)
 {
 	return tb_port_is_null(port) && port->sw->credit_allocation;
