@@ -799,6 +799,73 @@ static const struct apple_epic_service_ops dptxep_ops[] = {
 	{}
 };
 
+/*
+ * EXPERIMENTAL USB4 DP tunnel test hook (not for upstream).
+ *
+ * Write "<validate-word> <connect-word> <target>" (hex) to
+ * /sys/devices/.../<dcp>/dptx_tunnel_test to send validateConnection,
+ * connectTo and requestDisplay on DPTX port 0 with exactly those words, as
+ * seen in m1n1 hypervisor traces of macOS bringing up a USB4 DP tunnel
+ * (e.g. "2101 170a2101 8011"). Write "hpd" to send setHPD(1), "nohpd" for
+ * setHPD(0). Use together with appledrm.dptx_bypass_phy=1 so that the
+ * DCP's ACTIVATE callback does not switch the ATC PHY out of USB4 mode.
+ */
+static int dptxport_raw_conn_call(struct apple_epic_service *service, u32 cmdno,
+				  u32 word, u32 target, size_t pad)
+{
+	struct dcpdptx_connection_cmd cmd, resp = {};
+	int ret;
+
+	cmd.unk = cpu_to_le32(word);
+	cmd.target = cpu_to_le32(target);
+	ret = afk_service_call(service, 0, cmdno, &cmd, sizeof(cmd), pad - sizeof(cmd),
+			       &resp, sizeof(resp), pad - sizeof(resp));
+	dev_info(service->ep->dcp->dev,
+		 "dptx_tunnel_test: cmd %u (%#x, %#x) -> ret %d reply (%#x, %#x)\n",
+		 cmdno, word, target, ret, le32_to_cpu(resp.unk),
+		 le32_to_cpu(resp.target));
+	return ret;
+}
+
+static ssize_t dptx_tunnel_test_store(struct device *dev,
+				      struct device_attribute *attr,
+				      const char *buf, size_t count)
+{
+	struct apple_dcp *dcp = dev_get_drvdata(dev);
+	struct apple_epic_service *service;
+	u32 vword, cword, target;
+	int ret;
+
+	if (!dcp || !dcp->dptxport[0].service)
+		return -ENODEV;
+	service = dcp->dptxport[0].service;
+
+	mutex_lock(&dcp->hpd_mutex);
+	if (sysfs_streq(buf, "hpd") || sysfs_streq(buf, "nohpd")) {
+		bool on = sysfs_streq(buf, "hpd");
+
+		ret = dptxport_set_hpd(service, on);
+		dev_info(dev, "dptx_tunnel_test: setHPD(%d) -> %d\n", on, ret);
+		goto out;
+	}
+	if (sscanf(buf, "%x %x %x", &vword, &cword, &target) != 3) {
+		ret = -EINVAL;
+		goto out;
+	}
+	ret = dptxport_raw_conn_call(service, 12, vword, target, 0x30);
+	if (ret)
+		goto out;
+	ret = dptxport_raw_conn_call(service, 11, cword, target, 0x20);
+	if (ret)
+		goto out;
+	ret = dptxport_request_display(service);
+	dev_info(dev, "dptx_tunnel_test: requestDisplay -> %d\n", ret);
+out:
+	mutex_unlock(&dcp->hpd_mutex);
+	return ret ? ret : count;
+}
+static DEVICE_ATTR_WO(dptx_tunnel_test);
+
 int dptxep_init(struct apple_dcp *dcp)
 {
 	int ret;
@@ -836,6 +903,9 @@ int dptxep_init(struct apple_dcp *dcp)
 		if (ret)
 			return ret;
 	}
+
+	if (device_create_file(dcp->dev, &dev_attr_dptx_tunnel_test))
+		dev_warn(dcp->dev, "failed to create dptx_tunnel_test\n");
 
 	return 0;
 }
