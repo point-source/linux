@@ -121,7 +121,7 @@ No CS_2 writes and no DP_STATUS_CTRL access on DP IN.
 
 - Dock and Dell link controller (vendor cap 6) SX_CTRL-like dwords. macOS
   writes r1 0x1a9 = 20110160, r1 0x2a9 = 60110160, r101 0x1a9 = 60110160,
-  r101 0x2a9 = 20000160. Linux has 40010160 / 40010160 / 40010160 / 00000160.
+  r101 0x2a9 = 20000160. Linux has 00010160 / 40010160 / 40010160 / 00000160 (corrected; r1 0x1a9 was misquoted as 40010160).
   By Linux's TB_LC_SX_CTRL bit names, macOS also sets bit 20 (L2C) and
   bit 29 (SLI) on these.
 - r101 0x2c0 (vendor cap 6): macOS writes 00000002; Linux has 80000002.
