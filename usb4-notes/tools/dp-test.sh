@@ -13,6 +13,8 @@
 #                               values core+0x7000=0x280001, power+0x14=0x90 x4; "read" only reads.
 #   dp-test.sh lane [val]       replug, then write host lane adapter 0:1 ADP_CS_4 (default
 #                               0x4b300000, the run33 macOS value) and watch DPRX.
+#   dp-test.sh lc               replug, then write the run33 lead F values on the dock and
+#                               Dell (LC SX_CTRL, r101 0x2c0, r101 0x29) and watch DPRX.
 #   dp-test.sh status           print DP IN 0:5 / DP OUT 101:10 DP registers now.
 set -u
 LOG=/home/user/src/build-logs/pcie/dp-test.log
@@ -25,8 +27,9 @@ dom() {
 	while read nhi; do for d in /sys/bus/thunderbolt/devices/domain*; do
 		readlink -f $d | grep -q $nhi && basename $d | tr -dc 0-9; done; done
 }
-reg() { # $1=router dir $2=port $3=dword offset (hex, no 0x)
-	awk -v o="0x$(printf %04x $((16#$3)))" '$1==o{print $5}' $D/$1/port$2/regs 2>/dev/null
+reg() { # $1=router dir $2=port ("x" = router regs) $3=dword offset (hex, no 0x)
+	local f=$D/$1/port$2/regs; [ "$2" = x ] && f=$D/$1/regs
+	awk -v o="0x$(printf %04x $((16#$3)))" '$1==o{print $5}' $f 2>/dev/null
 }
 dprx() { # prints DP_COMMON_CAP of DP IN 0:5
 	local n; n=$(dom); [ -n "$n" ] || { echo none; return; }
@@ -59,7 +62,7 @@ case "${1:-}" in
 cm)
 	echo "${2:?mask}" > $TBP/apple_dp_quirks
 	say "== cm test, apple_dp_quirks=$(cat $TBP/apple_dp_quirks)"
-	wait_replug && { status; watch_dprx 10; status; }
+	wait_replug && { status; watch_dprx 10; status; journalctl -k -b --no-pager -o cat | grep -E "apple: |DP resource" | tail -8 | tee -a $LOG; }
 	;;
 phy)
 	# run33/run48: right after DP IN AE|VE macOS writes, on the port's ATC PHY,
@@ -90,6 +93,22 @@ lane)
 		say "ADP_CS_4 now: 0:1=$(reg $n-0 1 4) 1:3=$(reg $n-1 3 4) 1:1=$(reg $n-1 1 4) 101:1=$(reg $n-101 1 4) (macOS: 0x4b300000 0x0780000e - 0x0780000e)"
 		echo "0x4 $VAL" > $D/$n-0/port1/regs; say "write rc=$?"
 		say "0:1 ADP_CS_4 = $(reg $n-0 1 4)"
+		status; watch_dprx 10; status
+	}
+	;;
+lc)
+	# run33 lead F: macOS writes these on the dock (r1) and the Dell (r101) at plug.
+	# Linux values: r1 1a9/2a9 = 40010160, r101 1a9 = 40010160, 2a9 = 00000160,
+	# 2c0 = 80000002, 29 = 00005e05. Dock chain only (routes 1 and 101).
+	echo "${QUIRKS:-0}" > $TBP/apple_dp_quirks
+	say "== lc test (lead F), quirks $(cat $TBP/apple_dp_quirks)"
+	wait_replug && {
+		n=$(dom)
+		say "before: r1 1a9=$(reg $n-1 x 1a9) 2a9=$(reg $n-1 x 2a9) r101 1a9=$(reg $n-101 x 1a9) 2a9=$(reg $n-101 x 2a9) 2c0=$(reg $n-101 x 2c0) 29=$(reg $n-101 x 29)"
+		for w in "1 0x1a9 0x20110160" "1 0x2a9 0x60110160" "101 0x1a9 0x60110160" "101 0x2a9 0x20000160" "101 0x2c0 0x00000002" "101 0x29 0x00005e01"; do
+			set -- $w; echo "$2 $3" > $D/$n-$1/regs; say "r$1 $2 <- $3 rc=$?"
+		done
+		say "after: r1 1a9=$(reg $n-1 x 1a9) 2a9=$(reg $n-1 x 2a9) r101 1a9=$(reg $n-101 x 1a9) 2a9=$(reg $n-101 x 2a9) 2c0=$(reg $n-101 x 2c0) 29=$(reg $n-101 x 29)"
 		status; watch_dprx 10; status
 	}
 	;;

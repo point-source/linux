@@ -200,3 +200,20 @@ r101 0x29 USB_DISABLE), rated "probably not DP".
 
 Next: the macOS boot for requests 1 and 2 (ACIO RTKit mailbox traffic and
 ACIO firmware syslog, plug to DPRX_DONE).
+
+### Lead F tested (2026-12-18, `dp-test.sh lc`)
+
+Written with debugfs right after plug (about 0.1 s after the DP tunnel
+came up), with quirks 0 and with quirks 2047:
+r1 0x1a9 = 0x20110160, r1 0x2a9 = 0x60110160, r101 0x1a9 = 0x60110160,
+r101 0x2a9 = 0x20000160, r101 0x2c0 = 0x00000002, r101 0x29 = 0x00005e01.
+
+- All writes stuck except r101 0x2c0: it reads back 0x80000002, so bit 31
+  is read-only or hardware status.
+- The links stayed up (SLI on live links did not retrain them).
+- No DPRX_DONE in either run.
+- Correction to the run33 answers: the Linux value of r1 0x1a9 is
+  0x00010160 (UPSTREAM clear), not 0x40010160.
+
+Leads A-F are all done on Linux. The remaining request is the macOS boot
+for the ACIO mailbox and firmware syslog.
