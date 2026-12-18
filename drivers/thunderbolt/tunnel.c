@@ -91,6 +91,37 @@ MODULE_PARM_DESC(dprx_timeout,
 		 "DPRX capability read timeout in ms, -1 waits forever (default: "
 		 __MODULE_STRING(TB_DPRX_TIMEOUT) ")");
 
+/*
+ * EXPERIMENTAL, for bringing up DP tunnels on Apple CIO v2 (T6041) host
+ * routers. Each bit reproduces a step seen in m1n1 hypervisor traces of
+ * macOS setting up a DP tunnel. Writable at runtime so that combinations
+ * can be tried on replug. Default off.
+ */
+#define TB_APPLE_DP_NFC		BIT(0)	/* DP IN ADP_CS_4 NFC buffers = 5 */
+#define TB_APPLE_DP_OUT_CS3	BIT(1)	/* DP OUT ADP_DP_CS_3 bit 8 before enable */
+#define TB_APPLE_DP_IN_CS3	BIT(2)	/* DP IN ADP_DP_CS_3 0x400 then 0 */
+#define TB_APPLE_DP_NO_LTTPR_NS	BIT(3)	/* don't set LTTPR_NS in DP IN remote caps */
+#define TB_APPLE_DP_NFC_BUFFERS	5
+static unsigned int apple_dp_quirks;
+module_param(apple_dp_quirks, uint, 0644);
+MODULE_PARM_DESC(apple_dp_quirks,
+		 "EXPERIMENTAL Apple CIO v2 DP tunnel quirks bitmask (default: 0)");
+
+static void tb_dp_apple_set_nfc(struct tb_port *in, bool enable)
+{
+	u32 val;
+
+	if (!(READ_ONCE(apple_dp_quirks) & TB_APPLE_DP_NFC))
+		return;
+	if (tb_port_read(in, &val, TB_CFG_PORT, ADP_CS_4, 1))
+		return;
+	val &= ~ADP_CS_4_NFC_BUFFERS_MASK;
+	if (enable)
+		val |= TB_APPLE_DP_NFC_BUFFERS;
+	tb_port_dbg(in, "apple quirk: ADP_CS_4 = %#x\n", val);
+	tb_port_write(in, &val, TB_CFG_PORT, ADP_CS_4, 1);
+}
+
 static unsigned int dma_credits = TB_DMA_CREDITS;
 module_param(dma_credits, uint, 0444);
 MODULE_PARM_DESC(dma_credits, "specify custom credits for DMA tunnels (default: "
@@ -906,7 +937,8 @@ static int tb_dp_xchg_caps(struct tb_tunnel *tunnel)
 	 * SET_CONFIG with SET_LTTPR_MODE set. This causes problems with
 	 * DP tunneling.
 	 */
-	if (tb_route(out->sw) && tb_switch_is_titan_ridge(out->sw)) {
+	if (tb_route(out->sw) && tb_switch_is_titan_ridge(out->sw) &&
+	    !(READ_ONCE(apple_dp_quirks) & TB_APPLE_DP_NO_LTTPR_NS)) {
 		out_dp_cap |= DP_COMMON_CAP_LTTPR_NS;
 		tb_tunnel_dbg(tunnel, "disabling LTTPR\n");
 	}
@@ -1180,15 +1212,43 @@ static int tb_dp_activate(struct tb_tunnel *tunnel, bool active)
 			tb_dp_port_set_hops(tunnel->dst_port, 0, 0, 0);
 	}
 
+	if (active)
+		tb_dp_apple_set_nfc(tunnel->src_port, true);
+
 	ret = tb_dp_port_enable(tunnel->src_port, active);
 	if (ret)
 		return ret;
 
 	if (tb_port_is_dpout(tunnel->dst_port)) {
-		ret = tb_dp_port_enable(tunnel->dst_port, active);
+		struct tb_port *out = tunnel->dst_port;
+		u32 val;
+
+		if (active && (READ_ONCE(apple_dp_quirks) & TB_APPLE_DP_OUT_CS3) &&
+		    !tb_port_read(out, &val, TB_CFG_PORT,
+				  out->cap_adap + ADP_DP_CS_3, 1)) {
+			val |= BIT(8);
+			tb_port_dbg(out, "apple quirk: ADP_DP_CS_3 = %#x\n", val);
+			tb_port_write(out, &val, TB_CFG_PORT,
+				      out->cap_adap + ADP_DP_CS_3, 1);
+		}
+
+		ret = tb_dp_port_enable(out, active);
 		if (ret)
 			return ret;
 	}
+
+	if (active && (READ_ONCE(apple_dp_quirks) & TB_APPLE_DP_IN_CS3)) {
+		struct tb_port *in = tunnel->src_port;
+		u32 val = BIT(10);
+
+		tb_port_dbg(in, "apple quirk: ADP_DP_CS_3 pulse %#x\n", val);
+		tb_port_write(in, &val, TB_CFG_PORT, in->cap_adap + ADP_DP_CS_3, 1);
+		val = 0;
+		tb_port_write(in, &val, TB_CFG_PORT, in->cap_adap + ADP_DP_CS_3, 1);
+	}
+
+	if (!active)
+		tb_dp_apple_set_nfc(tunnel->src_port, false);
 
 	return active ? tb_dp_dprx_start(tunnel) : 0;
 }
