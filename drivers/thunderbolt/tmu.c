@@ -324,6 +324,31 @@ static int tb_port_tmu_time_sync_disable(struct tb_port *port)
 	return tb_port_tmu_time_sync(port, true);
 }
 
+static int tb_port_tmu_time_sync_enable(struct tb_port *port);
+
+/*
+ * EXPERIMENTAL (Apple CIO v2): pulse TMU_ADP_CS_6 DTS on both ends of the
+ * link to @sw in the order macOS uses (m1n1 run49): downstream set,
+ * upstream set, downstream clear, upstream clear. Under macOS the ACIO
+ * firmware logs "TMU CONFIGURED" right after the host-side clear.
+ */
+void tb_switch_tmu_apple_dts_pulse(struct tb_switch *sw)
+{
+	struct tb_port *down, *up;
+
+	if (!tb_route(sw))
+		return;
+
+	down = tb_switch_downstream_port(sw);
+	up = tb_upstream_port(sw);
+	tb_port_tmu_time_sync_disable(down);
+	tb_port_tmu_time_sync_disable(up);
+	tb_port_tmu_time_sync_enable(down);
+	tb_port_tmu_time_sync_enable(up);
+	tb_sw_info(sw, "apple: TMU DTS pulsed on %d:%d / %d:%d\n",
+		   (int)tb_route(down->sw), down->port, (int)tb_route(up->sw), up->port);
+}
+
 static int tb_port_tmu_time_sync_enable(struct tb_port *port)
 {
 	return tb_port_tmu_time_sync(port, false);

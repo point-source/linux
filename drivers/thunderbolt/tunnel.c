@@ -109,6 +109,7 @@ MODULE_PARM_DESC(dprx_timeout,
 #define TB_APPLE_DP_SW_36	BIT(8)	/* host router SWITCH 0x36 |= BIT(2) before DP */
 #define TB_APPLE_DP_TMU_OFF	BIT(9)	/* host router TMU off before DP */
 #define TB_APPLE_DP_NO_RETIMER	BIT(10)	/* skip retimer scans */
+#define TB_APPLE_DP_TMU_DTS	BIT(11)	/* host TMU interval 0 + DTS pulse per new link (tb.c) */
 #define TB_APPLE_DP_NFC_BUFFERS	5
 static unsigned int apple_dp_quirks;
 module_param(apple_dp_quirks, uint, 0644);

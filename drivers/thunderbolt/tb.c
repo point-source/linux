@@ -1404,6 +1404,13 @@ static void tb_scan_port(struct tb_port *port)
 	if (tb_enable_tmu(sw))
 		tb_sw_warn(sw, "failed to enable TMU\n");
 
+	if (tb_apple_dp_quirks() & TB_APPLE_Q_TMU_DTS) {
+		/* macOS runs the host router TMU with interval 0 */
+		if (tb_switch_is_usb4(sw->tb->root_switch))
+			tb_switch_tmu_disable(sw->tb->root_switch);
+		tb_switch_tmu_apple_dts_pulse(sw);
+	}
+
 	/*
 	 * Configuration valid needs to be set after the TMU has been
 	 * enabled for the upstream port of the router so we do it here.

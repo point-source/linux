@@ -859,6 +859,16 @@ static int apple_cio_wait_powered_off(struct apple_cio *acio)
  *
  * Return: 0 on success or a negative error code on failure.
  */
+/*
+ * EXPERIMENTAL: bits ORed into the cable information word when a cable is
+ * present. m1n1 run49 shows macOS writing 0x415 where Linux writes 0x411
+ * for the same OWC dock cable; the ACIO firmware logs this word as its
+ * lane init parameters. Applied at the next plug.
+ */
+static unsigned int cable_info_or;
+module_param(cable_info_or, uint, 0644);
+MODULE_PARM_DESC(cable_info_or, "EXPERIMENTAL bits ORed into the ACIO cable info word (default: 0)");
+
 static int apple_cio_tbt_switch_set(struct typec_thunderbolt_switch_dev *sw,
 				    const struct typec_thunderbolt_switch_data *data)
 {
@@ -904,6 +914,12 @@ static int apple_cio_tbt_switch_set(struct typec_thunderbolt_switch_dev *sw,
 		dev_dbg(acio->dev, "USB4 cable: eudo 0x%x, orientation %d -> cable info 0x%x\n",
 			data->usb4.eudo, data->orientation, acio->target_cable_info);
 		break;
+	}
+
+	if (acio->target_cable_info && READ_ONCE(cable_info_or)) {
+		acio->target_cable_info |= READ_ONCE(cable_info_or);
+		dev_info(acio->dev, "cable info with cable_info_or: 0x%x\n",
+			 acio->target_cable_info);
 	}
 
 	if (acio->target_cable_info == acio->current_cable_info)
