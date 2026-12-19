@@ -1,0 +1,670 @@
+18:58:33 == dcp test on 3a2e00000.dcp words 2101 170a2101 8011 (quirks 24576, dptx_bypass_phy=1, hpd_support=1, DPIN=1 )
+18:58:33 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+18:58:44 DP IN AE|VE set (0xc0090400)
+18:58:44 dpin0: +0=0x00000005 +4=0x00000001 +8=0x00000000 +c=0x00000001 +10=0x00000001
+18:58:44 dpin0 +8: 0x00000000 -> 0x00000003
+18:58:44 dpin0 +0=0x00000005 +4=0x00000001 (macOS: 0x5 0x1)
+18:58:44 dpin0: +0=0x00000004 +4=0x00000000 +8=0x00000003 +c=0x00000001 +10=0x00000001
+18:58:48 DP IN AE|VE stable for 2.5 s
+18:58:49 domain 0, DP OUT router 101, quirks 24576 cable_info_or=0
+18:58:49 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+18:58:49 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00000005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+18:58:49 DP IN 0:5 AUX hop8 = 0x8000080a 0x02801201 (macOS: 0x8004080a 0x03801201)
+18:58:49 dpin0 +c: 0x00000001 -> 0x00000000; +10=0x00000000
+18:58:49 atc-phy1 DP PLL (run50 cmd 12 sequence)
+18:58:49   phy1+7000: 0x002f0001 -> 0x00280001
+18:58:49   phy1+c: 0x11833fd0 -> 0x11833fd4
+18:58:49   phy1+c: 0x11833fd4 -> 0x11833fdc
+18:58:49   phy1+c: 0x11833fdc -> 0x11833fdd
+18:58:49   phy1+c: 0x11833fdd -> 0x11833fdf
+18:58:49   phy1+c: 0x11833fdf -> 0x11833fcf
+18:58:49   phy1+c: 0x11833fcf -> 0x11833fef
+18:58:49   phy1+a00: 0x0017f801 -> 0x0017f803
+18:58:49   phy1+804 = 0x00000019 (macOS 0x59)
+18:58:49   phy1+3234: 0x8010c001 -> 0x8010c000
+18:58:49   phy1+3080: 0x298d8190 -> 0x1e0e021c
+18:58:49   phy1+3084: 0x00000000 -> 0x00000000
+18:58:49   phy1+3088: 0x00550800 -> 0x00644a00
+18:58:49   phy1+3208: 0x00180001 -> 0x00010001
+18:58:49   phy1+3218: 0x000001e0 -> 0x000001e1
+18:58:49   phy1+3200: 0x00081554 -> 0x00081d5c
+18:58:49   phy1+3000 <- 0x10000001, read 0x10000003 (macOS 0x10000003); +7034 = 0x00000018 (macOS 0x18)
+18:58:49   phy1+3000 <- 0x10010002, read 0x10010000 (macOS 0x10010000)
+18:58:49   phy1+7000 = 0x0029000d (macOS 0x29000d)
+18:58:49   phy1[39]+14 = 0x00000090 +18 = 0x00000001
+18:58:49 xbar dpin0 <- dispext0 rc=0 (dpphy -1 dpin0 0 dpin1 -1 held 0x2)
+18:58:49 connect write rc=0
+18:58:54 DPRX_DONE not set after 5 s (DP_COMMON_CAP=0x08402334)
+18:58:54 hpd write rc=0
+18:58:54 DPRX_DONE SET: DP_COMMON_CAP=0xaa402334 after ~0 s
+18:58:54 domain 0, DP OUT router 101, quirks 24576 cable_info_or=0
+18:58:54 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x33c72335 REMOTE=0x0840a334 COMMON=0xaa402334
+18:58:54 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x30400005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+18:58:54 DP IN 0:5 AUX hop8 = 0x8000080a 0x02801201 (macOS: 0x8004080a 0x03801201)
+18:58:55 counters 0:5: 0x0003=0x00000047 
+18:58:55 counters 0:1: 0x0003=0x00000042 
+18:58:55 counters 1:3: 0x0003=0x00000049 
+18:58:55 counters 1:1: 0x0003=0x00000043 
+18:58:55 counters 101:1: 0x0003=0x0000004a 
+18:58:55 counters 101:10: 0x0003=0x00000044 
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: Advertised application endpoint: 0x2a
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: Advertised application endpoint: 0x2b
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: Advertised application endpoint: 0x2c
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: Advertised application endpoint: 0x2d
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: Advertised application endpoint: 0x31
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: Advertised application endpoint: 0x37
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:20]: new compact service system on interface 1
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:20]: new compact service powerlog-service on interface 3
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:24]: new compact service dispext0:dcpav-controller-epic: on interface 1
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:24]: new compact service dispext0:dcpdp-controller-epic: on interface 3
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:24]: new compact service dispext0:dcpav-controller-epic: on interface 5
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:24]: new compact service dispext0:dcpdp-controller-epic: on interface 7 (deferred)
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:2d]: new compact service dispext0:dcpdptx-hdcp-interface on interface 1
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:2d]: new compact service dispext0:dcpdptx-hdcp-interface on interface 3
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:23]: new compact service disp0-service on interface 1
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:22]: new compact service dcpexpert-service on interface 1
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: DPTX waiting for 2 port services
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: DPTX init name=dcpdptx-port-epic class=dcpdptx-port-epic unit=0 compact=1
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:2c]: new compact service dispext0:dcpdptx-port-epic:0 on interface 1 (deferred)
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: DPTX init name=dcpdptx-port-epic class=dcpdptx-port-epic unit=1 compact=1
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:2c]: new compact service dispext0:dcpdptx-port-epic:1 on interface 3
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: HDCP controller 0 (0x2d) activate: 0
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ap_link.c:297: shared memory dva: 0xfffe00000 0xffffffff0002f000
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ap_link.c:274: ap_link: IOMFB: DCP heap size: 0x1030000 [iBoot:0x1030000] [LinkService:0x0]
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:6133: IOMFB: Could not find Product service
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:6166: IOMFB: Could not find Backlight service
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:6177: IOMFB: Could not find nvram service
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2785: virtual bool UnifiedPipeline::start_ios_gated(): Created AP Services
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: HDCP controller 1 activate: 0
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2824: virtual bool UnifiedPipeline::start_ios_gated(): Flushed RTPs
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2193: set_device_enabled_gated: current state: 1, requested state: 1
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13666: IOMFB setup_video_limits called on secondary display with no timing set
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13763: 
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ifiedPipeline.cpp:14887: get_max_bandwidth: timing NULL. linetime not populated, so API data will be discarded by CA
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13666: IOMFB setup_video_limits called on secondary display with no timing set
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:9103: HPD not present, skipping mode export
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4626: hard_power_state 0 fTimingsUpdatePowerState 1 fControllerPowerState 1 fSoftPowerState 0  newCtrlrState 0
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4752: IOMFB: power on -> off vmaod 0 aot 0
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12839: set_run_mode_safe: no need to defer: 2 -> 1
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12839: set_run_mode_safe: no need to defer: 1 -> 0
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1242: shutdown_link_gated
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21920: Lower vid clock to 24Mhz
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21929: set_disp_perf_state: Call config_disp_perf_state :: Disp_Index = 1: perf_state = 1, Flags = 0
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2193: set_device_enabled_gated: current state: 1, requested state: 0
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7867: Forcing link status to true for synched-pipe config
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: DCP is_main_display: 0
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: dcp_hotplug() connected:0 valid_mode:0 nr_modes:0
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: dcp_enable_dp2hdmi_hpd: DP2HDMI HPD connected:0
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: FramebufferDCP.cpp:2046: IOMFB: swap_submit_dcp: swallowed swap ID 1 as fControllerPowerState is 0 for External Display
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: FramebufferDCP.cpp:2053: IOMFB: swap_submit_dcp: swallowed swap ID 1 as timinsg are not enabled for External Display
+Dec 18 18:56:46 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7867: Forcing link status to true for synched-pipe config
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 12 (0x2101, 0x8011) -> ret 0 reply (0x2101, 0x8011)
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 11 (0x170a2101, 0x8011) -> ret 0 reply (0x170a2101, 0x8011)
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=26 status=0x0 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 26
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=26 ret=0 status=0x0 size=32 out=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=18 status=0x100 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=18 ret=0 status=0x100 size=32 out=0000000000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=0 status=0x200 size=16 in=00000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: activating PHY
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: PHY activation returned: 0
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=0 ret=0 status=0x200 size=16 out=00000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=10 status=0x300 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=10 ret=0 status=0x300 size=32 out=0000000000000000000000000000000004000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2d intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2d intf=1 data=00000000000000000000000000000000255011e000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=1 service=dcpav-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=1 data=00000000000000000000000000000000255011e000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=3 service=dcpdp-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=3 data=00000000000000000000000000000000255011e000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: requestDisplay -> 0
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: setHPD(1) -> 0
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:29]: new compact service dispext0:dcpav-device-epic:0 on interface 1
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:29]: new compact service dispext0:dcpdp-device-epic:0 on interface 3
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2d intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2d intf=1 data=00000000000000000000000000000000205011e000000000000000000000000050dff640ffffffff0000000000000000
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=1 service=dcpav-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=1 data=00000000000000000000000000000000205011e000000000000000000000000050dff640ffffffff0000000000000000
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=3 service=dcpdp-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=3 data=00000000000000000000000000000000205011e000000000000000000000000050dff640ffffffff0000000000000000
+18:58:55 dpin0: +0=0x00000004 +4=0x00000000 +8=0x00000003 +c=0x00000000 +10=0x00000000
+18:58:55 monitoring for 20 s (dpin0 and DP IN, printed on change)
+18:58:55 mon cs0=0xc0090400 cs2=0x00000040 cmn=0xaa402334 out_cs3=0x30400005 dpin0 +0=0x00000004 +4=0x00000000 +c=0x00000000 +10=0x00000000
+18:58:55 mon cs0=0xc0090400 cs2=0x00000040 cmn=0xaa402334 out_cs3=0x30000005 dpin0 +0=0x00000004 +4=0x00000000 +c=0x00000000 +10=0x00000000
+18:58:56 mon cs0=0xc0090400 cs2=0x00000040 cmn=0xaa402334 out_cs3=0x30400005 dpin0 +0=0x00000004 +4=0x00000000 +c=0x00000000 +10=0x00000000
+18:58:59 mon cs0=0xc0090400 cs2=0x00000040 cmn=0xaa402334 out_cs3=0x31790005 dpin0 +0=0x00000004 +4=0x00000000 +c=0x00000000 +10=0x00000000
+18:59:01 counters 0:5: 0x0003=0x000002c1 
+18:59:01 counters 0:1: 0x0003=0x00000189 
+18:59:01 counters 1:3: 0x0003=0x000002c1 0x0006=0x00904b53 
+18:59:01 counters 1:1: 0x0003=0x00000189 
+18:59:01 counters 101:1: 0x0003=0x000002c1 0x0006=0x00909c8c 
+18:59:01 counters 101:10: 0x0003=0x00000189 
+18:59:08 counters 0:5: 0x0003=0x000002c1 
+18:59:08 counters 0:1: 0x0003=0x00000189 
+18:59:08 counters 1:3: 0x0003=0x000002c1 0x0006=0x02a828aa 
+18:59:08 counters 1:1: 0x0003=0x00000189 
+18:59:08 counters 101:1: 0x0003=0x000002c1 0x0006=0x02a87e2d 
+18:59:08 counters 101:10: 0x0003=0x00000189 
+18:59:15 counters 0:5: 0x0003=0x000002c3 
+18:59:15 counters 0:1: 0x0003=0x0000018b 
+18:59:15 counters 1:3: 0x0003=0x000002c3 0x0006=0x04c3365a 
+18:59:15 counters 1:1: 0x0003=0x0000018b 
+18:59:15 counters 101:1: 0x0003=0x000002c3 0x0006=0x04c38016 
+18:59:15 counters 101:10: 0x0003=0x0000018b 
+18:59:21 counters 0:5: 0x0003=0x000002c5 
+18:59:21 counters 0:1: 0x0003=0x0000018d 
+18:59:21 counters 1:3: 0x0003=0x000002c5 0x0006=0x06e26dd0 
+18:59:21 counters 1:1: 0x0003=0x0000018d 
+18:59:21 counters 101:1: 0x0003=0x000002c5 0x0006=0x06e2c428 
+18:59:21 counters 101:10: 0x0003=0x0000018d 
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 12 (0x2101, 0x8011) -> ret 0 reply (0x2101, 0x8011)
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 11 (0x170a2101, 0x8011) -> ret 0 reply (0x170a2101, 0x8011)
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=26 status=0x0 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 26
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=26 ret=0 status=0x0 size=32 out=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=18 status=0x100 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=18 ret=0 status=0x100 size=32 out=0000000000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=0 status=0x200 size=16 in=00000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=0 ret=0 status=0x200 size=16 out=00000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=10 status=0x300 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=10 ret=0 status=0x300 size=32 out=0000000000000000000000000000000004000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: requestDisplay -> 0
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: setHPD(1) -> 0
+Dec 18 18:58:56 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=21 status=0x400 size=160 in=01000000000000000000000000000000ffffff000000000000000000000000000000000000000000000000000000000000000000000000000014000070080000
+Dec 18 18:58:56 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 21
+Dec 18 18:58:56 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=21 ret=0 status=0x400 size=160 out=00000000000000000000000000000000ffffff000000000000000000000000000000000000000000000000000000000000000000000000000014000070080000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=7 status=0x500 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=7 ret=0 status=0x500 size=32 out=0000000000000000000000000000000082000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=13 status=0x600 size=48 in=000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=13 ret=0 status=0x600 size=48 out=000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=7 status=0x700 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=7 ret=0 status=0x700 size=32 out=0000000000000000000000000000000082000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=15 status=0x800 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=15 ret=0 status=0x800 size=32 out=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=5 status=0x900 size=16 in=00000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=5 ret=0 status=0x900 size=16 out=00000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=12 status=0xa00 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=12 ret=0 status=0xa00 size=32 out=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=9 status=0xb00 size=32 in=000000000000000000000000000000001e000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=9 ret=0 status=0xb00 size=32 out=000000000000000000000000000000001e000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=6 status=0xc00 size=16 in=00000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=6 ret=0 status=0xc00 size=16 out=00000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=12 status=0xd00 size=32 in=0000000000000000000000000000000004000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=12 ret=0 status=0xd00 size=32 out=0000000000000000000000000000000004000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=1 command=3 status=0xe00 size=80 in=0000000000000000000000000000000004000000f81824b5e0879500000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=1 command=3 ret=0 status=0xe00 size=80 out=0000000000000000000000000000000004000000f81824b5e0879500000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=2 status=0xf00 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=2 ret=0 status=0xf00 size=32 out=0000000000000000000000000000000003000000030000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=1 command=3 status=0x1000 size=80 in=0000000000000000000000000000000004000000f81824b5e0879500000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=1 command=3 ret=0 status=0x1000 size=80 out=0000000000000000000000000000000004000000f81824b5e0879500000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=2 status=0x1100 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=2 ret=0 status=0x1100 size=32 out=0000000000000000000000000000000003000000030000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:642: IOMFB: VideoInterfaceIOAV::plug
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:2671: Time Elapsed between Hotplugs: 163521
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:646: IOMFB: VideoInterfaceIOAV::plug, thread
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:864: plug_gated: display HPD asserted.
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UnifiedPipeline.h:820: HPDMonitor: VideoInterface::Plug: isPlug:1 un/plug.aborted: 00 un/plug.notified:00 unplug.was_called:0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: cb_hotplug() connected:1, valid_mode:0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: dcp_hotplug() connected:1 valid_mode:0 nr_modes:29
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UnifiedPipeline.h:820: HPDMonitor: plug : isPlug:1 un/plug.aborted: 00 un/plug.notified:01 unplug.was_called:0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:9746: fIsSecondExternalActiveDCP value at plug is 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: dcp_poweron: DP2HDMI HPD connected:0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4665: IOMFB: power off -> on vmaod 0 aot 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UnifiedPipeline.h:820: HPDMonitor: // off -> on: isPlug:1 un/plug.aborted: 00 un/plug.notified:01 unplug.was_called:0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7867: Forcing link status to true for synched-pipe config
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4752: IOMFB: power on -> off vmaod 0 aot 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1242: shutdown_link_gated
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1246: shutdown_link_gated: link status: 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1286: shutdown_link_gated: ioav i/f is now closed!
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1242: shutdown_link_gated
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1246: shutdown_link_gated: link status: 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1286: shutdown_link_gated: ioav i/f is now closed!
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:869: plug gated: modeset received.
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=7 status=0x1200 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=7 ret=0 status=0x1200 size=32 out=0000000000000000000000000000000082000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=13 status=0x1300 size=48 in=000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=13 ret=0 status=0x1300 size=48 out=000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=7 status=0x1400 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=7 ret=0 status=0x1400 size=32 out=0000000000000000000000000000000082000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=1 command=4 status=0x1500 size=80 in=04000000ffffffff0700000000000000001400006000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=1 command=4 ret=0 status=0x1500 size=80 out=04000000ffffffff0700000000000000000000006000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ifiedPipeline.cpp:10310: IOMFBStatus UnifiedPipeline::mode_set_gated(uint32_t, uint32_t): 5120x2160@29 Hz DSC=NO VRR=NO link: 1
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4665: IOMFB: power off -> on vmaod 0 aot 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UPPipe.cpp:6580: DynamicSDP IOMFB: get_dptx_sdp_base_wrapper: Enabling Dynamic SDP allocation.
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:2d]: new compact service dispext0:dcpdptx-hdcp-auth-sess on interface 5
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:2d]: new compact service dispext0:dcpdptx-hdcp-auth-sess on interface 7
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UnifiedPipeline.h:820: HPDMonitor: // off -> on: isPlug:1 un/plug.aborted: 00 un/plug.notified:01 unplug.was_called:0
+18:59:21 xbar left routed (dpphy -1 dpin0 0 dpin1 -1 held 0x2); release: echo "dpin0 off" > /sys/devices/platform/soc/38b24c000.mux/debug_route
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 12 (0x2101, 0x8011) -> ret 0 reply (0x2101, 0x8011)
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 11 (0x170a2101, 0x8011) -> ret 0 reply (0x170a2101, 0x8011)
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=26 status=0x0 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 26
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=26 ret=0 status=0x0 size=32 out=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=18 status=0x100 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=18 ret=0 status=0x100 size=32 out=0000000000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=0 status=0x200 size=16 in=00000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: activating PHY
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: PHY activation returned: 0
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=0 ret=0 status=0x200 size=16 out=00000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=10 status=0x300 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=10 ret=0 status=0x300 size=32 out=0000000000000000000000000000000004000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2d intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2d intf=1 data=00000000000000000000000000000000255011e000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=1 service=dcpav-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=1 data=00000000000000000000000000000000255011e000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=3 service=dcpdp-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=3 data=00000000000000000000000000000000255011e000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:49 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: requestDisplay -> 0
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: setHPD(1) -> 0
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:29]: new compact service dispext0:dcpav-device-epic:0 on interface 1
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:29]: new compact service dispext0:dcpdp-device-epic:0 on interface 3
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2d intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2d intf=1 data=00000000000000000000000000000000205011e000000000000000000000000050dff640ffffffff0000000000000000
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=1 service=dcpav-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=1 data=00000000000000000000000000000000205011e000000000000000000000000050dff640ffffffff0000000000000000
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=3 service=dcpdp-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:54 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=3 data=00000000000000000000000000000000205011e000000000000000000000000050dff640ffffffff0000000000000000
+Dec 18 18:58:56 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=21 status=0x400 size=160 in=01000000000000000000000000000000ffffff000000000000000000000000000000000000000000000000000000000000000000000000000014000070080000
+Dec 18 18:58:56 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 21
+Dec 18 18:58:56 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=21 ret=0 status=0x400 size=160 out=00000000000000000000000000000000ffffff000000000000000000000000000000000000000000000000000000000000000000000000000014000070080000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=7 status=0x500 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=7 ret=0 status=0x500 size=32 out=0000000000000000000000000000000082000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=13 status=0x600 size=48 in=000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=13 ret=0 status=0x600 size=48 out=000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=7 status=0x700 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=7 ret=0 status=0x700 size=32 out=0000000000000000000000000000000082000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=15 status=0x800 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=15 ret=0 status=0x800 size=32 out=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=5 status=0x900 size=16 in=00000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=5 ret=0 status=0x900 size=16 out=00000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=12 status=0xa00 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=12 ret=0 status=0xa00 size=32 out=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=9 status=0xb00 size=32 in=000000000000000000000000000000001e000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=9 ret=0 status=0xb00 size=32 out=000000000000000000000000000000001e000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=6 status=0xc00 size=16 in=00000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=6 ret=0 status=0xc00 size=16 out=00000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=12 status=0xd00 size=32 in=0000000000000000000000000000000004000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=12 ret=0 status=0xd00 size=32 out=0000000000000000000000000000000004000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=1 command=3 status=0xe00 size=80 in=0000000000000000000000000000000004000000f81824b5e0879500000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=1 command=3 ret=0 status=0xe00 size=80 out=0000000000000000000000000000000004000000f81824b5e0879500000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=2 status=0xf00 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=2 ret=0 status=0xf00 size=32 out=0000000000000000000000000000000003000000030000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=1 command=3 status=0x1000 size=80 in=0000000000000000000000000000000004000000f81824b5e0879500000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=1 command=3 ret=0 status=0x1000 size=80 out=0000000000000000000000000000000004000000f81824b5e0879500000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=2 status=0x1100 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=2 ret=0 status=0x1100 size=32 out=0000000000000000000000000000000003000000030000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:2b]: new compact service dispext0:dcpav-video-interface- on interface 1
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:154: IOMFB: IOAVVideoInterface published
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:642: IOMFB: VideoInterfaceIOAV::plug
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:682: IOMFB: VideoInterfaceIOAV::external
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:2671: Time Elapsed between Hotplugs: 163521
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:646: IOMFB: VideoInterfaceIOAV::plug, thread
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:864: plug_gated: display HPD asserted.
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:2b]: new compact service dispext0:dcpav-audio-interface- on interface 3
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UnifiedPipeline.h:820: HPDMonitor: VideoInterface::Plug: isPlug:1 un/plug.aborted: 00 un/plug.notified:00 unplug.was_called:0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ifiedPipeline.cpp:10592: query_edr_via_sdp_display_support : 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UPPipe.cpp:6357: IOMFB: vid-clock-to-disp-clock-factor read failed, using default
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: FramebufferDCP.cpp:4075: virtual void IOMobileFramebuffer::hotPlug_notify(uint64_t)
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: cb_hotplug() connected:1, valid_mode:0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: dcp_hotplug() connected:1 valid_mode:0 nr_modes:29
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UnifiedPipeline.h:820: HPDMonitor: plug : isPlug:1 un/plug.aborted: 00 un/plug.notified:01 unplug.was_called:0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21278: pcc_mode 1
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:9746: fIsSecondExternalActiveDCP value at plug is 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AV video intf 1: group 1 cmd 33 -> 0 used_size 1284 data d3 00 00 00 16 00 00 81 0b 00 00 09 41 73 70 65 63 74 52 61 74 69 6f 03 40 00 00 04 11 00 00 00
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: dcp_poweron: DP2HDMI HPD connected:0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: dcp_poweron() starting
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4626: hard_power_state 1 fTimingsUpdatePowerState 1 fControllerPowerState 0 fSoftPowerState 1  newCtrlrState 1
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4665: IOMFB: power off -> on vmaod 0 aot 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2193: set_device_enabled_gated: current state: 0, requested state: 1
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21944: IOMFB set_disp_perf_state: no timing set
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12839: set_run_mode_safe: no need to defer: 0 -> 1
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ock_Tunables_v1.cpp:633: IOMFB: Got target DispTargetEXT for external panel.
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ock_Tunables_v1.cpp:665: IOMFB: Target DispTargetEXT index 1 target_names[i] DispTargetEXT for external panel.
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UPBlock_DPE_v1.cpp:174: IOMFB: find_and_write_ext_tunables Got target DispTargetEXT for external panel.
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12839: set_run_mode_safe: no need to defer: 1 -> 2
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UnifiedPipeline.h:820: HPDMonitor: // off -> on: isPlug:1 un/plug.aborted: 00 un/plug.notified:01 unplug.was_called:0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7867: Forcing link status to true for synched-pipe config
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: FramebufferDCP.cpp:6854: IOMFBParameter_adaptive_sync Req minRR = 0x0, mediaTargetRate = 0x0, Fractional Rate = 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: select_mode(color:95 timing:86) "5120x2160": 30 347000 5120 5168 5200 5280 2160 2163 2173 2191 0x40 0x0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: select_mode() color mode depth:10 format:0 colorimetry:16 eotf:0 range:0 vrr:0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ifiedPipeline.cpp:10414: set_digital_out_mode: Modeset requested for colorID: 95, timingID: 86
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4626: hard_power_state 0 fTimingsUpdatePowerState 0 fControllerPowerState 1 fSoftPowerState 1  newCtrlrState 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4752: IOMFB: power on -> off vmaod 0 aot 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12839: set_run_mode_safe: no need to defer: 2 -> 1
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12839: set_run_mode_safe: no need to defer: 1 -> 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1242: shutdown_link_gated
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1246: shutdown_link_gated: link status: 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1286: shutdown_link_gated: ioav i/f is now closed!
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21920: Lower vid clock to 24Mhz
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21929: set_disp_perf_state: Call config_disp_perf_state :: Disp_Index = 1: perf_state = 1, Flags = 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2193: set_device_enabled_gated: current state: 1, requested state: 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ifiedPipeline.cpp:10761: set_mode: timingID: 86 colorID: 95
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1242: shutdown_link_gated
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1246: shutdown_link_gated: link status: 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1286: shutdown_link_gated: ioav i/f is now closed!
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:869: plug gated: modeset received.
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=7 status=0x1200 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=7 ret=0 status=0x1200 size=32 out=0000000000000000000000000000000082000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=13 status=0x1300 size=48 in=000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=13 ret=0 status=0x1300 size=48 out=000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=7 status=0x1400 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=7 ret=0 status=0x1400 size=32 out=0000000000000000000000000000000082000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=1 command=4 status=0x1500 size=80 in=04000000ffffffff0700000000000000001400006000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=1 command=4 ret=0 status=0x1500 size=80 out=04000000ffffffff0700000000000000000000006000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2d intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2d intf=1 data=00000000000000000000000000000000005011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=1 service=dcpav-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=1 data=00000000000000000000000000000000005011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=3 service=dcpdp-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=3 data=00000000000000000000000000000000005011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000005011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000005011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000005011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000005011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13598: IOMFB updateFrequencies: minimum-frequency property not found, using getClockFrequency(0) instead.
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13601: IOMFB updateFrequencies getClockFrequency returned pixelClock = 24000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13637: IOMFB updateFrequencies EDT ERROR: getClockFrequency(0) (24000000) < videoClock 173500016! Giving up on frequencies.
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21952: set_disp_perf_state: video_clock = 173500000, disp_clock = 225549984
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21962: set_disp_perf_state: Call config_disp_perf_state :: Disp_Index = 1: perf_state = 1, disp_clock = 225549984, Flags = 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ifiedPipeline.cpp:10310: IOMFBStatus UnifiedPipeline::mode_set_gated(uint32_t, uint32_t): 5120x2160@29 Hz DSC=NO VRR=NO link: 1
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4626: hard_power_state 1 fTimingsUpdatePowerState 1 fControllerPowerState 0 fSoftPowerState 1  newCtrlrState 1
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4665: IOMFB: power off -> on vmaod 0 aot 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2193: set_device_enabled_gated: current state: 0, requested state: 1
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21952: set_disp_perf_state: video_clock = 173500000, disp_clock = 225549984
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21962: set_disp_perf_state: Call config_disp_perf_state :: Disp_Index = 1: perf_state = 1, disp_clock = 225549984, Flags = 0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12839: set_run_mode_safe: no need to defer: 0 -> 1
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ock_Tunables_v1.cpp:633: IOMFB: Got target DispTargetEXT for external panel.
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ock_Tunables_v1.cpp:665: IOMFB: Target DispTargetEXT index 1 target_names[i] DispTargetEXT for external panel.
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: _Config_H16GSC.cpp:1764: program_frame_size: pixel_clock 347000000, vid0 173500000, 0000ad80 0000017a
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UPBlock_DPE_v1.cpp:174: IOMFB: find_and_write_ext_tunables Got target DispTargetEXT for external panel.
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12839: set_run_mode_safe: no need to defer: 1 -> 2
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:14399: IOMFB: Ext XPan M3 pixel_clock 347000000, htot 5280 vtot 2191
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:14402: IOMFB: Ext XPan M3 SFM lines 2191, piodma_duration_lines 66, TSQ 2114
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:14405: IOMFB: Ext XPan M3 SFM dur 800125, DisplayLead 28849
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12859: set_run_mode_safe: deferring: 2 -> 4
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12774: virtual IOMFBStatus IOMFB::UPPipeDCP_H16GSC::ready_for_run_mode_change(AppleRegisterStream *): initiating deferred run mode cha
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: common_afk.cpp:824: IOMFB: DPTX Generic SDP base index missing
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UPPipe.cpp:6580: DynamicSDP IOMFB: get_dptx_sdp_base_wrapper: Enabling Dynamic SDP allocation.
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:17331: DynamicSDP: initialize_SDP sdp_base_channel_idx:0, max_available_sdp_count:1
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: MxHal_v1.cpp:257: IOMFB: load APT M3 IMem : size 0xb95c
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: MxHal_v1.cpp:257: IOMFB: load APT M3 DMem : size 0x8654
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:16551: ERB: Early release buffer feature not recommended, check timings for the platform
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:16523: ERB:Early release buffer NOT enabled
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: CAHandler.cpp:257: IOMFB load_ca_data: Unrecognized data version 0 (expected 1 or 2)
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UPPipe.cpp:5150: IOMFB read_pmu_data_sync: pmu ram read error (e00002d8)
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:16812: IOMFB Ext RTBandwidth: program_M3_rt_config: Using Dashboard 50482c000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UPTSQManager.cpp:131: IOMFB: clearing M3 reset
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UPTSQ_Hal_v1.cpp:347: IOMFB: timebase_offset = 4
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UPTSQManager.cpp:104: IOMFB: switch to normal mode succeeded
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2d intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2d intf=1 data=00000000000000000000000000000000015011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=1 service=dcpav-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=1 data=00000000000000000000000000000000015011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=3 service=dcpdp-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=3 data=00000000000000000000000000000000015011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000015011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000015011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000015011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000015011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:2d]: new compact service dispext0:dcpdptx-hdcp-auth-sess on interface 5
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:2d]: new compact service dispext0:dcpdptx-hdcp-auth-sess on interface 7
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: UnifiedPipeline.h:820: HPDMonitor: // off -> on: isPlug:1 un/plug.aborted: 00 un/plug.notified:01 unplug.was_called:0
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: lock_Dither_v3.cpp:1480: IOMFB: update_legacy_skew for depth 10 narrow: No
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: lock_Dither_v3.cpp:1131: IOMFB: dither, enabled: Yes legacy: Yes
+Dec 18 18:58:59 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: lock_Dither_v3.cpp:1480: IOMFB: update_legacy_skew for depth 10 narrow: No
+Dec 18 18:59:00 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=7 status=0x0 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:00 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=7 ret=0 status=0x0 size=32 out=0000000000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:00 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:00 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:00 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:00 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:00 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:00 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:00 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:00 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:00 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=0 status=0x100 size=16 in=00000000000000000000000000000000
+Dec 18 18:59:00 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=0 ret=0 status=0x100 size=16 out=00000000000000000000000000000000
+Dec 18 18:59:00 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=1 status=0x200 size=48 in=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:00 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=1 ret=0 status=0x200 size=48 out=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x300 size=16 in=00000000000000000000000000000000
+Dec 18 18:59:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x300 size=16 out=00000000000000000000000000000000
+Dec 18 18:59:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x400 size=16 in=00000000000000000000000000000000
+Dec 18 18:59:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x400 size=16 out=00000000000000000000000000000000
+Dec 18 18:59:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=7 status=0x500 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=7 ret=0 status=0x500 size=32 out=0000000000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=0 status=0x600 size=16 in=00000000000000000000000000000000
+Dec 18 18:59:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=0 ret=0 status=0x600 size=16 out=00000000000000000000000000000000
+Dec 18 18:59:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=1 status=0x700 size=48 in=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=1 ret=0 status=0x700 size=48 out=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x800 size=16 in=00000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x800 size=16 out=00000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x900 size=16 in=00000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x900 size=16 out=00000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=7 status=0xa00 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=7 ret=0 status=0xa00 size=32 out=0000000000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=0 status=0xb00 size=16 in=00000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=0 ret=0 status=0xb00 size=16 out=00000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=1 status=0xc00 size=48 in=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 18:59:21 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=1 ret=0 status=0xc00 size=48 out=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x6200 size=16 in=00000000000000000000000000000000
+Dec 18 19:02:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x6200 size=16 out=00000000000000000000000000000000
+Dec 18 19:02:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x6300 size=16 in=00000000000000000000000000000000
+Dec 18 19:02:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x6300 size=16 out=00000000000000000000000000000000
+Dec 18 19:02:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:47 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=7 status=0x6400 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:47 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=7 ret=0 status=0x6400 size=32 out=0000000000000000000000000000000001000000000000000000000000000000
+Dec 18 19:02:47 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:47 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:02:47 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:47 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:02:47 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:47 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:02:47 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:47 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:02:47 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=0 status=0x6500 size=16 in=00000000000000000000000000000000
+Dec 18 19:02:47 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=0 ret=0 status=0x6500 size=16 out=00000000000000000000000000000000
+Dec 18 19:02:47 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=1 status=0x6600 size=48 in=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:47 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=1 ret=0 status=0x6600 size=48 out=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x6700 size=16 in=00000000000000000000000000000000
+Dec 18 19:02:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x6700 size=16 out=00000000000000000000000000000000
+Dec 18 19:02:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x6800 size=16 in=00000000000000000000000000000000
+Dec 18 19:02:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x6800 size=16 out=00000000000000000000000000000000
+Dec 18 19:02:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:58 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=7 status=0x6900 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:58 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=7 ret=0 status=0x6900 size=32 out=0000000000000000000000000000000001000000000000000000000000000000
+Dec 18 19:02:58 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:58 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:02:58 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:58 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:02:58 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:58 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:02:58 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:58 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:02:58 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=0 status=0x6a00 size=16 in=00000000000000000000000000000000
+Dec 18 19:02:58 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=0 ret=0 status=0x6a00 size=16 out=00000000000000000000000000000000
+Dec 18 19:02:58 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=1 status=0x6b00 size=48 in=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 19:02:58 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=1 ret=0 status=0x6b00 size=48 out=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:08 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x6c00 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:08 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x6c00 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:08 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x6d00 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:08 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x6d00 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:08 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:08 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:08 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:08 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:08 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:08 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:08 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:08 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=7 status=0x6e00 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=7 ret=0 status=0x6e00 size=32 out=0000000000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=0 status=0x6f00 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=0 ret=0 status=0x6f00 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=1 status=0x7000 size=48 in=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:10 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=1 ret=0 status=0x7000 size=48 out=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:20 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x7100 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:20 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x7100 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:20 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x7200 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:20 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x7200 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:20 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:20 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:20 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:20 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:20 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:20 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:20 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:20 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:22 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=7 status=0x7300 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:22 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=7 ret=0 status=0x7300 size=32 out=0000000000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:22 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:22 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:22 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:22 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:22 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:22 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:22 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:22 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:22 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=0 status=0x7400 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:22 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=0 ret=0 status=0x7400 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:22 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=1 status=0x7500 size=48 in=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:22 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=1 ret=0 status=0x7500 size=48 out=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:32 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x7600 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:32 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x7600 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:32 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x7700 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:32 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x7700 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:32 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:32 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:32 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:32 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:32 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:32 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:32 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:32 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:33 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=7 status=0x7800 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:33 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=7 ret=0 status=0x7800 size=32 out=0000000000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:33 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:33 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:33 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:33 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:33 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:33 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:33 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:33 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:33 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=0 status=0x7900 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:33 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=0 ret=0 status=0x7900 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:33 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=1 status=0x7a00 size=48 in=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:33 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=1 ret=0 status=0x7a00 size=48 out=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:43 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x7b00 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:43 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x7b00 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:43 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x7c00 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:43 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x7c00 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:43 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:43 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:43 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:43 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:43 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:43 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:43 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:43 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=7 status=0x7d00 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=7 ret=0 status=0x7d00 size=32 out=0000000000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=0 status=0x7e00 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=0 ret=0 status=0x7e00 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=1 status=0x7f00 size=48 in=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:45 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=1 ret=0 status=0x7f00 size=48 out=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:55 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x8000 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:55 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x8000 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:55 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=8 status=0x8100 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:55 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=8 ret=0 status=0x8100 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:55 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:55 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:55 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:55 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:55 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:55 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:55 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:55 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=7 status=0x8200 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=7 ret=0 status=0x8200 size=32 out=0000000000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=1 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2b intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2b intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=29 intf=3 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=29 intf=3 data=00000000000000000000000000000000065011e000000000000000000000000001000000000000000000000000000000
+Dec 18 19:03:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=0 status=0x8300 size=16 in=00000000000000000000000000000000
+Dec 18 19:03:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=0 ret=0 status=0x8300 size=16 out=00000000000000000000000000000000
+Dec 18 19:03:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2d intf=7 group=0 command=1 status=0x8400 size=48 in=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
+Dec 18 19:03:57 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2d intf=7 group=0 command=1 ret=0 status=0x8400 size=48 out=00000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000
