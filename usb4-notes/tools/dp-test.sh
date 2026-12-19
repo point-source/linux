@@ -7,7 +7,8 @@
 #   dp-test.sh dcp [dcp] [vword cword target]
 #                               quirks $QUIRKS (env, default 0), dptx_bypass_phy=1, REPLUG when told, then send
 #                               validateConnection/connectTo/requestDisplay on <dcp>
-#                               (default 3a2e00000.dcp = dispext0, words from run48),
+#                               (default 606e00000.dcp: the DCP the DT wires to the atc1
+#                               crossbar; 3a2e00000 is HDMI), words from run48. env CABLE.
 #                               report DPRX_DONE, then send setHPD(1) and report again.
 #                               PHY=1 (env) also does the macOS atc1 PHY writes first (iomem=relaxed).
 #   dp-test.sh phy [read]       (needs iomem=relaxed) replug, then write the macOS ATC PHY
@@ -41,17 +42,36 @@ dprx() { # prints DP_COMMON_CAP of DP IN 0:5
 	local n; n=$(dom); [ -n "$n" ] || { echo none; return; }
 	reg $n-0 5 10
 }
+outr() { # router holding the DP OUT: 101 with the dock, 1 with the Dell direct
+	if [ -d $D/$1-101 ]; then echo 101; else echo 1; fi
+}
+counters() { # AUX hop counters (apple_dp_quirks bit 13); non-zero dwords only
+	local n=$1 o; o=$(outr $n)
+	for rp in 0:5 0:1 1:3 1:1 $o:1 $o:10; do
+		local r=${rp%:*} p=${rp#*:} f
+		f=$D/$n-$r/port$p/counters; [ -r $f ] || continue
+		say "counters $r:$p: $(awk '!/^#/ && $4 != "0x00000000" {printf "%s=%s ", $1, $4}' $f)"
+	done
+}
 status() {
-	local n; n=$(dom); say "domain $n"
+	local n o; n=$(dom); o=$(outr $n); say "domain $n, DP OUT router $o, quirks $(cat $TBP/apple_dp_quirks) cable_info_or=$(cat /sys/module/thunderbolt_apple/parameters/cable_info_or 2>/dev/null)"
 	say "DP IN 0:5   CS_0=$(reg $n-0 5 9) CS_2=$(reg $n-0 5 b) CS_3=$(reg $n-0 5 c) CS_4=$(reg $n-0 5 4) LOCAL=$(reg $n-0 5 d) REMOTE=$(reg $n-0 5 e) COMMON=$(reg $n-0 5 10)"
-	say "DP OUT 101:10 CS_0=$(reg $n-101 10 39) CS_2=$(reg $n-101 10 3b) CS_3=$(reg $n-101 10 3c) LOCAL=$(reg $n-101 10 3d) REMOTE=$(reg $n-101 10 3e)"
+	say "DP OUT $o:10 CS_0=$(reg $n-$o 10 39) CS_2=$(reg $n-$o 10 3b) CS_3=$(reg $n-$o 10 3c) LOCAL=$(reg $n-$o 10 3d) REMOTE=$(reg $n-$o 10 3e)"
 	say "DP IN 0:5 AUX hop8 = $(awk '$1=="0x0010"||$1=="0x0011"{printf "%s ",$4}' $D/$n-0/port5/path 2>/dev/null)(macOS: 0x8004080a 0x03801201)"
 }
 wait_replug() {
 	local since; since=$(date '+%Y-%m-%d %H:%M:%S')
 	say ">>> UNPLUG and REPLUG the dock chain now (same left port) <<<"
 	for i in $(seq 1 900); do
-		journalctl -k --since "$since" --no-pager | grep -q "(DP): activating" && { sleep 0.3; return 0; }
+		if journalctl -k --since "$since" --no-pager | grep -q "(DP): activating"; then
+			# the log line comes before activation; wait for DP IN AE|VE instead
+			local n j v; for j in $(seq 1 60); do
+				n=$(dom); v=$(reg $n-0 5 9)
+				[ -n "$v" ] && [ $(( v & 0xc0000000 )) -eq $(( 0xc0000000 )) ] && { say "DP IN AE|VE set ($v)"; return 0; }
+				sleep 0.05
+			done
+			say "DP IN AE|VE not seen 3 s after activation log"; return 0
+		fi
 		sleep 0.1
 	done
 	say "no DP tunnel activation seen in 90 s"; return 1
@@ -70,7 +90,7 @@ cm)
 	CI=/sys/module/thunderbolt_apple/parameters/cable_info_or
 	[ -w $CI ] && echo "${CABLE:-0}" > $CI
 	say "== cm test, apple_dp_quirks=$(cat $TBP/apple_dp_quirks) cable_info_or=$(cat $CI 2>/dev/null)"
-	wait_replug && { status; watch_dprx 10; status; journalctl -k -b --no-pager -o cat | grep -E "apple: |DP resource|cable info|Lane init parmas|TMU CONFIGURED|at_rt" | tail -12 | tee -a $LOG; }
+	wait_replug && { status; watch_dprx 10; status; counters $(dom); journalctl -k -b --no-pager -o cat | grep -E "apple: |DP resource|cable info|Lane init parmas|TMU CONFIGURED|at_rt" | tail -12 | tee -a $LOG; }
 	;;
 phy)
 	# run33/run48: right after DP IN AE|VE macOS writes, on the port's ATC PHY,
@@ -167,9 +187,11 @@ xpwr)
 	say "xbar control restored: $(cat $XD/power/control)"
 	;;
 dcp)
-	DCP=${2:-3a2e00000.dcp}; V=${3:-2101}; C=${4:-170a2101}; T=${5:-8011}
+	DCP=${2:-606e00000.dcp}; V=${3:-2101}; C=${4:-170a2101}; T=${5:-8011}
 	echo "${QUIRKS:-0}" > $TBP/apple_dp_quirks
+	CI=/sys/module/thunderbolt_apple/parameters/cable_info_or; [ -w $CI ] && echo "${CABLE:-0}" > $CI
 	echo 1 > /sys/module/appledrm/parameters/dptx_bypass_phy
+	echo 1 > /sys/module/appledrm/parameters/compact_trace   # log EPIC callbacks and replies
 	say "== dcp test on $DCP words $V $C $T (quirks $(cat $TBP/apple_dp_quirks), dptx_bypass_phy=1)"
 	wait_replug && {
 		if [ "${PHY:-0}" = 1 ]; then
@@ -185,7 +207,9 @@ dcp)
 		echo "$V $C $T" > /sys/devices/platform/soc/$DCP/dptx_tunnel_test; say "connect write rc=$?"
 		watch_dprx 5 || { echo hpd > /sys/devices/platform/soc/$DCP/dptx_tunnel_test; say "hpd write rc=$?"; watch_dprx 8; }
 		status
-		journalctl -k -b --no-pager | grep -E "dptx_tunnel_test|DPTXPort|$DCP" | tail -25 | tee -a $LOG
+		counters $(dom)
+		journalctl -k -b --no-pager | grep -E "dptx_tunnel_test|DPTXPort|$DCP" | tail -80 | tee -a $LOG
+		echo 0 > /sys/module/appledrm/parameters/compact_trace
 	}
 	;;
 status) status ;;

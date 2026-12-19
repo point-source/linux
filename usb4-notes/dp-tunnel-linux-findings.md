@@ -217,3 +217,76 @@ r101 0x2a9 = 0x20000160, r101 0x2c0 = 0x00000002, r101 0x29 = 0x00005e01.
 
 Leads A-F are all done on Linux. The remaining request is the macOS boot
 for the ACIO mailbox and firmware syslog.
+
+## Update 2026-12-18 (evening): run49 leads, independent review, AUX hop counters
+
+### run49 leads (no DPRX_DONE in any)
+
+- `thunderbolt_apple.cable_info_or=0x4`: router 0 SWITCH 0x36 becomes
+  0x415 before lane init. ACIO firmware logs `Lane init parmas = 0x00000415`,
+  same as macOS.
+- Bit 11 (host TMU interval 0 + TMU_ADP_CS_6 DTS pulse per link): firmware
+  logs `TMU CONFIGURED: is_master=1, mode=1, time_sync_interval=0`.
+- Bit 12 (macOS AUX credits): AUX hop entries now match run33 word for word.
+- `xpwr`: the atc1 crossbar is powered and its 0x30 source-select already
+  reads 0 while the tunnel is up. (A raw read with the chain unplugged
+  causes an SError panic: ATC power domains are off then. `dp-test.sh`
+  now refuses unless the crossbar device is runtime-active.)
+
+### Independent review (dp-tunnel-independent-review.md)
+
+- Correction: `3a2e00000.dcp` is the HDMI DCP (connector-type HDMI-A,
+  no typec-connector), not the macOS DCPEXT0 equivalent. It answers
+  GET_SUPPORTS_HPD = 0. The DCP the DT wires to the atc1 crossbar is
+  `606e00000.dcp` (`apple,typec-connector`, mux@38b24c000, dptx-phy 1).
+  `dp-test.sh dcp` now defaults to it.
+- The DCP trigger fired before the DP IN adapter was activated. It now
+  waits for DP IN CS_0 AE|VE (0xc0000000).
+- New bit 13: hop counters on every AUX hop (debugfs `portN/counters`).
+
+### AUX hop counters (bit 13; log linux-logs/dp-test-2026-12-18_16-counters.log)
+
+Three runs: `cm 8192`; `dcp` on 606e00000 with quirks 8192; `dcp` on
+606e00000 with quirks 16383 and cable_info_or 0x4. All runs, all hops:
+
+| hop (ingress adapter) | direction | counter dword 3 |
+|---|---|---|
+| 0:5 (DP IN) | TX | 4 |
+| 0:1 | RX | 4 |
+| 1:3 | TX | 4 |
+| 1:1 | RX | 4 |
+| 101:1 | TX | 4 |
+| 101:10 (DP OUT) | RX | 4 |
+
+With 606e00000 the DCP behaves as on macOS up to setHPD:
+GET_SUPPORTS_HPD = 1, GET_MAX_LANE_COUNT = 4, ACTIVATE called (handled
+with dptx_bypass_phy). After setHPD it reports DEVICE_NOT_RESPONDING (22)
+about 10 times, then 24, 21, 20. The DP IN ingress count stays at 4 the
+whole time, the same as the run with no DCP calls.
+
+Reading:
+- The tunnel AUX path works end to end in both directions. The 4 packets
+  each way are most likely adapter-generated (DP IN/OUT handshake).
+- No DCP DPTX AUX transaction ever enters the DP IN adapter. DPRX_DONE
+  needs the DPTX's DPCD 0x0-0x3 read to pass through DP IN (USB4 DP CTS
+  10.4.6), so it cannot set.
+- The fault is inside the SoC between DCP DPTX and ACIO DP IN, not in the
+  CM, tunnel, credits, TMU or lane setup. All quirk bits 0-12 can be
+  ruled out as the missing step.
+
+Candidates: the ATC1 AUX block (core +0x16000 AUX_TOP_CTRL, +0x16400
+AUX_SHM_PWR, lpdptx AUX_CONTROL 0x4000 in atc.c alt-mode paths) not
+enabled or not switched to the USB4 DP IN; something the AP does in its
+reply to the DCP ACTIVATE callback (Linux bypasses it); DCP-internal
+routing not visible to the hypervisor. None of the run33/48/49 traces
+covered these.
+
+### Requests for the next macOS trace
+
+1. Every atc1 / atc-phy1 ADT register range unfiltered (core AUX region
+   +0x16000..+0x16fff, any lpdptx/dptx range, dpxbar 0x38b24c000), plus
+   PMGR, clock and reset writes, from plug to DPRX_DONE. Mark writes made
+   around the DCP ACTIVATE callback and connectTo/requestDisplay.
+2. Which DCP (ADT node, MMIO base) macOS uses for the left port.
+3. The AP's full reply to DCP ACTIVATE (cmd 0, ep 0x2c intf 1), and any
+   AP->DCP calls on ep 0x2a/0x24 between connectTo and DPRX_DONE.
