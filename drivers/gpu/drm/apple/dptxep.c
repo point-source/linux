@@ -34,6 +34,12 @@ static unsigned int neo_max_link_rate = LINK_RATE_HBR2;
 module_param(neo_max_link_rate, uint, 0644);
 MODULE_PARM_DESC(neo_max_link_rate, "Neo rate-qualification limit (0x0a or 0x14)");
 
+/* Diagnostic: nonzero = raw GET_MAX_LINK_RATE answer (macOS USB4 tunnel: 0x82) */
+static unsigned int dptx_max_link_rate_raw;
+module_param(dptx_max_link_rate_raw, uint, 0644);
+MODULE_PARM_DESC(dptx_max_link_rate_raw,
+		 "Raw GET_MAX_LINK_RATE (cmd 7) answer, 0 = derive (default)");
+
 struct dcpdptx_connection_cmd {
 	__le32 unk;
 	__le32 target;
@@ -277,6 +283,10 @@ static int dptxport_call_get_max_link_rate(struct apple_epic_service *service,
 		return -EINVAL;
 
 	reply->retcode = cpu_to_le32(0);
+	if (dptx_max_link_rate_raw) {
+		reply->link_rate = cpu_to_le32(dptx_max_link_rate_raw);
+		return 0;
+	}
 	if (service->ep->dcp->fw_compat == DCP_FIRMWARE_V_26_6_T8140) {
 		if (neo_max_link_rate != LINK_RATE_HBR && neo_max_link_rate != LINK_RATE_HBR2)
 			return -EINVAL;
@@ -815,8 +825,9 @@ static const struct apple_epic_service_ops dptxep_ops[] = {
  * connectTo and requestDisplay on DPTX port 0 with exactly those words, as
  * seen in m1n1 hypervisor traces of macOS bringing up a USB4 DP tunnel
  * (e.g. "2101 170a2101 8011"). Write "hpd" to send setHPD(1), "nohpd" for
- * setHPD(0). Use together with appledrm.dptx_bypass_phy=1 so that the
- * DCP's ACTIVATE callback does not switch the ATC PHY out of USB4 mode.
+ * setHPD(0), "hpdirq" for the HPD IRQ indication (8:9). Use together with
+ * appledrm.dptx_bypass_phy=1 so that the DCP's ACTIVATE callback does not
+ * switch the ATC PHY out of USB4 mode.
  */
 static int dptxport_raw_conn_call(struct apple_epic_service *service, u32 cmdno,
 				  u32 word, u32 target, size_t pad)
@@ -854,6 +865,12 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 
 		ret = dptxport_set_hpd(service, on);
 		dev_info(dev, "dptx_tunnel_test: setHPD(%d) -> %d\n", on, ret);
+		goto out;
+	}
+	if (sysfs_streq(buf, "hpdirq")) {
+		/* run50: macOS sends 8:9 after clearing atc1-dpin0 +0x4 bit 1 */
+		ret = dptxport_hpd_irq(service);
+		dev_info(dev, "dptx_tunnel_test: hpd_irq (8:9) -> %d\n", ret);
 		goto out;
 	}
 	if (sscanf(buf, "%x %x %x", &vword, &cword, &target) != 3) {
