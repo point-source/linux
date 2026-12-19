@@ -110,6 +110,7 @@ MODULE_PARM_DESC(dprx_timeout,
 #define TB_APPLE_DP_TMU_OFF	BIT(9)	/* host router TMU off before DP */
 #define TB_APPLE_DP_NO_RETIMER	BIT(10)	/* skip retimer scans */
 #define TB_APPLE_DP_AUX_MAC_CREDITS	BIT(12)	/* AUX hops: DP OUT first hop 7, middle hops 2 */
+#define TB_APPLE_DP_AUX_COUNTERS	BIT(13)	/* enable hop counters on AUX hops (debugfs portN/counters) */
 #define TB_APPLE_DP_TMU_DTS	BIT(11)	/* host TMU interval 0 + DTS pulse per new link (tb.c) */
 #define TB_APPLE_DP_NFC_BUFFERS	5
 static unsigned int apple_dp_quirks;
@@ -1616,6 +1617,20 @@ static void tb_dp_init_aux_path(struct tb_path *path, bool pm_support)
 	}
 	if (READ_ONCE(apple_dp_quirks) & TB_APPLE_DP_AUX_EFC)
 		path->egress_fc_enable = TB_PATH_ALL;
+
+	/*
+	 * Diagnostic: count AUX packets per ingress hop. Linux never uses
+	 * hop counters, so any supported index is free. Index 1 where the
+	 * adapter has two or more counters, else 0.
+	 */
+	if (READ_ONCE(apple_dp_quirks) & TB_APPLE_DP_AUX_COUNTERS) {
+		tb_path_for_each_hop(path, hop) {
+			unsigned int n = hop->in_port->config.max_counters;
+
+			if (n)
+				hop->in_counter_index = n > 1 ? 1 : 0;
+		}
+	}
 
 	/*
 	 * run33 macOS AUX credits: DP OUT's first AUX RX hop 7, intermediate
