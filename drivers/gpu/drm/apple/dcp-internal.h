@@ -324,6 +324,9 @@ struct apple_dcp {
 	struct typec_mux_dev *typec_hpd_mux;
 	spinlock_t typec_hpd_lock;
 	struct work_struct typec_hpd_work;
+	/* T6041 0x2b AV video interface: AP-side open (test) */
+	struct work_struct av_video_open_work;
+	struct apple_epic_service *av_video_service;
 	bool typec_hpd_ready;
 	bool typec_hpd_level;
 	bool typec_hpd_irq;

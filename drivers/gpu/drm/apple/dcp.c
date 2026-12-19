@@ -78,6 +78,11 @@ module_param(enable_hdcp, bool, 0644);
 MODULE_PARM_DESC(enable_hdcp,
 		 "Enable experimental 26.6 HDCP endpoint support");
 
+static bool av_video_open;
+module_param(av_video_open, bool, 0644);
+MODULE_PARM_DESC(av_video_open,
+		 "Test: fetch the 0x2b AV video interface OSObject (group 1 cmd 33) when it appears");
+
 static bool enable_dpavctrl;
 module_param(enable_dpavctrl, bool, 0644);
 MODULE_PARM_DESC(enable_dpavctrl,
@@ -992,10 +997,51 @@ unsigned long* dcp_get_iomfb_surfaces(struct platform_device *pdev)
 	return dcp->iomfb_surfaces;
 }
 
+static void dcp_av_video_open_work(struct work_struct *work)
+{
+	struct apple_dcp *dcp = container_of(work, struct apple_dcp,
+					     av_video_open_work);
+	struct apple_epic_service *service = READ_ONCE(dcp->av_video_service);
+	struct {
+		__le64 max_size;
+		u8 _pad1[24];
+		__le64 used_size;
+		u8 _pad2[8];
+	} __packed *hdr;
+	const size_t maxsize = 0x8000;
+	void *bfr;
+	int i, ret;
+
+	if (!service)
+		return;
+	/* afk_start_service() (0x12) runs right after the init callback. */
+	for (i = 0; i < 50 && !service->started; i++)
+		usleep_range(1000, 2000);
+
+	bfr = kvzalloc(sizeof(*hdr) + maxsize, GFP_KERNEL);
+	if (!bfr)
+		return;
+	hdr = bfr;
+	hdr->max_size = cpu_to_le64(maxsize);
+	ret = afk_service_call(service, 1, 33, hdr, sizeof(*hdr), maxsize,
+			       bfr, sizeof(*hdr) + maxsize, 0);
+	dev_info(dcp->dev,
+		 "AV video intf %u: group 1 cmd 33 -> %d used_size %llu data %*ph\n",
+		 service->channel, ret, le64_to_cpu(hdr->used_size), 32,
+		 (u8 *)bfr + sizeof(*hdr));
+	kvfree(bfr);
+}
+
 static void dcp_compact_aux_init(struct apple_epic_service *service,
 				 const char *name, const char *class, s64 unit)
 {
 	struct apple_dcp *dcp = service->ep->dcp;
+
+	if (av_video_open && service->ep->endpoint == HDCP_ENDPOINT && name &&
+	    strstr(name, "dcpav-video-interface")) {
+		WRITE_ONCE(dcp->av_video_service, service);
+		schedule_work(&dcp->av_video_open_work);
+	}
 
 	if (service->ep->endpoint == DPDEV_ENDPOINT && name &&
 	    !strcmp(name, "dcpdp-device-epic")) {
@@ -2574,6 +2620,7 @@ static int dcp_comp_bind(struct device *dev, struct device *main, void *data)
 	set_bit(0, dcp->memdesc_map);
 
 	INIT_WORK(&dcp->vblank_wq, dcp_delayed_vblank);
+	INIT_WORK(&dcp->av_video_open_work, dcp_av_video_open_work);
 	dcp->swapped_out_fbs =
 		(struct list_head)LIST_HEAD_INIT(dcp->swapped_out_fbs);
 
