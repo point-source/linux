@@ -1,0 +1,23 @@
+[1797639833.591] [main.c:61]#ACIO FW IS READY# FW_VERSION_STRING=AppleCIOFirmwareV2-761.40.2~2051__2026-11-
+[1797639833.593] [main.c:62]FW state=1
+[1797639834.507] [lane_init.c:194]Entering Phase 1. action=0
+[1797639834.510] [lane_init.c:92]Lane init parmas = 0x00000415
+[1797639834.561] [lane_init.c:388]Entering Phase 2
+[1797639834.573] [lane_init.c:441]Entering Phase 3
+[1797639834.577] [lane_init.c:876]Got AT register 10 = 0x00
+[1797639834.580] [lane_init.c:945]Got AT register 12. 3 bytes. 0x00 0xb3 0x02
+[1797639834.584] [lane_init.c:1090]Entering Connected
+[1797639834.587] [port_group.c:248]RT Broadcast - LOCAL: gen=2, legacy_speed=1, rs_fec=1
+[1797639834.589] [port_group.c:249]usb4=0, l0_en=1, l1_en=1, 3tx=0, 3rx=0
+[1797639834.821] [lane_txffe_rx.c:443]TXFFE RX complete - Lane=0, preset=2
+[1797639834.824] [lane_txffe_rx.c:443]TXFFE RX complete - Lane=1, preset=2
+[1797639834.842] [lane_txffe_tx.c:297]TXFFE TX complete - Lane=1, preset=5
+[1797639834.845] [lane_txffe_tx.c:297]TXFFE TX complete - Lane=0, preset=5
+[1797639835.055] [lane_training_cl0.c:21]Gen2/3 lane=0 entered CL0, error_recovery=0
+[1797639835.064] [lane_training_cl0.c:21]Gen2/3 lane=1 entered CL0, error_recovery=0
+[1797639867.234] [tmu_cpu_manager.c:321]TMU CONFIGURED: is_master=1, mode=1, time_sync_interval=0
+[1797639869.778] [ration_space_null.c:170]RX path: null port=0, queue=1, target port=13, hopid=8
+[1797639869.804] [guration_space_tx.c:105]TX path: src port=13, null port=0, hopid=8
+[1797639870.393] [guration_space_tx.c:105]TX path: src port=15, null port=0, hopid=9
+[1797639870.536] [guration_space_tx.c:105]TX path: src port=16, null port=0, hopid=10
+[1797639870.603] [ration_space_null.c:170]RX path: null port=0, queue=2, target port=16, hopid=8
