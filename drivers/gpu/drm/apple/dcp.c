@@ -1314,12 +1314,13 @@ static const struct apple_epic_service_ops dcp_dpavctrl_ops[] = {
 	{},
 };
 
-static int dcp_start_aux_ep(struct apple_dcp *dcp, u32 endpoint,
+static int dcp_start_ep_ops(struct apple_dcp *dcp, u32 endpoint,
+			    const struct apple_epic_service_ops *ops,
 			    struct apple_dcp_afkep **out)
 {
 	int ret;
 
-	*out = afk_init(dcp, endpoint, dcp_compact_aux_ops);
+	*out = afk_init(dcp, endpoint, ops);
 	if (IS_ERR(*out)) {
 		ret = PTR_ERR(*out);
 		*out = NULL;
@@ -1333,6 +1334,12 @@ static int dcp_start_aux_ep(struct apple_dcp *dcp, u32 endpoint,
 	}
 
 	return ret;
+}
+
+static int dcp_start_aux_ep(struct apple_dcp *dcp, u32 endpoint,
+			    struct apple_dcp_afkep **out)
+{
+	return dcp_start_ep_ops(dcp, endpoint, dcp_compact_aux_ops, out);
 }
 
 static int dcp_start_hdcp(struct apple_dcp *dcp)
@@ -1803,8 +1810,24 @@ int dcp_start(struct platform_device *pdev)
 			return dev_err_probe(dcp->dev, ret,
 					     "Failed to start AV endpoint\n");
 
-		ret = dcp_start_aux_ep(dcp, REMOTE_ALLOC_ENDPOINT,
-				       &dcp->remoteallocep);
+		if (enable_hdcp && dcp->hw.dptx_endpoint == EPIC2C_ENDPOINT) {
+			/*
+			 * T6041: the two HDCP controllers (interfaces 1/3) and
+			 * the per-plug auth-session pair live on 0x2d.  Serve
+			 * them with the HDCP ops so they can be activated.
+			 */
+			init_completion(&dcp->hdcp_ready);
+			dcp->hdcp_service[0] = NULL;
+			dcp->hdcp_service[1] = NULL;
+			dcp->hdcp_teardown_interface = 0;
+			dcp->hdcp_mprime_attempted = false;
+			ret = dcp_start_ep_ops(dcp, REMOTE_ALLOC_ENDPOINT,
+					       dcp_hdcp_ops,
+					       &dcp->remoteallocep);
+		} else {
+			ret = dcp_start_aux_ep(dcp, REMOTE_ALLOC_ENDPOINT,
+					       &dcp->remoteallocep);
+		}
 		if (ret)
 			return dev_err_probe(dcp->dev, ret,
 					     "Failed to start REMOTEALLOC endpoint\n");
@@ -1913,7 +1936,7 @@ int dcp_start(struct platform_device *pdev)
 		}
 		if (v26_6 && (enable_hdcp ||
 			     dcp_retirement_transport_required(dcp))) {
-			if (dcp->hw.dptx_endpoint == EPIC2C_ENDPOINT && !enable_hdcp) {
+			if (dcp->hw.dptx_endpoint == EPIC2C_ENDPOINT) {
 				/*
 				 * On SoCs whose DPTX port lives on 0x2c, HDCP
 				 * interfaces sit on 0x2d (already started as
@@ -1927,6 +1950,15 @@ int dcp_start(struct platform_device *pdev)
 					if (ret)
 						return dev_err_probe(dcp->dev, ret,
 								     "Failed to start HDCP endpoint\n");
+				}
+				if (enable_hdcp && dcp->remoteallocep) {
+					/* Native 26.6 activates controller 0 at boot. */
+					if (!wait_for_completion_timeout(&dcp->hdcp_ready,
+									 msecs_to_jiffies(1000)))
+						dev_warn(dcp->dev, "HDCP controllers on 0x2d not announced\n");
+					flush_workqueue(dcp->remoteallocep->wq);
+					ret = dcp_activate_hdcp(dcp, 0);
+					dev_info(dcp->dev, "HDCP controller 0 (0x2d) activate: %d\n", ret);
 				}
 			} else {
 				ret = dcp_start_hdcp(dcp);
@@ -1966,8 +1998,9 @@ int dcp_start(struct platform_device *pdev)
 	ret = iomfb_start_rtkit(dcp);
 	if (ret)
 		dev_err(dcp->dev, "Failed to start IOMFB endpoint: %d\n", ret);
-	else if (v26_6 && enable_hdcp && dcp->hdcpep) {
+	else if (v26_6 && enable_hdcp && dcp->hdcp_service[1]) {
 		ret = dcp_activate_hdcp(dcp, 1);
+		dev_info(dcp->dev, "HDCP controller 1 activate: %d\n", ret);
 		if (ret)
 			dev_err(dcp->dev, "Failed to activate second HDCP controller: %d\n",
 				ret);
