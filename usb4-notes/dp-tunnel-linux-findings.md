@@ -290,3 +290,40 @@ covered these.
 2. Which DCP (ADT node, MMIO base) macOS uses for the left port.
 3. The AP's full reply to DCP ACTIVATE (cmd 0, ep 0x2c intf 1), and any
    AP->DCP calls on ep 0x2a/0x24 between connectTo and DPRX_DONE.
+
+## Update 2026-12-18 (night): DPRX_DONE on Linux (run50 atc1-dpin0)
+
+run50 showed the macOS AP touching `atc1-dpin0` (ADT `/arm-io/atc1-dpin0`,
+0x389e50000, `atc-dpin`, transport-tunneled = 1), which Linux never maps.
+`dp-test.sh dcp` with `DPIN=1` replays it from user space (/dev/mem):
+about 0.1 s after DP IN AE|VE, write +0x8 = 0x3, read +0x4 and +0x0 and
+write the same values back; just before the DCP calls, read +0xc (1),
+write 0, read +0x10.
+
+Result (quirks 8192, i.e. only AUX hop counters; build-dp6; log
+linux-logs/dp-test-2026-12-18_1638-dpin.log):
+
+| DCP | DP_COMMON_CAP | DP IN LOCAL | AUX counters 0:5 / 0:1 |
+|---|---|---|---|
+| 3a2e00000 (dcpext0, HPD support answered 0) | **0xaa402334** (= macOS) | 0x33c72335 | 0xa2 / 0x70 |
+| 606e00000 (dcpext2), next plug | 0x88402334 | 0x15c72335 | 0x0d / 0x0d |
+
+- DPRX_DONE sets right after the DCP connect calls. The DCP's AUX now
+  enters the DP IN adapter (counters 4 -> 0xa2).
+- dpin0 before the writes: +0 = 0x5, +4 = 0x1, +8 = 0, +c = 0x1,
+  +10 = 0x1. After writing +0/+4 back: +0 = 0x4, +4 = 0. So +0/+4 are
+  write-1-to-clear status bits, which is why macOS writes back what it
+  read. +8 = 0x3 is the enable.
+- The 606e00000 result is not clean: 3a2e00000 was still retrying AUX
+  (call 22) during that plug, so its DPRX may come from dcpext0.
+- macOS drives this tunnel from dcpext0 (0x3a2e00000), as run48/run50
+  say. The review's "606e00000" correction was wrong. In the Linux DT,
+  dcpext0 is described as the HDMI DCP (atcphy3, HDMI-A), which is why
+  it looked like one.
+- GET_SUPPORTS_HPD = 0 did not stop DPRX_DONE. The `dptx_hpd_support`
+  parameter (new commit) lets that be matched to macOS (1) anyway.
+
+Next on Linux: from a clean boot, run dcpext0 alone and check that setHPD
+brings up a mode; then move the dpin0 writes into the kernel (at DP
+tunnel activation) and describe atc1-dpin0 and the dcpext0 tunnel
+routing in the DT so the normal DRM hotplug path can drive the display.

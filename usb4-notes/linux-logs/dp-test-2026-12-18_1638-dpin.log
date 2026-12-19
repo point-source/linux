@@ -1,0 +1,210 @@
+16:38:19 == dcp test on 3a2e00000.dcp words 2101 170a2101 8011 (quirks 8192, dptx_bypass_phy=1, hpd_support=, DPIN=1 )
+16:38:19 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+16:38:25 DP IN AE|VE set (0xc0090400)
+16:38:25 dpin0: +0=0x00000005 +4=0x00000001 +8=0x00000000 +c=0x00000001 +10=0x00000001
+16:38:25 dpin0 +8: 0x00000000 -> 0x00000003
+16:38:25 dpin0 +0=0x00000005 +4=0x00000001 (macOS: 0x5 0x1)
+16:38:25 dpin0: +0=0x00000004 +4=0x00000000 +8=0x00000003 +c=0x00000001 +10=0x00000001
+16:38:26 domain 0, DP OUT router 101, quirks 8192 cable_info_or=0
+16:38:27 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+16:38:27 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+16:38:27 DP IN 0:5 AUX hop8 = 0x8000080a 0x02801201 (macOS: 0x8004080a 0x03801201)
+16:38:27 dpin0 +c: 0x00000001 -> 0x00000000; +10=0x00000000
+16:38:27 connect write rc=0
+16:38:27 DPRX_DONE SET: DP_COMMON_CAP=0xaa402334 after ~0 s
+16:38:27 domain 0, DP OUT router 101, quirks 8192 cable_info_or=0
+16:38:27 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x33c72335 REMOTE=0x0840a334 COMMON=0xaa402334
+16:38:27 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x30400005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+16:38:27 DP IN 0:5 AUX hop8 = 0x8000080a 0x02801201 (macOS: 0x8004080a 0x03801201)
+16:38:27 counters 0:5: 0x0003=0x000000a2 
+16:38:27 counters 0:1: 0x0003=0x00000070 
+16:38:27 counters 1:3: 0x0003=0x000000a2 
+16:38:27 counters 1:1: 0x0003=0x00000071 
+16:38:27 counters 101:1: 0x0003=0x000000a4 
+16:38:27 counters 101:10: 0x0003=0x00000072 
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: Advertised application endpoint: 0x28
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: Advertised application endpoint: 0x29
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: Advertised application endpoint: 0x2a
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: Advertised application endpoint: 0x2b
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: Advertised application endpoint: 0x2c
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: Advertised application endpoint: 0x2d
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: Advertised application endpoint: 0x31
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: Advertised application endpoint: 0x37
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:20]: new compact service system on interface 1
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:20]: new compact service powerlog-service on interface 3
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:24]: new compact service dispext0:dcpav-controller-epic: on interface 1
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:24]: new compact service dispext0:dcpdp-controller-epic: on interface 3
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:24]: new compact service dispext0:dcpav-controller-epic: on interface 5
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:24]: new compact service dispext0:dcpdp-controller-epic: on interface 7 (deferred)
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: No audio support
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:2d]: new compact service dispext0:dcpdptx-hdcp-interface on interface 1
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:2d]: new compact service dispext0:dcpdptx-hdcp-interface on interface 3
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:23]: new compact service disp0-service on interface 1
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:22]: new compact service dcpexpert-service on interface 1
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: DPTX waiting for 2 port services
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: DPTX init name=dcpdptx-port-epic class=dcpdptx-port-epic unit=0 compact=1
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:2c]: new compact service dispext0:dcpdptx-port-epic:0 on interface 1 (deferred)
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: DPTX init name=dcpdptx-port-epic class=dcpdptx-port-epic unit=1 compact=1
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:2c]: new compact service dispext0:dcpdptx-port-epic:1 on interface 3
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ap_link.c:297: shared memory dva: 0xfffe00000 0xffffffff0002b000
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ap_link.c:274: ap_link: IOMFB: DCP heap size: 0x1030000 [iBoot:0x1030000] [LinkService:0x0]
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:6133: IOMFB: Could not find Product service
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:6166: IOMFB: Could not find Backlight service
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:6177: IOMFB: Could not find nvram service
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2785: virtual bool UnifiedPipeline::start_ios_gated(): Created AP Services
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2824: virtual bool UnifiedPipeline::start_ios_gated(): Flushed RTPs
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2193: set_device_enabled_gated: current state: 1, requested state: 1
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13666: IOMFB setup_video_limits called on secondary display with no timing set
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13763: 
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ifiedPipeline.cpp:14887: get_max_bandwidth: timing NULL. linetime not populated, so API data will be discarded by CA
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13666: IOMFB setup_video_limits called on secondary display with no timing set
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:9103: HPD not present, skipping mode export
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4626: hard_power_state 0 fTimingsUpdatePowerState 1 fControllerPowerState 1 fSoftPowerState 0  newCtrlrState 0
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4752: IOMFB: power on -> off vmaod 0 aot 0
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12839: set_run_mode_safe: no need to defer: 2 -> 1
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12839: set_run_mode_safe: no need to defer: 1 -> 0
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1242: shutdown_link_gated
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21920: Lower vid clock to 24Mhz
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21929: set_disp_perf_state: Call config_disp_perf_state :: Disp_Index = 1: perf_state = 1, Flags = 0
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2193: set_device_enabled_gated: current state: 1, requested state: 0
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7867: Forcing link status to true for synched-pipe config
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: DCP is_main_display: 0
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: dcp_hotplug() connected:0 valid_mode:0 nr_modes:0
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: dcp_enable_dp2hdmi_hpd: DP2HDMI HPD connected:0
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: FramebufferDCP.cpp:2046: IOMFB: swap_submit_dcp: swallowed swap ID 1 as fControllerPowerState is 0 for External Display
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: FramebufferDCP.cpp:2053: IOMFB: swap_submit_dcp: swallowed swap ID 1 as timinsg are not enabled for External Display
+Dec 18 16:34:11 gravity kernel: apple-dcp 3a2e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7867: Forcing link status to true for synched-pipe config
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 12 (0x2101, 0x8011) -> ret 0 reply (0x2101, 0x8011)
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 11 (0x170a2101, 0x8011) -> ret 0 reply (0x170a2101, 0x8011)
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=26 status=0x0 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 26
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=26 ret=0 status=0x0 size=32 out=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=18 status=0x100 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=18 ret=0 status=0x100 size=32 out=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=0 status=0x200 size=16 in=00000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: activating PHY
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: PHY activation returned: 0
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=0 ret=0 status=0x200 size=16 out=00000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=10 status=0x300 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=10 ret=0 status=0x300 size=32 out=0000000000000000000000000000000004000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2d intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2d intf=1 data=00000000000000000000000000000000255011e000000000000000000000000000000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=1 service=dcpav-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=1 data=00000000000000000000000000000000255011e000000000000000000000000000000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=3 service=dcpdp-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=3 data=00000000000000000000000000000000255011e000000000000000000000000000000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: requestDisplay -> 0
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:29]: unable to match compact service dispext0:dcpav-device-epic:0 on interface 1
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK[ep:29]: unable to match compact service dispext0:dcpdp-device-epic:0 on interface 3
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=2d intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=2d intf=1 data=00000000000000000000000000000000205011e0000000000000000000000000f0def640ffffffff0000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=1 service=dcpav-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=1 data=00000000000000000000000000000000205011e0000000000000000000000000f0def640ffffffff0000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report ep=24 intf=3 service=dcpdp-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: AFK-COMPACT report-tail ep=24 intf=3 data=00000000000000000000000000000000205011e0000000000000000000000000f0def640ffffffff0000000000000000
+16:38:27 dpin0: +0=0x00000004 +4=0x00000000 +8=0x00000003 +c=0x00000000 +10=0x00000000
+16:38:37 == dcp test on 606e00000.dcp words 2101 170a2101 8011 (quirks 8192, dptx_bypass_phy=1, hpd_support=, DPIN=1 )
+16:38:37 >>> UNPLUG and REPLUG the dock chain now (same left port) <<<
+16:38:59 DP IN AE|VE set (0xc0090400)
+16:38:59 dpin0: +0=0x00000005 +4=0x00000001 +8=0x00000000 +c=0x00000001 +10=0x00000001
+16:38:59 dpin0 +8: 0x00000000 -> 0x00000003
+16:38:59 dpin0 +0=0x00000005 +4=0x00000001 (macOS: 0x5 0x1)
+16:38:59 dpin0: +0=0x00000004 +4=0x00000000 +8=0x00000003 +c=0x00000001 +10=0x00000001
+16:39:00 domain 0, DP OUT router 101, quirks 8192 cable_info_or=0
+16:39:00 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x08402334
+16:39:01 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x00400005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+16:39:01 DP IN 0:5 AUX hop8 = 0x8000080a 0x02801201 (macOS: 0x8004080a 0x03801201)
+16:39:01 dpin0 +c: 0x00000001 -> 0x00000000; +10=0x00000000
+16:39:01 connect write rc=0
+16:39:01 DPRX_DONE SET: DP_COMMON_CAP=0x88402334 after ~0 s
+16:39:01 domain 0, DP OUT router 101, quirks 8192 cable_info_or=0
+16:39:01 DP IN 0:5   CS_0=0xc0090400 CS_2=0x00000040 CS_3=0x00000000 CS_4=0x0b300000 LOCAL=0x15c72335 REMOTE=0x0840a334 COMMON=0x88402334
+16:39:01 DP OUT 101:10 CS_0=0xc009044f CS_2=0x000fff40 CS_3=0x31790005 LOCAL=0x00c0a334 REMOTE=0x15c72335
+16:39:01 DP IN 0:5 AUX hop8 = 0x8000080a 0x02801201 (macOS: 0x8004080a 0x03801201)
+16:39:01 counters 0:5: 0x0003=0x0000000d 
+16:39:01 counters 0:1: 0x0003=0x0000000d 
+16:39:01 counters 1:3: 0x0003=0x0000000d 
+16:39:01 counters 1:1: 0x0003=0x0000000d 
+16:39:01 counters 101:1: 0x0003=0x0000000d 
+16:39:01 counters 101:10: 0x0003=0x0000000d 
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: Advertised application endpoint: 0x25
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: Advertised application endpoint: 0x28
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: Advertised application endpoint: 0x29
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: Advertised application endpoint: 0x2a
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: Advertised application endpoint: 0x2b
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: Advertised application endpoint: 0x2c
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: Advertised application endpoint: 0x2d
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: Advertised application endpoint: 0x31
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: Advertised application endpoint: 0x37
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: AFK[ep:20]: new compact service system on interface 1
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: AFK[ep:20]: new compact service powerlog-service on interface 3
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: AFK[ep:24]: new compact service dispext2:dcpav-controller-epic: on interface 1
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: AFK[ep:24]: new compact service dispext2:dcpdp-controller-epic: on interface 3
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: AFK[ep:24]: new compact service dispext2:dcpav-controller-epic: on interface 5
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: AFK[ep:24]: new compact service dispext2:dcpdp-controller-epic: on interface 7 (deferred)
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: No audio support
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: AFK[ep:2d]: new compact service dispext2:dcpdptx-hdcp-interface on interface 1
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: AFK[ep:2d]: new compact service dispext2:dcpdptx-hdcp-interface on interface 3
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: AFK[ep:23]: new compact service disp0-service on interface 1
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: AFK[ep:22]: new compact service dcpexpert-service on interface 1
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: DPTX waiting for 2 port services
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: DPTX init name=dcpdptx-port-epic class=dcpdptx-port-epic unit=0 compact=1
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: AFK[ep:2c]: new compact service dispext2:dcpdptx-port-epic:0 on interface 1 (deferred)
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: DPTX init name=dcpdptx-port-epic class=dcpdptx-port-epic unit=1 compact=1
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: AFK[ep:2c]: new compact service dispext2:dcpdptx-port-epic:1 on interface 3
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: ap_link.c:297: shared memory dva: 0xfffe00000 0xffffffff0002b000
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: ap_link.c:274: ap_link: IOMFB: DCP heap size: 0x1030000 [iBoot:0x1030000] [LinkService:0x0]
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:6133: IOMFB: Could not find Product service
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:6166: IOMFB: Could not find Backlight service
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:6177: IOMFB: Could not find nvram service
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2785: virtual bool UnifiedPipeline::start_ios_gated(): Created AP Services
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2824: virtual bool UnifiedPipeline::start_ios_gated(): Flushed RTPs
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2193: set_device_enabled_gated: current state: 1, requested state: 1
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13666: IOMFB setup_video_limits called on secondary display with no timing set
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13763: 
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: ifiedPipeline.cpp:14887: get_max_bandwidth: timing NULL. linetime not populated, so API data will be discarded by CA
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:13666: IOMFB setup_video_limits called on secondary display with no timing set
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:9103: HPD not present, skipping mode export
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4626: hard_power_state 0 fTimingsUpdatePowerState 1 fControllerPowerState 1 fSoftPowerState 0  newCtrlrState 0
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4752: IOMFB: power on -> off vmaod 0 aot 0
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12839: set_run_mode_safe: no need to defer: 2 -> 1
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:12839: set_run_mode_safe: no need to defer: 1 -> 0
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1242: shutdown_link_gated
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21920: Lower vid clock to 24Mhz
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: ipeDCP_H16GSC.cpp:21929: set_disp_perf_state: Call config_disp_perf_state :: Disp_Index = 3: perf_state = 1, Flags = 0
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:2193: set_device_enabled_gated: current state: 1, requested state: 0
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7867: Forcing link status to true for synched-pipe config
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: DCP is_main_display: 0
+Dec 18 16:34:11 gravity kernel: apple-dcp 606e00000.dcp: dcp_hotplug() connected:0 valid_mode:0 nr_modes:0
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 12 (0x2101, 0x8011) -> ret 0 reply (0x2101, 0x8011)
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: cmd 11 (0x170a2101, 0x8011) -> ret 0 reply (0x170a2101, 0x8011)
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 26
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: activating PHY
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: PHY activation returned: 0
+Dec 18 16:38:27 gravity kernel: apple-dcp 3a2e00000.dcp: dptx_tunnel_test: requestDisplay -> 0
+Dec 18 16:38:29 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 21
+Dec 18 16:38:56 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 16:38:56 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 16:39:00 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 16:39:00 gravity kernel: apple-dcp 3a2e00000.dcp: DPTXPort: acking unhandled call 22
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: dptx_tunnel_test: cmd 12 (0x2101, 0x8011) -> ret 0 reply (0x2101, 0x8011)
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: dptx_tunnel_test: cmd 11 (0x170a2101, 0x8011) -> ret 0 reply (0x170a2101, 0x8011)
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=26 status=0x0 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: DPTXPort: acking unhandled call 26
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=26 ret=0 status=0x0 size=32 out=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=18 status=0x100 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=18 ret=0 status=0x100 size=32 out=0000000000000000000000000000000001000000000000000000000000000000
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=0 status=0x200 size=16 in=00000000000000000000000000000000
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: DPTXPort: activating PHY
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: DPTXPort: PHY activation returned: 0
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=0 ret=0 status=0x200 size=16 out=00000000000000000000000000000000
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: AFK-COMPACT call ep=2c intf=1 group=0 command=10 status=0x300 size=32 in=0000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: AFK-COMPACT reply ep=2c intf=1 group=0 command=10 ret=0 status=0x300 size=32 out=0000000000000000000000000000000004000000000000000000000000000000
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: AFK-COMPACT report ep=2d intf=1 service=* size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: AFK-COMPACT report-tail ep=2d intf=1 data=00000000000000000000000000000000255011e000000000000000000000000000000000000000000000000000000000
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: AFK-COMPACT report ep=24 intf=1 service=dcpav-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: AFK-COMPACT report-tail ep=24 intf=1 data=00000000000000000000000000000000255011e000000000000000000000000000000000000000000000000000000000
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: AFK-COMPACT report ep=24 intf=3 service=dcpdp-controller-epic size=112 data=00000200000000003000000078637069000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: AFK-COMPACT report-tail ep=24 intf=3 data=00000000000000000000000000000000255011e000000000000000000000000000000000000000000000000000000000
+Dec 18 16:39:01 gravity kernel: apple-dcp 606e00000.dcp: dptx_tunnel_test: requestDisplay -> 0
+16:39:01 dpin0: +0=0x00000004 +4=0x00000002 +8=0x00000003 +c=0x00000000 +10=0x00000000

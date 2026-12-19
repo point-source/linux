@@ -23,6 +23,11 @@
 #                               "write" also writes dpxbar+0x30 = 0 x2 if powered. env QUIRKS, CABLE.
 #   dp-test.sh xbar is UNSAFE when the crossbar is runtime-suspended (SError panic).
 #   dp-test.sh status           print DP IN 0:5 / DP OUT 101:10 DP registers now.
+#   DPIN=1 (env, dcp mode)      run50 atc1-dpin0 (0x389e50000) writes after AE|VE: +0x8 = 3,
+#                               +0x4/+0x0 read and written back, then +0xc 1 -> 0 before the
+#                               DCP calls (DPINC=after: right after the connect write instead).
+#   HPD=0|1 (env, dcp mode)     force appledrm.dptx_hpd_support (macOS answers 1 on dcpext0).
+#   dp-test.sh dpin             read atc1-dpin0 +0x0..+0x10 now (only while DP IN AE|VE is set).
 set -u
 LOG=/home/user/src/build-logs/pcie/dp-test.log
 D=/sys/kernel/debug/thunderbolt
@@ -84,7 +89,31 @@ watch_dprx() { # $1 seconds
 	say "DPRX_DONE not set after $1 s (DP_COMMON_CAP=$(dprx))"; return 1
 }
 
+MM=/usr/local/sbin/mmio32; [ -x $MM ] || MM=/home/user/src/build-logs/pcie/mmio32
+DPIN0=389e50000
+dpin_ok() { # atc1-dpin0 is only touched while the DP IN adapter is enabled (ACIO powered)
+	local n v; n=$(dom); v=$(reg $n-0 5 9)
+	[ -n "$v" ] && [ $(( v & 0xc0000000 )) -eq $(( 0xc0000000 )) ] && return 0
+	say "dpin0: DP IN 0:5 AE|VE not set (CS_0=$v), refusing raw MMIO"; return 1
+}
+dpin_r() { $MM $(printf %x $((16#$DPIN0 + $1))) | tail -1 | awk "{print \$NF}"; }
+dpin_w() { $MM $(printf %x $((16#$DPIN0 + $1))) $2 | tail -1 | awk "{print \$NF}"; }
+dpin_dump() { say "dpin0: +0=$(dpin_r 0x0) +4=$(dpin_r 0x4) +8=$(dpin_r 0x8) +c=$(dpin_r 0xc) +10=$(dpin_r 0x10)"; }
+dpin_enable() { # run50 order, 0.12 s after AE|VE
+	dpin_ok || return 1
+	dpin_dump
+	say "dpin0 +8: $(dpin_r 0x8) -> $(dpin_w 0x8 3)"
+	local a b; b=$(dpin_r 0x4); a=$(dpin_r 0x0); say "dpin0 +0=$a +4=$b (macOS: 0x5 0x1)"
+	dpin_w 0x4 ${b##* } >/dev/null; dpin_w 0x0 ${a##* } >/dev/null
+	dpin_dump
+}
+dpin_clear_c() { # run50: while answering GET_SUPPORTS_HPD, +0xc read 1, written 0, +0x10 read
+	dpin_ok || return 1
+	say "dpin0 +c: $(dpin_r 0xc) -> $(dpin_w 0xc 0); +10=$(dpin_r 0x10)"
+}
+
 case "${1:-}" in
+dpin) dpin_ok && dpin_dump ;;
 cm)
 	echo "${2:?mask}" > $TBP/apple_dp_quirks
 	CI=/sys/module/thunderbolt_apple/parameters/cable_info_or
@@ -192,8 +221,13 @@ dcp)
 	CI=/sys/module/thunderbolt_apple/parameters/cable_info_or; [ -w $CI ] && echo "${CABLE:-0}" > $CI
 	echo 1 > /sys/module/appledrm/parameters/dptx_bypass_phy
 	echo 1 > /sys/module/appledrm/parameters/compact_trace   # log EPIC callbacks and replies
-	say "== dcp test on $DCP words $V $C $T (quirks $(cat $TBP/apple_dp_quirks), dptx_bypass_phy=1)"
+	HP=/sys/module/appledrm/parameters/dptx_hpd_support
+	[ -w $HP ] && echo "${HPD:--1}" > $HP
+	say "== dcp test on $DCP words $V $C $T (quirks $(cat $TBP/apple_dp_quirks), dptx_bypass_phy=1, hpd_support=$(cat $HP 2>/dev/null), DPIN=${DPIN:-0} ${DPINC:-})"
 	wait_replug && {
+		if [ "${DPIN:-0}" = 1 ]; then
+			sleep 0.1; dpin_enable
+		fi
 		if [ "${PHY:-0}" = 1 ]; then
 			# macOS order: ATC PHY writes right after AE|VE, DCP calls ~0.2 s later
 			M=/usr/local/sbin/mmio32; [ -x $M ] || M=/home/user/src/build-logs/pcie/mmio32
@@ -204,14 +238,18 @@ dcp)
 			sleep 1
 		fi
 		status
+		[ "${DPIN:-0}" = 1 ] && [ "${DPINC:-}" != after ] && dpin_clear_c
 		echo "$V $C $T" > /sys/devices/platform/soc/$DCP/dptx_tunnel_test; say "connect write rc=$?"
+		[ "${DPIN:-0}" = 1 ] && [ "${DPINC:-}" = after ] && dpin_clear_c
 		watch_dprx 5 || { echo hpd > /sys/devices/platform/soc/$DCP/dptx_tunnel_test; say "hpd write rc=$?"; watch_dprx 8; }
 		status
 		counters $(dom)
 		journalctl -k -b --no-pager | grep -E "dptx_tunnel_test|DPTXPort|$DCP" | tail -80 | tee -a $LOG
+		[ "${DPIN:-0}" = 1 ] && dpin_ok && dpin_dump
 		echo 0 > /sys/module/appledrm/parameters/compact_trace
+		[ -w $HP ] && echo -1 > $HP
 	}
 	;;
 status) status ;;
-*) sed -n 2,12p "$0" ;;
+*) sed -n 2,40p "$0" | grep "^#" ;;
 esac
