@@ -1,0 +1,303 @@
+# run50 merged timeline, DPRX_DONE (871.774) to 890. Host-clock seconds (1797639xxx).
+# mmio = AP MMIO in traced ranges (acio1[0] NHI excluded), arrival order, batched (can lag a few ms).
+# cfg = CM config writes (dock EEPROM bit-bang SWITCH 0x2c omitted) and DP adapter reads. dcp = DPTX ep 0x2c calls with data words. dlog = DCP firmware syslog.
+871.737 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x197 len=1 seq=1 data=52535050
+871.741 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x198 len=1 seq=2 data=002d0c00
+871.752 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x139 len=1 seq=0 data=00000001
+871.774 cfg  RX READ? route=0x0 port=5 PORT off=0x10 len=1 seq=1 reply data=aa402334 raw=80000000 00000
+871.782 cfg  RX READ? route=0x0 port=5 PORT off=0x10 len=1 seq=3 reply data=aa402334 raw=80000000 00000
+871.963 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x297 len=1 seq=0 data=52535050
+871.977 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x298 len=1 seq=2 data=000f0400
+871.988 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x239 len=1 seq=3 data=00000001
+872.214 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x297 len=1 seq=1 data=52535050
+872.233 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x298 len=1 seq=0 data=00000400
+872.249 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x239 len=1 seq=2 data=00000001
+872.471 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x297 len=1 seq=3 data=52535050
+872.489 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x298 len=1 seq=1 data=00010400
+872.496 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x239 len=1 seq=2 data=00000001
+872.549 cfg  TX WRITE route=0x0 port=1 PORT off=0x17 len=1 seq=1 data=0000010a
+872.580 cfg  TX WRITE route=0x0 port=1 PORT off=0x17 len=1 seq=0 data=8000010a
+872.631 cfg  TX WRITE route=0x0 port=1 PORT off=0x17 len=1 seq=1 data=0000010a
+872.658 cfg  TX WRITE route=0x0 port=1 PORT off=0x17 len=1 seq=0 data=8000010a
+872.810 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x297 len=1 seq=1 data=52535050
+872.816 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x298 len=1 seq=2 data=00051000
+872.823 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x239 len=1 seq=3 data=00000001
+873.056 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x297 len=1 seq=3 data=52535050
+873.070 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x298 len=1 seq=1 data=002c0100
+873.077 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x239 len=1 seq=2 data=00000001
+873.144 dcp  DCP->AP reply setHPD data: 00000000 00000000 00000000 00000000 01000000 00000000 00000000 00000000
+873.167 dcp  AP->DCP call setHPD data: 00000000 00000000 00000000 00000000 01000000 00000000 00000000 00000000
+873.282 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x297 len=1 seq=3 data=52535050
+873.291 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x298 len=1 seq=0 data=002d0c00
+873.303 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x239 len=1 seq=2 data=00000001
+874.981 cfg  TX WRITE route=0x0 port=2 PORT off=0x4 len=1 seq=1 data=4b300000
+875.017 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x4 len=1 seq=2 data=020000ff
+875.068 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x29 len=1 seq=3 data=00005a01
+875.073 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x4 len=1 seq=0 data=020000ff
+876.178 dcp  DCP->AP call cmd21 data: 01000000 00000000 00000000 00000000 ffffff00 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00140000 70080000 705ff229 d76a8a27 00000a00 10ac0542 00000000 141f0104 b55d2778 44454c4c 20553430 32315157 00000000 00000000 00000000 00000000
+876.186 dcp  AP->DCP reply cmd21 data: 01000000 00000000 00000000 00000000 ffffff00 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00140000 70080000 705ff229 d76a8a27 00000a00 10ac0542 00000000 141f0104 b55d2778 44454c4c 20553430 32315157 00000000 00000000 00000000 00000000
+876.193 dcp  DCP->AP call cmd7 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+876.199 dcp  AP->DCP reply cmd7 data: 00000000 00000000 00000000 00000000 82000000 00000000 00000000 00000000
+876.204 dcp  DCP->AP call cmd13 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+876.209 dcp  AP->DCP reply cmd13 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+876.220 dcp  DCP->AP call cmd7 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+876.234 dcp  AP->DCP reply cmd7 data: 00000000 00000000 00000000 00000000 82000000 00000000 00000000 00000000
+876.240 dcp  DCP->AP call cmd15 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+876.248 dcp  AP->DCP reply cmd15 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+876.254 dcp  DCP->AP call cmd5 data: 00000000 00000000 00000000 00000000
+876.264 dcp  AP->DCP reply cmd5 data: 00000000 00000000 00000000 00000000
+876.269 dcp  DCP->AP call cmd12 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+876.275 mmio R atc-phy1[2]+0x07000      0x38b007000 = 0x280001
+876.275 mmio W atc-phy1[2]+0x07000      0x38b007000 = 0x280001
+876.275 mmio R atc-phy1[2]+0x0000c      0x38b00000c = 0x11833fd0
+876.275 mmio W atc-phy1[2]+0x0000c      0x38b00000c = 0x11833fd4
+876.277 mmio R atc-phy1[2]+0x0000c      0x38b00000c = 0x11833fd4
+876.277 mmio W atc-phy1[2]+0x0000c      0x38b00000c = 0x11833fdc
+876.277 mmio R atc-phy1[2]+0x0000c      0x38b00000c = 0x11833fdc
+876.277 mmio W atc-phy1[2]+0x0000c      0x38b00000c = 0x11833fdd
+876.278 mmio R atc-phy1[2]+0x0000c      0x38b00000c = 0x11833fdd
+876.278 mmio W atc-phy1[2]+0x0000c      0x38b00000c = 0x11833fdf
+876.278 mmio R atc-phy1[2]+0x0000c      0x38b00000c = 0x11833fdf
+876.280 mmio W atc-phy1[2]+0x0000c      0x38b00000c = 0x11833fcf
+876.280 mmio R atc-phy1[2]+0x0000c      0x38b00000c = 0x11833fcf
+876.280 mmio W atc-phy1[2]+0x0000c      0x38b00000c = 0x11833fef
+876.280 mmio R atc-phy1[2]+0x00a00      0x38b000a00 = 0x17f801
+876.280 mmio W atc-phy1[2]+0x00a00      0x38b000a00 = 0x17f803
+876.280 mmio R atc-phy1[2]+0x00804      0x38b000804 = 0x59
+876.282 mmio R atc-phy1[2]+0x03234      0x38b003234 = 0x8010c001
+876.282 mmio W atc-phy1[2]+0x03234      0x38b003234 = 0x8010c000
+876.282 mmio R atc-phy1[2]+0x03080      0x38b003080 = 0x298d8190
+876.282 mmio W atc-phy1[2]+0x03080      0x38b003080 = 0x1e0e021c
+876.282 mmio R atc-phy1[2]+0x03084      0x38b003084 = 0x0
+876.282 mmio W atc-phy1[2]+0x03084      0x38b003084 = 0x0
+876.282 mmio R atc-phy1[2]+0x03088      0x38b003088 = 0x550800
+876.284 mmio W atc-phy1[2]+0x03088      0x38b003088 = 0x644a00
+876.284 mmio R atc-phy1[2]+0x03208      0x38b003208 = 0x180001
+876.284 mmio W atc-phy1[2]+0x03208      0x38b003208 = 0x10001
+876.284 mmio R atc-phy1[2]+0x03218      0x38b003218 = 0x1e0
+876.285 mmio W atc-phy1[2]+0x03218      0x38b003218 = 0x1e1
+876.287 mmio R atc-phy1[2]+0x03200      0x38b003200 = 0x81554
+876.287 mmio W atc-phy1[2]+0x03200      0x38b003200 = 0x81d5c
+876.287 mmio R atc-phy1[2]+0x03000      0x38b003000 = 0x0
+876.287 mmio W atc-phy1[2]+0x03000      0x38b003000 = 0x10000001
+876.287 mmio R atc-phy1[2]+0x03000      0x38b003000 = 0x10000003
+876.287 mmio R atc-phy1[2]+0x07034      0x38b007034 = 0x18
+876.287 mmio R atc-phy1[2]+0x03000      0x38b003000 = 0x10000003
+876.287 mmio W atc-phy1[2]+0x03000      0x38b003000 = 0x10010002
+876.287 mmio R atc-phy1[2]+0x03000      0x38b003000 = 0x10010000
+876.289 mmio R atc-phy1[2]+0x07000      0x38b007000 = 0x280001
+876.289 mmio W atc-phy1[2]+0x07000      0x38b007000 = 0x28000d
+876.289 mmio R atc-phy1[2]+0x07000      0x38b007000 = 0x28000d
+876.289 mmio W atc-phy1[2]+0x07000      0x38b007000 = 0x28000d
+876.289 mmio R atc-phy1[2]+0x07000      0x38b007000 = 0x28000d
+876.289 mmio W atc-phy1[2]+0x07000      0x38b007000 = 0x28000d
+876.289 mmio R atc-phy1[2]+0x07000      0x38b007000 = 0x28000d
+876.289 mmio W atc-phy1[2]+0x07000      0x38b007000 = 0x28000d
+876.289 mmio R atc-phy1[2]+0x07000      0x38b007000 = 0x28000d
+876.289 mmio W atc-phy1[2]+0x07000      0x38b007000 = 0x29000d
+876.289 mmio R atc-phy1[39]+0x00014     0x38b200014 = 0x90
+876.289 mmio W atc-phy1[39]+0x00014     0x38b200014 = 0x90
+876.289 mmio R atc-phy1[39]+0x00018     0x38b200018 = 0x1
+876.290 mmio R atc-phy1[39]+0x00014     0x38b200014 = 0x90
+876.290 mmio W atc-phy1[39]+0x00014     0x38b200014 = 0x90
+876.290 mmio R atc-phy1[39]+0x00014     0x38b200014 = 0x90
+876.292 mmio W atc-phy1[39]+0x00014     0x38b200014 = 0x90
+876.294 dcp  AP->DCP reply cmd12 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+876.302 dcp  DCP->AP call cmd9 data: 00000000 00000000 00000000 00000000 1e000000 00000000 00000000 00000000
+876.310 mmio R atc1-dpxbar[0]+0x00004   0x38b24c004 = 0x1ff
+876.310 mmio W atc1-dpxbar[0]+0x00004   0x38b24c004 = 0x1fe
+876.310 mmio R atc1-dpxbar[0]+0x00014   0x38b24c014 = 0x1ff
+876.310 mmio W atc1-dpxbar[0]+0x00014   0x38b24c014 = 0x1fe
+876.310 mmio R atc1-dpxbar[0]+0x00024   0x38b24c024 = 0x111
+876.310 mmio W atc1-dpxbar[0]+0x00024   0x38b24c024 = 0x110
+876.311 mmio R atc1-dpxbar[0]+0x00804   0x38b24c804 = 0x154
+876.313 mmio R atc1-dpxbar[0]+0x00810   0x38b24c810 = 0x154
+876.313 mmio R atc1-dpxbar[0]+0x0081c   0x38b24c81c = 0x110
+876.313 mmio R atc1-dpxbar[0]+0x00008   0x38b24c008 = 0x0
+876.313 mmio W atc1-dpxbar[0]+0x00008   0x38b24c008 = 0x1
+876.313 mmio R atc1-dpxbar[0]+0x00018   0x38b24c018 = 0x0
+876.313 mmio W atc1-dpxbar[0]+0x00018   0x38b24c018 = 0x1
+876.314 mmio R atc1-dpxbar[0]+0x00028   0x38b24c028 = 0x0
+876.314 mmio W atc1-dpxbar[0]+0x00028   0x38b24c028 = 0x1
+876.314 mmio R atc1-dpxbar[0]+0x00034   0x38b24c034 = 0x0
+876.314 mmio W atc1-dpxbar[0]+0x00034   0x38b24c034 = 0x0
+876.314 mmio R atc1-dpxbar[0]+0x00000   0x38b24c000 = 0x0
+876.314 mmio W atc1-dpxbar[0]+0x00000   0x38b24c000 = 0x1
+876.314 mmio R atc1-dpxbar[0]+0x0000c   0x38b24c00c = 0x0
+876.316 mmio W atc1-dpxbar[0]+0x0000c   0x38b24c00c = 0x1
+876.316 mmio R atc1-dpxbar[0]+0x0001c   0x38b24c01c = 0x0
+876.316 mmio W atc1-dpxbar[0]+0x0001c   0x38b24c01c = 0x1
+876.316 mmio R atc1-dpxbar[0]+0x00038   0x38b24c038 = 0x0
+876.319 mmio W atc1-dpxbar[0]+0x00038   0x38b24c038 = 0x1
+876.319 mmio R atc1-dpxbar[0]+0x0002c   0x38b24c02c = 0x0
+876.319 mmio W atc1-dpxbar[0]+0x0002c   0x38b24c02c = 0x1
+876.326 dcp  AP->DCP reply cmd9 data: 00000000 00000000 00000000 00000000 1e000000 00000000 00000000 00000000
+876.333 dcp  DCP->AP call cmd6 data: 00000000 00000000 00000000 00000000
+876.341 dcp  AP->DCP reply cmd6 data: 00000000 00000000 00000000 00000000
+876.346 dcp  DCP->AP call cmd12 data: 00000000 00000000 00000000 00000000 04000000 00000000 00000000 00000000
+876.350 dcp  AP->DCP reply cmd12 data: 00000000 00000000 00000000 00000000 04000000 00000000 00000000 00000000
+876.355 dcp  DCP->AP call group1 cmd3 data: 00000000 00000000 00000000 00000000 04000000 04d808de e0279600 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+876.362 cfg  RX READ? route=0x101 port=10 PORT off=0x3b len=1 seq=0 reply data=000fff40 raw=80000000 00
+876.367 dcp  AP->DCP reply group1 cmd3 data: 00000000 00000000 00000000 00000000 04000000 04d808de e0279600 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+876.375 cfg  RX READ? route=0x0 port=5 PORT off=0x10 len=1 seq=1 reply data=aa402334 raw=80000000 00000
+876.380 cfg  RX READ? route=0x0 port=5 PORT off=0x10 len=1 seq=2 reply data=aa402334 raw=80000000 00000
+876.390 dcp  DCP->AP call cmd2 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+876.398 dcp  AP->DCP reply cmd2 data: 00000000 00000000 00000000 00000000 00000000 03000000 03000000 00000000
+876.403 dcp  DCP->AP call group1 cmd3 data: 00000000 00000000 00000000 00000000 04000000 04d808de e0279600 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+876.411 dcp  AP->DCP reply group1 cmd3 data: 00000000 00000000 00000000 00000000 04000000 04d808de e0279600 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+876.473 cfg  TX WRITE route=0x0 port=1 PORT off=0x17 len=1 seq=3 data=0000010a
+876.482 cfg  TX WRITE route=0x0 port=1 PORT off=0x17 len=1 seq=0 data=8000010a
+876.495 dlog [eoInterfaceIOAV.cpp:154]IOMFB: IOAVVideoInterface published
+876.497 dlog [eoInterfaceIOAV.cpp:642]IOMFB: VideoInterfaceIOAV::plug
+876.498 dlog [eoInterfaceIOAV.cpp:682]IOMFB: VideoInterfaceIOAV::external
+876.500 dlog [oInterfaceIOAV.cpp:2671]Time Elapsed between Hotplugs: 231851
+876.502 dlog [eoInterfaceIOAV.cpp:646]IOMFB: VideoInterfaceIOAV::plug, thread
+876.503 dlog [eoInterfaceIOAV.cpp:864]plug_gated: display HPD asserted.
+876.507 dlog [UnifiedPipeline.h:820]HPDMonitor: VideoInterface::Plug: isPlug:1 un/plug.aborted: 00 un/plug.notified:00 unplug.was_called:0
+876.571 dlog [UPPipe.cpp:6357]IOMFB: vid-clock-to-disp-clock-factor read failed, using default
+876.614 cfg  TX WRITE route=0x0 port=1 PORT off=0x17 len=1 seq=1 data=0000010a
+876.630 cfg  TX WRITE route=0x0 port=1 PORT off=0x17 len=1 seq=3 data=8000010a
+880.527 cfg  TX WRITE route=0x0 port=1 PORT off=0x17 len=1 seq=1 data=0000010a
+880.536 cfg  TX WRITE route=0x0 port=1 PORT off=0x17 len=1 seq=2 data=8000010a
+880.593 cfg  TX WRITE route=0x0 port=1 PORT off=0x17 len=1 seq=2 data=0000010a
+880.610 cfg  TX WRITE route=0x0 port=1 PORT off=0x17 len=1 seq=0 data=8000010a
+880.897 dlog [FramebufferDCP.cpp:4075]virtual void IOMobileFramebuffer::hotPlug_notify(uint64_t)
+880.911 dlog [UnifiedPipeline.h:820]HPDMonitor: plug : isPlug:1 un/plug.aborted: 00 un/plug.notified:01 unplug.was_called:0
+880.912 dlog [ipeDCP_H16GSC.cpp:21278]pcc_mode 1
+880.914 dlog [nifiedPipeline.cpp:9746]fIsSecondExternalActiveDCP value at plug is 0
+881.704 cfg  TX WRITE route=0x101 port=0 SWITCH off=0x4 len=1 seq=3 data=100000ff
+881.752 cfg  TX WRITE route=0x101 port=0 SWITCH off=0x29 len=1 seq=0 data=00005e01
+881.757 cfg  TX WRITE route=0x101 port=0 SWITCH off=0x4 len=1 seq=1 data=100000ff
+882.084 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x1a9 len=1 seq=2 data=20110160
+882.094 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x2a9 len=1 seq=3 data=60110160
+882.109 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x1c0 len=1 seq=0 data=00000002
+882.124 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x2c0 len=1 seq=1 data=00000002
+882.141 cfg  TX WRITE route=0x101 port=0 SWITCH off=0x1a9 len=1 seq=2 data=60110160
+882.156 cfg  TX WRITE route=0x101 port=0 SWITCH off=0x2a9 len=1 seq=3 data=20000160
+882.167 dlog [FramebufferDCP.cpp:4272]clamshell value is 1
+882.186 cfg  TX WRITE route=0x101 port=0 SWITCH off=0x1c0 len=1 seq=0 data=80000002
+882.206 dlog [nifiedPipeline.cpp:4626]hard_power_state 1 fTimingsUpdatePowerState 1 fControllerPowerState 0 fSoftPowerState 1  newCtrlrState 1
+882.208 dlog [nifiedPipeline.cpp:4665]IOMFB: power off -> on vmaod 0 aot 0
+882.209 dlog [nifiedPipeline.cpp:2193]set_device_enabled_gated: current state: 0, requested state: 1
+882.211 dlog [ipeDCP_H16GSC.cpp:21944]IOMFB set_disp_perf_state: no timing set
+882.225 cfg  TX WRITE route=0x101 port=0 SWITCH off=0x2c0 len=1 seq=1 data=00000002
+882.263 dlog [ipeDCP_H16GSC.cpp:12839]set_run_mode_safe: no need to defer: 0 -> 1
+882.264 dlog [ock_Tunables_v1.cpp:633]IOMFB: Got target DispTargetEXT for external panel.
+882.266 dlog [ock_Tunables_v1.cpp:665]IOMFB: Target DispTargetEXT index 1 target_names[i] DispTargetEXT for external panel.
+882.267 dlog [_Config_H16GSC.cpp:1768]program_frame_size: timing not valid, can't set VidClkFreq/InVidClkFreq
+882.269 dlog [UPBlock_DPE_v1.cpp:174]IOMFB: find_and_write_ext_tunables Got target DispTargetEXT for external panel.
+882.273 dlog [ipeDCP_H16GSC.cpp:12839]set_run_mode_safe: no need to defer: 1 -> 2
+882.344 dlog [UnifiedPipeline.h:820]HPDMonitor: // off -> on: isPlug:1 un/plug.aborted: 00 un/plug.notified:01 unplug.was_called:0
+882.360 dlog [nifiedPipeline.cpp:7867]Forcing link status to true for synched-pipe config
+882.548 cfg  TX WRITE route=0x0 port=1 PORT off=0x29 len=1 seq=2 data=0004000e
+882.659 cfg  TX WRITE route=0x0 port=0 SWITCH off=0x9 len=17 seq=3 data=00000000 00000000 00000000 00000000 00000000 000000
+882.663 cfg  TX WRITE route=0x0 port=0 SWITCH off=0x1a len=1 seq=0 data=80000033
+882.767 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x1a9 len=1 seq=1 data=20110160
+882.786 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x1a9 len=1 seq=2 data=20110160
+882.803 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x2a9 len=1 seq=3 data=60110160
+882.822 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x2a9 len=1 seq=0 data=60110160
+882.842 cfg  TX WRITE route=0x101 port=0 SWITCH off=0x1a9 len=1 seq=1 data=60110160
+882.967 cfg  TX WRITE route=0x101 port=0 SWITCH off=0x1a9 len=1 seq=2 data=60110160
+884.083 dlog [FramebufferDCP.cpp:6854]IOMFBParameter_adaptive_sync Req minRR = 0x0, mediaTargetRate = 0x0, Fractional Rate = 0
+884.103 dlog [ifiedPipeline.cpp:10414]set_digital_out_mode: Modeset requested for colorID: 95, timingID: 85
+884.136 dlog [nifiedPipeline.cpp:4626]hard_power_state 0 fTimingsUpdatePowerState 0 fControllerPowerState 1 fSoftPowerState 1  newCtrlrState 0
+884.137 dlog [nifiedPipeline.cpp:4752]IOMFB: power on -> off vmaod 0 aot 0
+884.139 dlog [ipeDCP_H16GSC.cpp:12839]set_run_mode_safe: no need to defer: 2 -> 1
+884.140 dlog [ipeDCP_H16GSC.cpp:12839]set_run_mode_safe: no need to defer: 1 -> 0
+884.173 dlog [oInterfaceIOAV.cpp:1242]shutdown_link_gated
+884.175 dlog [oInterfaceIOAV.cpp:1246]shutdown_link_gated: link status: 0
+884.177 dlog [oInterfaceIOAV.cpp:1286]shutdown_link_gated: ioav i/f is now closed!
+884.192 dlog [ipeDCP_H16GSC.cpp:21920]Lower vid clock to 24Mhz
+884.194 dlog [ipeDCP_H16GSC.cpp:21929]set_disp_perf_state: Call config_disp_perf_state :: Disp_Index = 1: perf_state = 1, Flags = 0
+884.195 dlog [nifiedPipeline.cpp:2193]set_device_enabled_gated: current state: 1, requested state: 0
+884.374 dcp  DCP->AP call cmd2 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+884.378 dcp  AP->DCP reply cmd2 data: 00000000 00000000 00000000 00000000 00000000 03000000 03000000 00000000
+884.408 dlog [ifiedPipeline.cpp:10761]set_mode: timingID: 85 colorID: 95
+884.410 dlog [oInterfaceIOAV.cpp:1242]shutdown_link_gated
+884.412 dlog [oInterfaceIOAV.cpp:1246]shutdown_link_gated: link status: 0
+884.413 dlog [oInterfaceIOAV.cpp:1286]shutdown_link_gated: ioav i/f is now closed!
+884.415 dlog [eoInterfaceIOAV.cpp:869]plug gated: modeset received.
+884.418 dcp  DCP->AP call group1 cmd4 data: 04000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 10010000 00000000
+884.435 dcp  AP->DCP reply group1 cmd4 data: 04000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+884.440 dcp  DCP->AP call cmd7 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+884.443 dcp  AP->DCP reply cmd7 data: 00000000 00000000 00000000 00000000 82000000 00000000 00000000 00000000
+884.448 dcp  DCP->AP call cmd13 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+884.453 dcp  AP->DCP reply cmd13 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+884.457 dcp  DCP->AP call cmd7 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+884.461 dcp  AP->DCP reply cmd7 data: 00000000 00000000 00000000 00000000 82000000 00000000 00000000 00000000
+884.653 dlog [ipeDCP_H16GSC.cpp:13598]IOMFB updateFrequencies: minimum-frequency property not found, using getClockFrequency(0) instead.
+884.735 dlog [ipeDCP_H16GSC.cpp:13601]IOMFB updateFrequencies getClockFrequency returned pixelClock = 0
+884.736 dlog [ipeDCP_H16GSC.cpp:13637]IOMFB updateFrequencies EDT ERROR: getClockFrequency(0) (0) < videoClock 351875008! Giving up on frequenc
+884.777 dcp  DCP->AP call group1 cmd4 data: 04000000 00000000 00000000 00000000 64c23d36 34f66cf2 e0279600 00000000 806cef40 ffffffff 58eaf640 ffffffff 00000000 00000000 60000000 00000000 18840941 ffffffff 98000000 00000000
+884.787 dcp  AP->DCP reply group1 cmd4 data: 04000000 00000000 00000000 00000000 00000000 34f66cf2 e0279600 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+884.792 dcp  DCP->AP call cmd7 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+884.796 dcp  AP->DCP reply cmd7 data: 00000000 00000000 00000000 00000000 82000000 00000000 00000000 00000000
+884.801 dcp  DCP->AP call cmd13 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+884.810 dcp  AP->DCP reply cmd13 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+884.815 dcp  DCP->AP call cmd7 data: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+884.825 dcp  AP->DCP reply cmd7 data: 00000000 00000000 00000000 00000000 82000000 00000000 00000000 00000000
+884.840 dlog [ipeDCP_H16GSC.cpp:21952]set_disp_perf_state: video_clock = 351875000, disp_clock = 457437504
+884.842 dlog [ipeDCP_H16GSC.cpp:21962]set_disp_perf_state: Call config_disp_perf_state :: Disp_Index = 1: perf_state = 3, disp_clock = 45743750
+884.904 dcp  DCP->AP call group1 cmd4 data: 04000000 ffffffff 07000000 00000000 00190000 60000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 709af740 ffffffff a00e0000 00000000
+884.910 dlog [ifiedPipeline.cpp:10310]IOMFBStatus UnifiedPipeline::mode_set_gated(uint32_t, uint32_t): 5120x2160@59 Hz DSC=NO VRR=NO link: 1
+884.912 dlog [nifiedPipeline.cpp:4626]hard_power_state 1 fTimingsUpdatePowerState 1 fControllerPowerState 0 fSoftPowerState 1  newCtrlrState 1
+884.913 dlog [nifiedPipeline.cpp:4665]IOMFB: power off -> on vmaod 0 aot 0
+884.915 dlog [nifiedPipeline.cpp:2193]set_device_enabled_gated: current state: 0, requested state: 1
+884.916 dlog [ipeDCP_H16GSC.cpp:21952]set_disp_perf_state: video_clock = 351875000, disp_clock = 457437504
+884.918 dlog [ipeDCP_H16GSC.cpp:21962]set_disp_perf_state: Call config_disp_perf_state :: Disp_Index = 1: perf_state = 3, disp_clock = 45743750
+884.936 dcp  AP->DCP reply group1 cmd4 data: 04000000 ffffffff 07000000 00000000 00000000 60000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+884.951 dlog [ipeDCP_H16GSC.cpp:12839]set_run_mode_safe: no need to defer: 0 -> 1
+884.954 dlog [ock_Tunables_v1.cpp:633]IOMFB: Got target DispTargetEXT for external panel.
+884.955 dlog [ock_Tunables_v1.cpp:665]IOMFB: Target DispTargetEXT index 1 target_names[i] DispTargetEXT for external panel.
+884.956 dlog [_Config_H16GSC.cpp:1764]program_frame_size: pixel_clock 703750000, vid0 351875000, 00015fe0 000000bb
+884.958 dlog [UPBlock_DPE_v1.cpp:174]IOMFB: find_and_write_ext_tunables Got target DispTargetEXT for external panel.
+884.960 dlog [ipeDCP_H16GSC.cpp:12839]set_run_mode_safe: no need to defer: 1 -> 2
+884.977 dlog [ipeDCP_H16GSC.cpp:14399]IOMFB: Ext XPan M3 pixel_clock 703750000, htot 5280 vtot 2222
+884.979 dlog [ipeDCP_H16GSC.cpp:14402]IOMFB: Ext XPan M3 SFM lines 2222, piodma_duration_lines 133, TSQ 2078
+884.981 dlog [ipeDCP_H16GSC.cpp:14405]IOMFB: Ext XPan M3 SFM dur 400102, DisplayLead 26289
+885.023 dlog [ipeDCP_H16GSC.cpp:12859]set_run_mode_safe: deferring: 2 -> 4
+885.025 dlog [ipeDCP_H16GSC.cpp:12774]virtual IOMFBStatus IOMFB::UPPipeDCP_H16GSC::ready_for_run_mode_change(AppleRegisterStream *): initiating
+885.063 dlog [common_afk.cpp:824]IOMFB: DPTX Generic SDP base index missing
+885.065 dlog [UPPipe.cpp:6580]DynamicSDP IOMFB: get_dptx_sdp_base_wrapper: Enabling Dynamic SDP allocation.
+885.066 dlog [ipeDCP_H16GSC.cpp:17331]DynamicSDP: initialize_SDP sdp_base_channel_idx:0, max_available_sdp_count:1
+885.068 dlog [MxHal_v1.cpp:257]IOMFB: load APT M3 IMem : size 0xb95c
+885.070 dlog [MxHal_v1.cpp:257]IOMFB: load APT M3 DMem : size 0x8654
+885.071 dlog [ipeDCP_H16GSC.cpp:16551]ERB: Early release buffer feature not recommended, check timings for the platform
+885.072 dlog [ipeDCP_H16GSC.cpp:16523]ERB:Early release buffer NOT enabled
+885.074 dlog [CAHandler.cpp:257]IOMFB load_ca_data: Unrecognized data version 0 (expected 1 or 2)
+885.077 dlog [UPTSQManager.cpp:104]IOMFB: switch to normal mode succeeded
+885.143 dlog [UnifiedPipeline.h:820]HPDMonitor: // off -> on: isPlug:1 un/plug.aborted: 00 un/plug.notified:01 unplug.was_called:0
+885.560 cfg  TX WRITE route=0x1 port=7 PORT off=0x4 len=1 seq=3 data=00800000
+885.570 cfg  TX WRITE route=0x101 port=8 PORT off=0x4 len=1 seq=0 data=00800000
+885.588 cfg  TX WRITE route=0x101 port=1 PORT off=0x4 len=1 seq=1 data=0780000e
+885.597 cfg  TX WRITE route=0x1 port=1 PORT off=0x4 len=1 seq=2 data=07800000
+885.601 cfg  TX WRITE route=0x101 port=1 COUNTERS off=0x6 len=3 seq=3 data=00000000 00000000 00000000
+885.606 cfg  TX WRITE route=0x1 port=1 COUNTERS off=0x3 len=3 seq=0 data=00000000 00000000 00000000
+885.610 cfg  TX WRITE route=0x1 port=7 COUNTERS off=0x0 len=3 seq=1 data=00000000 00000000 00000000
+885.617 cfg  TX WRITE route=0x101 port=8 COUNTERS off=0x0 len=3 seq=2 data=00000000 00000000 00000000
+885.621 cfg  TX WRITE route=0x101 port=1 PATH off=0x14 len=2 seq=3 data=80404008 01802301
+885.634 cfg  TX WRITE route=0x1 port=1 PATH off=0x12 len=2 seq=0 data=80403808 01801301
+885.676 cfg  TX WRITE route=0x1 port=7 PATH off=0x10 len=2 seq=1 data=800e080a 03800301
+885.702 cfg  TX WRITE route=0x101 port=8 PATH off=0x10 len=2 seq=2 data=800e0809 03800301
+885.758 cfg  TX WRITE route=0x1 port=7 PORT off=0x39 len=1 seq=3 data=80000000
+885.765 cfg  TX WRITE route=0x0 port=1 PORT off=0x4 len=1 seq=0 data=4b300000
+885.772 cfg  TX WRITE route=0x101 port=8 PORT off=0x39 len=1 seq=1 data=80000000
+886.684 mmio R atc1-dpin0[0]+0x00004    0x389e50004 = 0x2
+886.684 mmio R atc1-dpin0[0]+0x00000    0x389e50000 = 0x4
+886.686 mmio R atc1-dpin0[0]+0x00004    0x389e50004 = 0x2
+886.686 mmio W atc1-dpin0[0]+0x00004    0x389e50004 = 0x2
+886.690 dcp  AP->DCP reply group1 cmd4 data: 04000000 78637069 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+886.695 dcp  DCP->AP call group1 cmd4 data: 04000000 78637069 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 01000000 02000000 18000000 80bb0000 c0000000 00000000
+886.716 mmio R atc1-dpin0[0]+0x00004    0x389e50004 = 0x2
+886.716 mmio R atc1-dpin0[0]+0x00000    0x389e50000 = 0x4
+886.716 mmio R atc1-dpin0[0]+0x00004    0x389e50004 = 0x2
+886.716 mmio W atc1-dpin0[0]+0x00004    0x389e50004 = 0x2
+886.725 dcp  AP->DCP call group8 cmd9 data: 00000000 00000000 00000000 00000000
+886.730 dcp  DCP->AP reply group8 cmd9 data: 00000000 00000000 00000000 00000000
+888.373 cfg  TX WRITE route=0x0 port=2 PORT off=0x4 len=1 seq=0 data=4b300000
+888.430 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x4 len=1 seq=1 data=020000ff
+888.487 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x29 len=1 seq=2 data=00005a01
+888.492 cfg  TX WRITE route=0x1 port=0 SWITCH off=0x4 len=1 seq=3 data=020000ff
+888.537 dlog [lock_Dither_v3.cpp:1480]IOMFB: update_legacy_skew for depth 10 narrow: No
+888.539 dlog [lock_Dither_v3.cpp:1131]IOMFB: dither, enabled: Yes legacy: Yes
+888.541 dlog [lock_Dither_v3.cpp:1480]IOMFB: update_legacy_skew for depth 10 narrow: No
