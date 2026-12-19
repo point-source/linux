@@ -13,6 +13,7 @@
 #include <linux/io.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
+#include <linux/mux/consumer.h>
 #include <linux/mux/driver.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
@@ -118,6 +119,7 @@ struct apple_dpxbar {
 	const struct apple_dpxbar_hw *hw;
 	bool is_t6020;
 	int selected_dispext[MUX_MAX];
+	unsigned long debug_held;
 	spinlock_t lock;
 };
 
@@ -654,6 +656,72 @@ static const struct mux_control_ops apple_dpxbar_t8142_ops = {
 	.set = apple_dpxbar_set_t8142,
 };
 
+/*
+ * PRIVATE debug hook for USB4 DP tunnel bring-up. Nothing in the kernel
+ * selects the dpin outputs yet, so allow routing them by hand:
+ *   echo "dpin0 0" > debug_route   route dispext0,0 to the DP IN 0 output
+ *   echo "dpin0 off" > debug_route release it again
+ * Goes through the mux core, so normal consumers still see a busy mux.
+ */
+static ssize_t debug_route_store(struct device *dev,
+				 struct device_attribute *attr,
+				 const char *buf, size_t count)
+{
+	struct apple_dpxbar *dpxbar = dev_get_drvdata(dev);
+	char name[8], arg[8];
+	unsigned int idx, state;
+	struct mux_control *mux;
+	int ret;
+
+	if (sscanf(buf, "%7s %7s", name, arg) != 2)
+		return -EINVAL;
+	for (idx = 0; idx < MUX_MAX; idx++)
+		if (!strcmp(name, apple_dpxbar_names[idx]))
+			break;
+	if (idx == MUX_MAX)
+		return -EINVAL;
+	mux = &dpxbar->mux_chip->mux[idx];
+
+	if (!strcmp(arg, "off")) {
+		if (!test_and_clear_bit(idx, &dpxbar->debug_held))
+			return -EALREADY;
+		ret = mux_control_deselect(mux);
+		return ret ?: count;
+	}
+
+	if (kstrtouint(arg, 0, &state) || state >= dpxbar->hw->n_ufp)
+		return -EINVAL;
+	if (test_bit(idx, &dpxbar->debug_held))
+		return -EBUSY;
+	ret = mux_control_try_select(mux, state);
+	if (ret)
+		return ret;
+	set_bit(idx, &dpxbar->debug_held);
+	return count;
+}
+
+static ssize_t debug_route_show(struct device *dev,
+				struct device_attribute *attr, char *buf)
+{
+	struct apple_dpxbar *dpxbar = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "dpphy %d dpin0 %d dpin1 %d held 0x%lx\n",
+			  dpxbar->selected_dispext[MUX_DPPHY],
+			  dpxbar->selected_dispext[MUX_DPIN0],
+			  dpxbar->selected_dispext[MUX_DPIN1],
+			  dpxbar->debug_held);
+}
+static DEVICE_ATTR_RW(debug_route);
+
+static struct attribute *apple_dpxbar_debug_attrs[] = {
+	&dev_attr_debug_route.attr,
+	NULL
+};
+
+static const struct attribute_group apple_dpxbar_debug_group = {
+	.attrs = apple_dpxbar_debug_attrs,
+};
+
 static int apple_dpxbar_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -702,6 +770,10 @@ static int apple_dpxbar_probe(struct platform_device *pdev)
 	ret = devm_mux_chip_register(dev, mux_chip);
 	if (ret < 0)
 		return ret;
+
+	ret = devm_device_add_group(dev, &apple_dpxbar_debug_group);
+	if (ret)
+		dev_warn(dev, "debug_route attribute: %d\n", ret);
 
 	return 0;
 }
