@@ -24,6 +24,12 @@ static bool dptx_bypass_phy;
 module_param_named(dptx_bypass_phy, dptx_bypass_phy, bool, 0644);
 MODULE_PARM_DESC(dptx_bypass_phy, "Acknowledge DPTX PHY callbacks without MMIO");
 
+/* Diagnostic: <0 = derive from the connector (default), 0/1 = forced answer */
+static int dptx_hpd_support = -1;
+module_param(dptx_hpd_support, int, 0644);
+MODULE_PARM_DESC(dptx_hpd_support,
+		 "GET_SUPPORTS_HPD answer: -1 auto (typec-managed DCPs), 0 or 1 forced");
+
 static unsigned int neo_max_link_rate = LINK_RATE_HBR2;
 module_param(neo_max_link_rate, uint, 0644);
 MODULE_PARM_DESC(neo_max_link_rate, "Neo rate-qualification limit (0x0a or 0x14)");
@@ -526,7 +532,9 @@ static int dptxport_call_get_supports_hpd(struct apple_epic_service *service,
 		return -EINVAL;
 
 	reply->retcode = cpu_to_le32(0);
-	reply->supported = cpu_to_le32(dcp_typec_managed(service->ep->dcp));
+	reply->supported = cpu_to_le32(dptx_hpd_support >= 0 ?
+				       !!dptx_hpd_support :
+				       dcp_typec_managed(service->ep->dcp));
 	return 0;
 }
 
