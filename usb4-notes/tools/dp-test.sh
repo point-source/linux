@@ -23,11 +23,22 @@
 #                               "write" also writes dpxbar+0x30 = 0 x2 if powered. env QUIRKS, CABLE.
 #   dp-test.sh xbar is UNSAFE when the crossbar is runtime-suspended (SError panic).
 #   dp-test.sh status           print DP IN 0:5 / DP OUT 101:10 DP registers now.
+#   dp-test.sh phydiff          read atc-phy1 regs and compare with run50 macOS final values.
+#   dp-test.sh watch            W1C dpin0 +4 once, then log changes in sink-side regs (Ctrl-C).
+#   dp-test.sh cnt              print the AUX / video hop counters now (read-only).
 #   DPIN=1 (env, dcp mode)      run50 atc1-dpin0 (0x389e50000) writes after AE|VE: +0x8 = 3,
 #                               +0x4/+0x0 read and written back, then +0xc 1 -> 0 before the
 #                               DCP calls (DPINC=after: right after the connect write instead).
 #   HPD=0|1 (env, dcp mode)     force appledrm.dptx_hpd_support (macOS answers 1 on dcpext0).
 #   dp-test.sh dpin             read atc1-dpin0 +0x0..+0x10 now (only while DP IN AE|VE is set).
+#   MON=<s> (env, dcp mode)     after the test keep the DCP trace on for <s> s and print dpin0 /
+#                               DP IN register changes (watch the modeset / HPD-removed cycle).
+#   QUIRKS bit 13/14: AUX / video hop counters (24576 = both); MON prints them every 5 s.
+#   DPINIRQ=1 (env, with MON)   run50 irq handler: on dpin0 +0x4 bit 1, W1C 0x2 then send HPD IRQ (8:9).
+#   PLL=1 (env, dcp mode)       replay run50 atc-phy1 DP PLL writes (cmd 12 callback) before connect.
+#   XBAR=1 (env, dcp mode)      route atc1-dpxbar dpin0 <- dispext0 before connect (build-dp10 debug_route).
+#   LINKRATE=0x82 (env, dcp)    raw GET_MAX_LINK_RATE answer (macOS: 0x82; default derives 0x1e).
+#   DPINACK=1 (env, with MON)   while monitoring, write back (W1C) nonzero dpin0 +0x4.
 set -u
 LOG=/home/user/src/build-logs/pcie/dp-test.log
 D=/sys/kernel/debug/thunderbolt
@@ -81,6 +92,25 @@ wait_replug() {
 	done
 	say "no DP tunnel activation seen in 90 s"; return 1
 }
+aeve() { local v; v=$(reg $(dom)-0 5 9); [ -n "$v" ] && [ $(( v & 0xc0000000 )) -eq $(( 0xc0000000 )) ]; }
+settle_tunnel() {
+	# The sink can bounce HPD right after the first activation: 101:10 hot unplug ~0.25 s
+	# later, CM tears the tunnel down and re-activates it ~2 s after that. Wait until DP IN
+	# AE|VE has held for 2.5 s; redo the dpin0 enable after every re-activation.
+	local r i j
+	for r in 1 2 3 4; do
+		for i in $(seq 1 25); do
+			aeve || break; sleep 0.1
+		done
+		[ $i -eq 25 ] && aeve && { say "DP IN AE|VE stable for 2.5 s"; return 0; }
+		say "DP IN AE|VE dropped (tunnel torn down, sink HPD bounce?), waiting for re-activation"
+		for j in $(seq 1 200); do aeve && break; sleep 0.05; done
+		aeve || { say "DP IN not re-activated within 10 s"; return 1; }
+		say "DP IN AE|VE set again ($(reg $(dom)-0 5 9))"
+		[ "${DPIN:-0}" = 1 ] && { sleep 0.1; dpin_enable; }
+	done
+	say "tunnel still bouncing after 4 rounds"; return 1
+}
 watch_dprx() { # $1 seconds
 	for i in $(seq 1 $(( $1 * 5 ))); do
 		v=$(dprx); [[ $v =~ ^0x[0-9a-f]+$ ]] && [ $(( 16#${v#0x} >> 31 )) -eq 1 ] && { say "DPRX_DONE SET: DP_COMMON_CAP=$v after ~$((i/5)) s"; return 0; }
@@ -98,6 +128,39 @@ dpin_ok() { # atc1-dpin0 is only touched while the DP IN adapter is enabled (ACI
 }
 dpin_r() { $MM $(printf %x $((16#$DPIN0 + $1))) | tail -1 | awk "{print \$NF}"; }
 dpin_w() { $MM $(printf %x $((16#$DPIN0 + $1))) $2 | tail -1 | awk "{print \$NF}"; }
+PHY1=38b000000; PHY1P=38b200000   # atc-phy1 core ([2]) and [39]
+phy_r() { $MM $(printf %x $((16#$PHY1 + $1))) | tail -1 | awk "{print \$NF}"; }
+phy_w() { $MM $(printf %x $((16#$PHY1 + $1))) $(printf %x $2) | tail -1 | awk "{print \$NF}"; }
+phy_rmw() { # off clear set: read, modify, write, log old -> new
+	local o n; o=$(phy_r $1); n=$(( (o & ~$2) | $3 ))
+	phy_w $1 $n >/dev/null; say "  phy1+$(printf %x $1): $o -> $(phy_r $1)"
+}
+phy_dp_pll() {
+	# run50 876.275-876.292, done by macOS inside the DCP's cmd 12 (word4=0) callback, before
+	# cmd 9 (crossbar). HBR3 (0x1e) values. Relative updates where the trace was read-modify-write.
+	dpin_ok || return 1
+	say "atc-phy1 DP PLL (run50 cmd 12 sequence)"
+	phy_rmw 0x7000 0xffffffff 0x280001
+	for b in 0x4 0x8 0x1 0x2; do phy_rmw 0xc 0 $b; done
+	phy_rmw 0xc 0x10 0; phy_rmw 0xc 0 0x20          # 0x11833fd0 -> ...fef on macOS
+	phy_rmw 0xa00 0 0x2                              # 0x17f801 -> 0x17f803
+	say "  phy1+804 = $(phy_r 0x804) (macOS 0x59)"
+	phy_rmw 0x3234 0x1 0                             # 0x8010c001 -> 0x8010c000
+	phy_rmw 0x3080 0xffffffff 0x1e0e021c
+	phy_rmw 0x3084 0xffffffff 0
+	phy_rmw 0x3088 0xffffffff 0x644a00
+	phy_rmw 0x3208 0xffffffff 0x10001                # 0x180001 -> 0x10001
+	phy_rmw 0x3218 0 0x1                             # 0x1e0 -> 0x1e1
+	phy_rmw 0x3200 0 0x808                           # 0x81554 -> 0x81d5c
+	phy_w 0x3000 0x10000001 >/dev/null
+	local i v; for i in $(seq 1 20); do v=$(phy_r 0x3000); [ $(( v & 2 )) -ne 0 ] && break; sleep 0.005; done
+	say "  phy1+3000 <- 0x10000001, read $v (macOS 0x10000003); +7034 = $(phy_r 0x7034) (macOS 0x18)"
+	phy_w 0x3000 0x10010002 >/dev/null; say "  phy1+3000 <- 0x10010002, read $(phy_r 0x3000) (macOS 0x10010000)"
+	for i in 1 2 3 4; do phy_w 0x7000 0x28000d >/dev/null; done
+	phy_w 0x7000 0x29000d >/dev/null; say "  phy1+7000 = $(phy_r 0x7000) (macOS 0x29000d)"
+	for i in 1 2 3; do $MM 38b200014 90 >/dev/null; done
+	say "  phy1[39]+14 = $($MM 38b200014 | tail -1 | awk "{print \$NF}") +18 = $($MM 38b200018 | tail -1 | awk "{print \$NF}")"
+}
 dpin_dump() { say "dpin0: +0=$(dpin_r 0x0) +4=$(dpin_r 0x4) +8=$(dpin_r 0x8) +c=$(dpin_r 0xc) +10=$(dpin_r 0x10)"; }
 dpin_enable() { # run50 order, 0.12 s after AE|VE
 	dpin_ok || return 1
@@ -114,6 +177,30 @@ dpin_clear_c() { # run50: while answering GET_SUPPORTS_HPD, +0xc read 1, written
 
 case "${1:-}" in
 dpin) dpin_ok && dpin_dump ;;
+phydiff)
+	# Read-only: compare atc-phy1 [2]/[39] registers with the last values macOS had (run50).
+	dpin_ok || exit 1
+	grep -v '^#' /home/user/src/build-logs/pcie/phy-run50-final.txt | while read a mv op; do
+		v=$($MM $a | tail -1 | awk '{print $NF}')
+		[ $((v)) -eq $((mv)) ] && t=same || t=DIFF
+		say "phy $a now=$v macOS=$mv ($op) $t"
+	done ;;
+watch)
+	# Read-only except one W1C of dpin0 +4 at start (so a new sink IRQ shows).
+	# Prints a line only when one of the sink-side values changes. Ctrl-C to stop.
+	n=$(dom); o=$(outr $n); dpin_ok || exit 1
+	dpin_w 0x4 0x2 >/dev/null; say "== watch: dpin0 +4 after W1C 0x2 = $(dpin_r 0x4)"
+	last=""
+	while :; do
+		v=$(reg $n-0 5 9)
+		if [ -n "$v" ] && [ $(( v & 0xc0000000 )) -eq $(( 0xc0000000 )) ]; then
+			m="in.CS_2=$(reg $n-0 5 b) in.CS_3=$(reg $n-0 5 c) out.CS_2=$(reg $n-$o 10 3b) out.CS_3=$(reg $n-$o 10 3c) dpin0+4=$(dpin_r 0x4) +c=$(dpin_r 0xc) phy+7034=$(phy_r 0x7034)"
+		else
+			m="DP IN AE|VE off (CS_0=$v), no MMIO"
+		fi
+		[ "$m" != "$last" ] && say "$m"; last=$m
+		sleep 0.25
+	done ;;
 cm)
 	echo "${2:?mask}" > $TBP/apple_dp_quirks
 	CI=/sys/module/thunderbolt_apple/parameters/cable_info_or
@@ -223,11 +310,14 @@ dcp)
 	echo 1 > /sys/module/appledrm/parameters/compact_trace   # log EPIC callbacks and replies
 	HP=/sys/module/appledrm/parameters/dptx_hpd_support
 	[ -w $HP ] && echo "${HPD:--1}" > $HP
+	LR=/sys/module/appledrm/parameters/dptx_max_link_rate_raw
+	[ -w $LR ] && echo "${LINKRATE:-0}" > $LR
 	say "== dcp test on $DCP words $V $C $T (quirks $(cat $TBP/apple_dp_quirks), dptx_bypass_phy=1, hpd_support=$(cat $HP 2>/dev/null), DPIN=${DPIN:-0} ${DPINC:-})"
 	wait_replug && {
 		if [ "${DPIN:-0}" = 1 ]; then
 			sleep 0.1; dpin_enable
 		fi
+		settle_tunnel
 		if [ "${PHY:-0}" = 1 ]; then
 			# macOS order: ATC PHY writes right after AE|VE, DCP calls ~0.2 s later
 			M=/usr/local/sbin/mmio32; [ -x $M ] || M=/home/user/src/build-logs/pcie/mmio32
@@ -239,6 +329,13 @@ dcp)
 		fi
 		status
 		[ "${DPIN:-0}" = 1 ] && [ "${DPINC:-}" != after ] && dpin_clear_c
+		[ "${PLL:-0}" = 1 ] && phy_dp_pll
+		XB=/sys/devices/platform/soc/38b24c000.mux/debug_route
+		if [ "${XBAR:-0}" = 1 ]; then
+			# run33/run50: macOS routes atc1-dpxbar dpin0 <- dispext0 (inside DCP cmd 9)
+			if [ -w $XB ]; then echo "dpin0 0" > $XB; say "xbar dpin0 <- dispext0 rc=$? ($(cat $XB))"
+			else say "xbar: $XB missing (needs build-dp10)"; fi
+		fi
 		echo "$V $C $T" > /sys/devices/platform/soc/$DCP/dptx_tunnel_test; say "connect write rc=$?"
 		[ "${DPIN:-0}" = 1 ] && [ "${DPINC:-}" = after ] && dpin_clear_c
 		watch_dprx 5 || { echo hpd > /sys/devices/platform/soc/$DCP/dptx_tunnel_test; say "hpd write rc=$?"; watch_dprx 8; }
@@ -246,10 +343,47 @@ dcp)
 		counters $(dom)
 		journalctl -k -b --no-pager | grep -E "dptx_tunnel_test|DPTXPort|$DCP" | tail -80 | tee -a $LOG
 		[ "${DPIN:-0}" = 1 ] && dpin_ok && dpin_dump
+		if [ "${MON:-0}" -gt 0 ]; then
+			# watch the plug -> modeset -> "HPD removed" cycle with the DCP trace still on
+			local_n=$(dom); prev=""
+			say "monitoring for $MON s (dpin0 and DP IN, printed on change)"
+			for i in $(seq 1 $(( MON * 10 ))); do
+				cur="cs0=$(reg $local_n-0 5 9) cs2=$(reg $local_n-0 5 b) cmn=$(reg $local_n-0 5 10) out_cs3=$(reg $local_n-$(outr $local_n) 10 3c)"
+				dpin_ok >/dev/null 2>&1 && cur="$cur dpin0 +0=$(dpin_r 0x0) +4=$(dpin_r 0x4) +c=$(dpin_r 0xc) +10=$(dpin_r 0x10)"
+				[ "$cur" != "$prev" ] && { say "mon $cur"; prev=$cur; }
+				if [ "${DPINIRQ:-0}" = 1 ] && dpin_ok >/dev/null 2>&1; then
+					# run50 macOS irq 1834 handler: +0x4 bit 1 -> read +0, W1C 0x2 (again 30 ms
+					# later if it re-latched), then HPD IRQ indication 8:9 to the DCP
+					for k in $(seq 1 5); do
+						v=$(dpin_r 0x4)
+						if [ $(( ${v:-0} & 2 )) -ne 0 ]; then
+							a=$(dpin_r 0x0); dpin_w 0x4 2 >/dev/null; sleep 0.03
+							b=$(dpin_r 0x4); [ $(( ${b:-0} & 2 )) -ne 0 ] && dpin_w 0x4 2 >/dev/null
+							echo hpdirq > /sys/devices/platform/soc/$DCP/dptx_tunnel_test; r=$?
+							say "irq: dpin0 +4=$v +0=$a (+4 after 30 ms $b) -> W1C 0x2, hpdirq rc=$r"
+						fi
+						sleep 0.02
+					done
+				fi
+				if [ "${DPINACK:-0}" = 1 ] && dpin_ok >/dev/null 2>&1; then
+					# stand-in for the missing irq 1834 handler: write-1-to-clear +4 (macOS writes +c = 0, not W1C)
+					for o in 0x4; do
+						v=$(dpin_r $o)
+						[ -n "$v" ] && [ $(( v )) -ne 0 ] && say "ack dpin0 +${o#0x}: $v -> $(dpin_w $o $v)"
+					done
+				fi
+				[ $(( i % 50 )) -eq 0 ] && counters $local_n   # every 5 s: AUX (dword 0x3) and video (0x6) counts
+				sleep 0.1
+			done
+			journalctl -k -b --no-pager --since "-$(( MON + 15 ))s" | grep -E "$DCP" | grep -E "AFK-COMPACT (call|reply) ep=2c|unhandled|HPD|plug|mode_set|link|hotplug|dptx|train|power (on|off)" | grep -v "report" | tee -a $LOG
+		fi
 		echo 0 > /sys/module/appledrm/parameters/compact_trace
 		[ -w $HP ] && echo -1 > $HP
+		[ -w $LR ] && echo 0 > $LR
+		[ "${XBAR:-0}" = 1 ] && [ -w $XB ] && say "xbar left routed ($(cat $XB)); release: echo \"dpin0 off\" > $XB"
 	}
 	;;
 status) status ;;
+cnt) counters $(dom) ;;
 *) sed -n 2,40p "$0" | grep "^#" ;;
 esac
