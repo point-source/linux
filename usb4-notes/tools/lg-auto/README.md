@@ -100,7 +100,7 @@ arguments `thunderbolt.apple_lg=1` and `thunderbolt.apple_dp_quirks=24576`
 from the test entry for the next boot. The previous lab kernel, modules,
 initramfs and boot entry were also backed up before installation.
 
-## Repeatability and inbound storage traffic
+## Repeatability and concurrent storage traffic
 
 With a healthy service-owned HDR display and the desktop unlocked, run
 `/usr/bin/python3 -I lg-repeat.py run` as the session user with noninteractive
@@ -116,8 +116,7 @@ Thunderbolt 3 dock negotiated 5 Gb/s with a UAS device. We issued aligned
 1 MiB sequential direct reads from separate regions of its data partition,
 discarding bytes in memory. Block device sector counters confirmed zero
 writes. This measures host-bound data and simultaneous display stability.
-The outbound capacity available to other devices during scanout remains
-unmeasured.
+The separate outbound test below uses a synchronized file write.
 
 | Read queue depth | Duration | Data rate |
 | --- | --- | --- |
@@ -136,3 +135,20 @@ start to a new ready generation and GNOME HDR confirmation took 11.88 to
 11.89 seconds with half-second polling. Each transition produced exactly
 one HPD low/high pair. The USB4 router and network device identities stayed
 unchanged. Fresh physical attachment and suspend are separate test cases.
+
+### Outbound USB storage traffic during HDR scanout
+
+A 4 GiB file write through the dock's 5 Gb/s UAS connection took 20.139
+seconds, or 213.27 MB/s (1.71 Gb/s). The test repeated a 16 MiB random
+buffer, called fdatasync every 256 MiB and included the final fsync in
+the timing. The partition reported 8,389,512 sectors written, including
+filesystem overhead. The immediate byte comparison passed but was served
+primarily from cache. The temporary file was removed.
+
+Across 22 samples covering the transfer and verification the link remained
+at HBR3 ×4 with an average of 12.10 million video packets per second.
+GNOME reported the 72 Hz HDR layout before and after the test. The
+kernel logged no display FIFO error, USB reset or I/O error during the run.
+This establishes simultaneous operation at the measured rate. The storage
+device, filesystem and sync policy all affect throughput, so this test
+does not establish the maximum remaining USB4 bandwidth.
