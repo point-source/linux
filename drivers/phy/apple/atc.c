@@ -35,6 +35,7 @@
 #include <linux/of_device.h>
 #include <linux/phy/phy.h>
 #include <linux/platform_device.h>
+#include <linux/phy/apple-lg.h>
 #include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
 #include <linux/pm_wakeup.h>
@@ -3856,6 +3857,148 @@ static struct platform_driver atcphy_driver = {
 	.probe = atcphy_probe,
 	.remove = atcphy_remove,
 };
+
+/*
+ * Lab only. Sequence observed on the j614c front-left CIO4 PHY with
+ * an LG 40WP95C. Use the rate the connection manager actually granted.
+ */
+static void lg_update(void __iomem *reg, u32 clear, u32 set)
+{
+	writel((readl(reg) & ~clear) | set, reg);
+}
+
+static int lg_clock(void __iomem *core, void __iomem *power, bool hbr3)
+{
+	u32 div = hbr3 ? 0x10001 : 0x20001;
+	u32 val;
+	int i, ret;
+
+	writel(0x280001, core + 0x7000);
+	lg_update(core + 0xc, 0, BIT(2));
+	lg_update(core + 0xc, 0, BIT(3));
+	lg_update(core + 0xc, 0, BIT(0));
+	lg_update(core + 0xc, 0, BIT(1));
+	lg_update(core + 0xc, BIT(4), 0);
+	lg_update(core + 0xc, 0, BIT(5));
+	lg_update(core + 0xa00, 0, BIT(1));
+	lg_update(core + 0x3234, BIT(0), 0);
+
+	writel(0x1e0e021c, core + 0x3080);
+	writel(0, core + 0x3084);
+	writel(0x644a00, core + 0x3088);
+	writel(div, core + 0x3208);
+	if (readl(core + 0x3080) != 0x1e0e021c || readl(core + 0x3084) ||
+	    readl(core + 0x3088) != 0x644a00 || readl(core + 0x3208) != div)
+		return -EIO;
+
+	lg_update(core + 0x3218, 0, BIT(0));
+	lg_update(core + 0x3200, 0, 0x808);
+	writel(0x10000001, core + 0x3000);
+	ret = readl_poll_timeout(core + 0x3000, val, val & BIT(1), 500, 100000);
+	if (ret)
+		return ret;
+	ret = readl_poll_timeout(core + 0x7034, val, val & BIT(3), 500, 100000);
+	if (ret)
+		return ret;
+	writel(0x10010002, core + 0x3000);
+	if (readl(core + 0x3000) != 0x10010000)
+		return -EIO;
+
+	for (i = 0; i < 4; i++)
+		writel(0x28000d, core + 0x7000);
+	writel(0x29000d, core + 0x7000);
+	for (i = 0; i < 3; i++)
+		writel(0x90, power + 0x14);
+	return readl_poll_timeout(power + 0x18, val, val & BIT(0), 500, 100000);
+}
+
+static int lg_dpin(void __iomem *in, void __iomem *core, void __iomem *power,
+		   enum apple_lg_step step, bool hbr3)
+{
+	u32 events, status;
+
+	if (step == APPLE_LG_ARM) {
+		writel(3, in + 8);
+		if (readl(in + 8) != 3)
+			return -EIO;
+		events = readl(in + 4);
+		status = readl(in);
+		writel(events, in + 4);
+		writel(status, in);
+		return 0;
+	}
+
+	if (readl(in + 8) != 3)
+		return -EINVAL;
+	if (step == APPLE_LG_CLOCK) {
+		writel(0, in + 12);
+		return lg_clock(core, power, hbr3);
+	}
+
+	/* Retry after HPD low. Never retune an existing clock here. */
+	if (readl(core + 0x3000) != 0x10010000 || !(readl(core + 0x7034) & BIT(3)) ||
+	    readl(core + 0x3208) != (hbr3 ? 0x10001 : 0x20001))
+		return -EIO;
+	events = readl(in + 4);
+	if (events & BIT(0)) {
+		status = readl(in);
+		if ((events & ~3) || (status != 5 && status != 7))
+			return -EIO;
+		writel(BIT(0), in + 4);
+		writel(status, in);
+	}
+	if (readl(in + 4) & BIT(1))
+		writel(BIT(1), in + 4);
+	return 0;
+}
+
+/* NHI device attribute pins ACIO. The caller holds the domain lock.
+ * Never wait for Type-C teardown while holding it.
+ */
+int apple_lg_prepare(enum apple_lg_step step, bool hbr3)
+{
+	struct device *dev __free(put_device) =
+		bus_find_device_by_name(&platform_bus_type, NULL, "38b000000.phy");
+	struct dev_pm_domain_list *pds;
+	struct apple_atcphy *phy;
+	void __iomem *in;
+	int i, ret;
+
+	if (!dev || !device_trylock(dev))
+		return -EBUSY;
+	if (dev->driver != &atcphy_driver.driver) {
+		ret = -ENODEV;
+		goto unlock;
+	}
+	phy = dev_get_drvdata(dev);
+	if (!mutex_trylock(&phy->lock)) {
+		ret = -EBUSY;
+		goto unlock;
+	}
+
+	ret = -EHOSTDOWN;
+	pds = phy->cio4_pd_list;
+	if (!phy->cio4_powered || phy->mode != APPLE_ATCPHY_MODE_USB4 ||
+	    !pds || pds->num_pds != 5)
+		goto out;
+	for (i = 0; i < pds->num_pds; i++)
+		if (!pm_runtime_active(pds->pd_devs[i]))
+			goto out;
+
+	in = ioremap(0x389e50000ULL, 16);
+	if (!in) {
+		ret = -ENOMEM;
+		goto out;
+	}
+	ret = lg_dpin(in, phy->regs.core, phy->regs.cio4_power, step, hbr3);
+	iounmap(in);
+out:
+	mutex_unlock(&phy->lock);
+unlock:
+	device_unlock(dev);
+	return ret;
+}
+
 module_platform_driver(atcphy_driver);
 
 MODULE_AUTHOR("Sven Peter <sven@kernel.org>");
