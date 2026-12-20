@@ -21,6 +21,10 @@
 
 static bool compact_trace;
 module_param_named(compact_trace, compact_trace, bool, 0644);
+static bool compact_teardown_free = true;
+module_param(compact_teardown_free, bool, 0644);
+MODULE_PARM_DESC(compact_teardown_free,
+		 "T6041: free compact service slots on teardown notification 0x14 (test switch)");
 MODULE_PARM_DESC(compact_trace,
 		 "Trace compact EPIC calls and reports for DCP protocol debugging");
 
@@ -633,8 +637,11 @@ int afk_start_service(struct apple_epic_service *service)
 
 	ret = afk_send_compact(service->ep, service->channel, 0x12, 0,
 			       NULL, 0, 0);
-	if (!ret)
+	if (!ret) {
 		service->started = true;
+		if (service->ops && service->ops->started)
+			service->ops->started(service);
+	}
 	return ret;
 }
 
@@ -848,6 +855,31 @@ static void afk_recv_handle_compact_init(struct apple_dcp_afkep *ep,
 	}
 }
 
+/*
+ * T6041 sends a one-byte category 0 / type 0x14 notification when it retires
+ * a compact interface (0x2b AV interfaces, 0x2d HDCP auth sessions) on
+ * unplug.  Free the slot: the firmware publishes the replacement under a new
+ * interface ID, and stale entries otherwise fill the 16-entry table.
+ */
+static void afk_compact_teardown(struct apple_dcp_afkep *ep,
+				 struct apple_epic_service *service)
+{
+	const struct apple_epic_service_ops *ops;
+	unsigned long flags;
+
+	dev_info(ep->dcp->dev,
+		 "AFK[ep:%02x]: compact service %s interface %u torn down\n",
+		 ep->endpoint, service->name, service->channel);
+	afk_remove_service_debugfs(service);
+	spin_lock_irqsave(&service->lock, flags);
+	service->torndown = true;
+	ops = service->ops;
+	spin_unlock_irqrestore(&service->lock, flags);
+	if (ops->teardown)
+		ops->teardown(service);
+	service->enabled = false;
+}
+
 static void afk_recv_handle_compact_reply(struct apple_dcp_afkep *ep,
 					  u16 channel, u8 type,
 					  const void *payload,
@@ -1030,6 +1062,11 @@ static void afk_recv_compact_message(struct apple_dcp_afkep *ep, u16 intf_id,
 	}
 	if (sub->category == 0) {
 		service = afk_epic_find_service(ep, intf_id);
+		if (sub->type == 0x14 && ep->compact_teardown && compact_teardown_free &&
+		    service) {
+			afk_compact_teardown(ep, service);
+			return;
+		}
 		if (compact_trace)
 			dev_info(ep->dcp->dev,
 				 "AFK-COMPACT notification ep=%02x intf=%u service=%s type=%02x size=%zu data=%*phN\n",

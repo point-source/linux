@@ -1090,6 +1090,15 @@ static bool dcp_vrr_requested(struct apple_dcp *dcp,
 	return mode && mode->vrr;
 }
 
+/*
+ * Test knob: hide external modes above this refresh rate (0 = no limit).
+ * The T6041 USB4 DP tunnel can be cut to HBR2 by the connection manager
+ * while the DCP still offers modes that only fit HBR3.
+ */
+static unsigned int max_refresh;
+module_param(max_refresh, uint, 0644);
+MODULE_PARM_DESC(max_refresh, "Hide external display modes above this refresh rate in Hz (0 = no limit)");
+
 enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
 				    const struct drm_display_mode *mode)
 {
@@ -1097,6 +1106,9 @@ enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
 	struct platform_device *pdev = apple_connector->dcp;
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
 
+	if (max_refresh && !dcp_has_panel(dcp) &&
+	    drm_mode_vrefresh(mode) > max_refresh)
+		return MODE_CLOCK_HIGH;
 	return lookup_mode(dcp, mode) ? MODE_OK : MODE_BAD;
 }
 
