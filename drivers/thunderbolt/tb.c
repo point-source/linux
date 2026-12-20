@@ -17,6 +17,11 @@
 #include "tb_regs.h"
 #include "tunnel.h"
 #include "nhi.h"
+#include "apple-lg.h"
+
+bool tb_apple_lg;
+module_param_named(apple_lg, tb_apple_lg, bool, 0444);
+MODULE_PARM_DESC(apple_lg, "Enable j614c front-left LG 40WP95C lab support");
 
 #define TB_TIMEOUT		100	/* ms */
 #define TB_RELEASE_BW_TIMEOUT	10000	/* ms */
@@ -205,6 +210,10 @@ static int tb_enable_clx(struct tb_switch *sw)
 		return 0;
 
 	if (tb_switch_depth(sw) != 1)
+		return 0;
+
+	/* Select HiFi bidirectional TMU from the outset on this link. */
+	if (tb_apple_lg_router(sw))
 		return 0;
 
 	/*
