@@ -3901,8 +3901,11 @@ static int lg_clock(void __iomem *core, void __iomem *power, bool hbr3)
 	if (ret)
 		return ret;
 	writel(0x10010002, core + 0x3000);
-	if (readl(core + 0x3000) != 0x10010000)
-		return -EIO;
+	/* Release acknowledgement can trail the write by several bus cycles. */
+	ret = readl_poll_timeout(core + 0x3000, val, val == 0x10010000,
+				 100, 100000);
+	if (ret)
+		return ret;
 
 	for (i = 0; i < 4; i++)
 		writel(0x28000d, core + 0x7000);
