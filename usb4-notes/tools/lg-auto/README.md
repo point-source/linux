@@ -99,3 +99,40 @@ After disconnect and confirmed route release, disable the units with
 arguments `thunderbolt.apple_lg=1` and `thunderbolt.apple_dp_quirks=24576`
 from the test entry for the next boot. The previous lab kernel, modules,
 initramfs and boot entry were also backed up before installation.
+
+## Repeatability and inbound storage traffic
+
+With a healthy service-owned HDR display and the desktop unlocked, run
+`/usr/bin/python3 -I lg-repeat.py run` as the session user with noninteractive
+sudo configured. This intentionally blanks the external display six times.
+It requires an unchanged Thunderbolt and network device topology and AC
+power. Each cycle waits for a new ready generation, confirms the GNOME
+layout, samples HBR3 counters, and checks the kernel log for exactly one
+HPD transition in each direction and the final DCP PQ mode. Hold times
+increase from 15 seconds to 60 seconds. A failed check ends the series.
+
+For the concurrent storage test the SuperSpeed port on the downstream
+Thunderbolt 3 dock negotiated 5 Gb/s with a UAS device. We issued aligned
+1 MiB sequential direct reads from separate regions of its data partition,
+discarding bytes in memory. Block device sector counters confirmed zero
+writes. This measures host-bound data and simultaneous display stability.
+The outbound capacity available to other devices during scanout remains
+unmeasured.
+
+| Read queue depth | Duration | Data rate |
+| --- | --- | --- |
+| 1 | 15 seconds | 326.37 MB/s |
+| 4 | 30 seconds | 364.39 MB/s |
+| 4 | 30 seconds | 365.80 MB/s |
+
+The LG was running 5120×2160 at 71.998 Hz in 10-bit RGB PQ. Its ingress
+video counter averaged 12.14 million packets per second across 75 samples.
+During the final read, a camera detected the color bars switching sides and
+the desktop returning. No USB reset, display FIFO error, or I/O error was
+reported during those reads.
+
+All six display-only reconnects passed on the recovered link. From command
+start to a new ready generation and GNOME HDR confirmation took 11.88 to
+11.89 seconds with half-second polling. Each transition produced exactly
+one HPD low/high pair. The USB4 router and network device identities stayed
+unchanged. Fresh physical attachment and suspend are separate test cases.
