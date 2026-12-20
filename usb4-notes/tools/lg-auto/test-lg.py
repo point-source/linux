@@ -38,6 +38,11 @@ class TestLink(unittest.TestCase):
             if p == g['xb']:
                 value = g['route'] if value == 'dpin0 0' else g['free']
             if value == 'hpd':
+                # debugfs consumes a reset command, it never reads back as data.
+                override = g['base'] / 'edid_override'
+                if override.read_bytes() == b'reset':
+                    override.write_bytes(b'')
+                    (g['conn'] / 'edid').write_bytes(b'')
                 self.connected = True
                 self.common = 0xab402034 | self.rate << 8
             if value == 'nohpd':
@@ -52,7 +57,8 @@ class TestLink(unittest.TestCase):
 
         g.update(identify=lambda: self.token, description=lambda: b'LG', registers=registers,
                  write=write, state=lambda: g['active' if self.connected else 'idle'],
-                 time=SimpleNamespace(sleep=lambda n: None, monotonic_ns=lambda: 10, time=lambda: 10))
+                 time=SimpleNamespace(clock_gettime_ns=lambda k: 10000000000, CLOCK_BOOTTIME=7,
+                                      sleep=lambda n: None, monotonic_ns=lambda: 10, time=lambda: 10))
         g['xb'].write_text(g['free'])
         (g['base'] / 'edid_override').write_bytes(b'')
         (g['conn'] / 'edid').write_bytes(b'')
@@ -145,6 +151,42 @@ class TestLink(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self.link.connect()
         self.assertEqual(self.order.count('hpd'), 1)
+
+    def test_requested_cycle(self):
+        self.link.connect()
+        self.link.expose()
+        token = self.g['read'](self.g['ready'])
+        self.order.clear()
+        with patch('subprocess.check_output', return_value=' in=' + '0' * 40) as journal:
+            self.g['cycle'](self.link, token + ' 9999999999')
+        self.assertIn('--since', journal.call_args.args[0])
+        self.assertEqual([v for v in self.order if v in ('nohpd', 'hpd', 'clock', 'arm', 'rearm')],
+                         ['nohpd', 'rearm', 'hpd'])
+        self.assertEqual(self.g['read'](self.g['owner']), self.token)
+        self.assertTrue(self.g['ready'].exists())
+
+    def test_reject_stale_request(self):
+        self.link.connect()
+        self.link.expose()
+        token = self.g['read'](self.g['ready'])
+        self.order.clear()
+        for request in (token + ' 1', 'stale 9999999999', token + ' 10000000001'):
+            with self.assertRaises(RuntimeError):
+                self.g['cycle'](self.link, request)
+        self.assertFalse(self.order)
+        self.assertTrue(self.g['ready'].exists())
+
+    def test_foreign_override_blocks_cycle(self):
+        self.link.connect()
+        self.link.expose()
+        (self.g['base'] / 'edid_override').write_bytes(b'other')
+        with self.assertRaises(RuntimeError):
+            self.link.retry(requested=True)
+        self.assertNotIn('nohpd', self.order)
+
+    def test_no_router(self):
+        with self.assertRaises(RuntimeError):
+            self.g['Link'](None)
 
     def test_rollover(self):
         self.connected = True

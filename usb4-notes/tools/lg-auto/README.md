@@ -3,7 +3,9 @@
 This experiment targets the front-left USB4 port of a j614c with a direct LG
 40WP95C router, a 40 Gb/s link, and the internal panel as primary. The manual
 baseline was 5120×2160 at 71.998 Hz, RGB 10 bpc, BT.2020 PQ with the LG
-reporting HDR. The automated sequence is awaiting its first hardware boot.
+reporting HDR. On the first automation boot, the clock and host timing needed manual
+intervention. Once recovered, the service completed a display-only reconnect
+at 72 Hz HDR. The revised cold start and real suspend remain to be tested.
 The driver uses observed register values and a fixed port mapping. Keep
 other external display routes disconnected during testing.
 
@@ -40,6 +42,43 @@ machine.
   1.25×. It leaves other layouts alone. An intact wake skips clock programming.
   An owned, stalled link can get one HPD retry if DCP acknowledges link idle.
   If the router returns as a new device the service starts a fresh connection.
+
+## Display-only reconnect
+
+For a controlled modeset test on an already streaming, service-owned LG, run
+
+```sh
+sudo /usr/bin/python3 -I /usr/local/libexec/lg-tunnel/lg-link.py reattach
+```
+
+This briefly blanks the LG. It queues one request for the current connection
+and expires it after five seconds. Follow progress with
+`journalctl -b -fu lg-link`. The service drops HPD, waits for DRM idle, low
+packet count and a fresh zero link-rate acknowledgment, clears its own EDID,
+acknowledges input events, then asserts HPD. It restores the temporary HDR
+capabilities only after video returns. The Thunderbolt fabric and PLL stay up.
+This does not enumerate an absent router or recover a dead Type-C port.
+The USB4 port's offline rescan only searches for retimers. Resetting the
+controller would also affect downstream network and storage devices.
+
+## Hardware findings
+
+* The j614c first stopped with an I/O error just after the PLL release write.
+  The release register had settled to the expected value and the lock bit
+  was set. The next clock output step had yet to run. The follow-up driver
+  polls release with a 100 ms bound.
+* The first bidirectional HiFi link had a router packet interval of 16
+  while the host retained 1000. Negotiation completed but video repeatedly
+  stopped at about 100,000 packets per second. After setting the host
+  interval to zero with synchronization paused, an HPD cycle restored
+  video. The follow-up driver disables the host source when selecting the
+  LG's bidirectional mode. Test the resulting initialization order on boot.
+* A separate software cycle on the recovered link returned to 72 Hz PQ in
+  roughly 12 seconds. Both router instances and network device identities
+  persisted. Sixty one-second samples averaged 12.04 million video packets
+  per second. A camera observing the panel detected a reversal of the color
+  bars and return to the desktop. The resume handler also left healthy
+  scanout intact on a simulated wake event.
 
 ## Validation and rollback
 

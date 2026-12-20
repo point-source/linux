@@ -132,6 +132,7 @@ def setup(rate):
 
 class Link:
     def __init__(self, ident):
+        require(ident, "no front-left LG router")
         self.ident = ident
         name = ident.split('.')[0]
         self.src = debug / 'thunderbolt' / (name.split('-')[0] + '-0/port5/regs')
@@ -176,24 +177,33 @@ class Link:
                 return
             except OSError as exc:
                 if exc.errno != errno.EBUSY:
-                    raise
+                    raise RuntimeError(f'lg_prepare {command}: {exc}') from exc
                 time.sleep(.1)
         raise RuntimeError('domain busy')
 
-    def retry(self):
+    def retry(self, *, requested=False):
         require(read(xb) == route and read(drm / 'dptx_bypass_phy') == 'Y',
                 'route no longer owned')
         self.check()
-        require(self.traffic() < 60000, 'video recovered')
+        if requested:
+            require(self.stream() and self.rate == 3, 'need active HBR3')
+            require(saved.exists() and (base / 'edid_override').read_bytes() ==
+                    saved.read_bytes() == description(), 'unrecognized override')
+            ready.unlink()
+        else:
+            require(self.traffic() < 60000, 'video recovered')
+        self.check()
+        since = str(time.time())
         write(dcp, 'nohpd')
         time.sleep(.5)
         wait_idle()
         require(self.traffic(.15) < 250, 'link did not stop')
         last = subprocess.check_output(['/usr/bin/journalctl', '-kb', '-o', 'cat',
-            '--no-pager', '-g', '3a2e00000.dcp:.*call ep=2c intf=1 group=0 command=9 ',
+            '--no-pager', '--since', '@' + since, '-g', '3a2e00000.dcp:.*call ep=2c intf=1 group=0 command=9 ',
             '-n', '1'], text=True, timeout=5)
         require(re.search(' in=[0-9a-f]{32}00000000', last), 'no zero link-rate ack')
         write(drm / 'max_refresh', 30)
+        reset_override()
         self.step('rearm')
         self.start(False)
 
@@ -295,6 +305,35 @@ def resume(link):
     link.expose()
 
 
+def request_cycle():
+    verify()
+    ident = identify()
+    require(ident and owner.exists() and read(owner) == ident and ready.exists(),
+            'no ready LG on the front-left tunnel')
+    token = read(ready)
+    require(token.split()[0] == ident, 'stale session')
+    link = Link(ident)
+    require(link.stream() and link.rate == 3, 'need a streaming LG')
+    # Never replay a request on a future router or after a delayed wake.
+    stamp = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    publish(run / 'cycle', f'{token} {stamp}')
+    print('Requested one display-only HPD cycle')
+
+
+def cycle(link, request):
+    token, _, stamp = request.rpartition(' ')
+    age = time.clock_gettime_ns(time.CLOCK_BOOTTIME) - int(stamp)
+    require(0 <= age < 5_000_000_000 and ready.exists() and token == read(ready)
+            and token.startswith(link.ident + ' ') and read(owner) == link.ident,
+            'expired or stale reattach request')
+    link.check()
+    require(link.rate == 3, 'HBR3 required')
+    print('Cycling LG HPD on existing tunnel')
+    with setup(link.rate):
+        link.retry(requested=True)
+    link.expose()
+
+
 def watch():
     attempted = None
     previous = None
@@ -320,6 +359,17 @@ def watch():
             attempted = None
         waking = wake.exists()
         wake.unlink(missing_ok=True)
+        pending = run / 'cycle'
+        if pending.exists():
+            request = read(pending)
+            pending.unlink()
+            if ident and attempted == ident and not waking:
+                try:
+                    cycle(Link(ident), request)
+                except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+                    print('Display cycle stopped', exc)
+                continue
+            print('Ignoring reattach during a topology change or resume')
         if not ident:
             attempted = None
             continue
@@ -351,9 +401,17 @@ def watch():
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['check']:
+    if sys.argv[1:] == ['reattach']:
+        try:
+            request_cycle()
+        except (RuntimeError, OSError) as exc:
+            sys.exit(str(exc))
+    elif sys.argv[1:] == ['check']:
         paths()
-        link = Link(identify())
+        ident = identify()
+        if not ident:
+            sys.exit('No front-left LG router')
+        link = Link(ident)
         require(link.stream() and link.rate == 3 and read(xb) == route, 'inactive HBR3')
         require(description() == (conn / 'edid').read_bytes(), 'EDID mismatch')
         print('Live HBR3, enabled LG and matching PQ capabilities')
@@ -363,4 +421,4 @@ if __name__ == '__main__':
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             watch()
     else:
-        sys.exit('usage: lg-link.py [check]')
+        sys.exit('usage: lg-link.py [check|reattach]')
