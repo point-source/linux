@@ -110,6 +110,12 @@ def trial(hbr3, attached=False, cs3=False, bidir=False):
     n,lg,src,dst = ready(10 if attached else 120)
     identity = lg.stat().st_ino
     powers = power_paths()
+    if hbr3 is None:
+        advertised = regs(src)[14] & 0x7f00
+        check(advertised in (0x2200, 0x2300), 'unsupported remote capability')
+        hbr3 = advertised == 0x2300
+        log('CM selected', 'HBR3' if hbr3 else 'HBR2')
+        write(DRM/'dptx_max_link_rate_raw', 130 if hbr3 else 20)
     caps = 0x2300 if hbr3 else 0x2200
     def guard():
         check(host()==n and lg.stat().st_ino==identity, 'router changed')
@@ -215,8 +221,9 @@ def trial(hbr3, attached=False, cs3=False, bidir=False):
 
 def main():
     global LOG
-    check(sys.argv[1:] in ([],['hbr3'],['attached'],['start'],['lg']), 'usage: lg-probe.py [hbr3|attached|start|lg]')
-    bidir = sys.argv[1:]==['lg']
+    check(sys.argv[1:] in ([],['hbr3'],['attached'],['start'],['lg'],['auto']), 'usage: lg-probe.py [hbr3|attached|start|lg|auto]')
+    auto = sys.argv[1:]==['auto']
+    bidir = auto or sys.argv[1:]==['lg']
     start = sys.argv[1:]==['start'] or bidir
     hbr3 = sys.argv[1:]==['hbr3']
     attached = sys.argv[1:]==['attached']
@@ -245,11 +252,14 @@ def main():
         check(read(path)==val, f'check {path}')
     check(Path('/dev/mem').is_char_device() and DEBUG.is_dir() and DCP.exists() and XB.exists(),
           'missing debug interfaces')
+    if auto:
+        check(read(CM/'apple_hbr3_budget')=='Y' and read(DRM/'hdr10_test')=='Y',
+              'need combined test build')
     if hbr3:
         check((CM/'dp_no_reduce').exists(), 'HBR3 needs dp18')
     os.umask(0o022)
     LOG = (LOCAL/time.strftime('lg-%Y%m%d-%H%M%S.log')).open('x')
-    log('Test', 'HBR3 run50' if hbr3 else 'HBR2 divider 3',os.uname().version)
+    log('Test', 'CM rate' if auto else 'HBR3 run50' if hbr3 else 'HBR2 divider 3',os.uname().version)
     params = {CM/'apple_dp_quirks':24576, DRM/'dptx_bypass_phy':1, DRM/'compact_trace':1,
               DRM/'dptx_hpd_support':1, DRM/'dptx_max_link_rate_raw':130 if hbr3 else 20}
     if (CM/'dp_no_reduce').exists():
@@ -271,7 +281,7 @@ def main():
             write(DCP,'nohpd')
             time.sleep(1)
             write(XB,'dpin0 off')
-        trial(hbr3,attached,start,bidir)
+        trial(None if auto else hbr3,attached,start,bidir)
 
 if __name__=='__main__':
     signal.signal(signal.SIGTERM,signal.default_int_handler)

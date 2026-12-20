@@ -7,7 +7,7 @@ from unittest.mock import patch
 p=runpy.run_path(str(Path(__file__).with_name('lg-probe.py')))['trial']
 g=p.__globals__
 class Trial(unittest.TestCase):
-    def simulate(self, hbr3=False, fail=None, attached=False, start=False, bidir=False):
+    def simulate(self, hbr3=False, fail=None, attached=False, start=False, bidir=False, auto=False):
         cap=0x2300 if hbr3 else 0x2200
         self.writes={}
         self.events=[]
@@ -46,7 +46,7 @@ class Trial(unittest.TestCase):
                  write=lambda path,s:self.events.append(s),regs=fake_reg,log=lambda *a:None,
                  ready=lambda t:('0',root,src,dst))), patch('time.sleep'),patch('subprocess.check_output',fake_mm), \
                  patch('runpy.run_path',return_value={'change':change}):
-                p(hbr3,attached,start,bidir)
+                p(None if auto else hbr3,attached,start,bidir)
     def test_lg(self):
         self.simulate(start=True,bidir=True)
         self.assertEqual(self.events,['dpin0 0','0x3c 0x105','bidir','2101 170a2101 8011','hpd'])
@@ -73,6 +73,11 @@ class Trial(unittest.TestCase):
                 self.simulate(fail=fail,attached=True)
             self.assertFalse(self.writes)
             self.assertFalse(self.events)
+    def test_auto(self):
+        for hbr3,word,rate in [(True,0x10001,130),(False,0x20001,20)]:
+            self.simulate(hbr3,start=True,bidir=True,auto=True)
+            self.assertEqual(self.writes[0x38b003208],word)
+            self.assertEqual(self.events,[rate,'dpin0 0','0x3c 0x105','bidir','2101 170a2101 8011','hpd'])
     def test_normal(self):
         for hbr3,word in [(True,0x10001),(False,0x20001)]:
             self.simulate(hbr3)
