@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 import runpy
 import tempfile
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 p=runpy.run_path(str(Path(__file__).with_name('lg-probe.py')))['trial']
 g=p.__globals__
 class Trial(unittest.TestCase):
@@ -34,7 +34,7 @@ class Trial(unittest.TestCase):
                     return {0x39:0xc009044f,0x3c:0x30400005|flag}
                 return {9:0 if fail=='lost' and self.writes else 0xc0090400,
                     14:0 if fail=='caps' else cap,16:cap|(1<<31 if 'hpd' in self.events or fail=='done' else 0)}
-            counts=iter([0]*8 if fail=='stall' else [i*25000000 for i in range(8)])
+            counts=iter([0]*9 if fail=='stall' else [i*25000000 for i in range(8)])
             def change(bi,expected):
                 self.assertEqual(expected,('0',root.stat().st_ino))
                 self.assertTrue(bi)
@@ -77,7 +77,42 @@ class Trial(unittest.TestCase):
         for hbr3,word,rate in [(True,0x10001,130),(False,0x20001,20)]:
             self.simulate(hbr3,start=True,bidir=True,auto=True)
             self.assertEqual(self.writes[0x38b003208],word)
-            self.assertEqual(self.events,[rate,'dpin0 0','0x3c 0x105','bidir','2101 170a2101 8011','hpd'])
+            self.assertEqual(self.events,[rate,'dpin0 0','0x3c 0x105','2101 170a2101 8011','hpd'])
+    def test_auto_retry(self):
+        with patch.dict(g, retry_terminated=lambda n,i,r,t: self.events.append(('retry',r))):
+            with self.assertRaisesRegex(RuntimeError,'did not persist'):
+                self.simulate(True,start=True,bidir=True,auto=True,fail='stall')
+            self.assertEqual(self.events[-2:],['hpd',('retry',3)])
+            self.assertEqual(self.events.count(('retry',3)),1)
+
+    def test_retry_requires_teardown(self):
+        for lines in ['mode_set_gated', 'IOAVVideoInterface terminated\nmode_set_gated',
+                      'FIFO error interrupt\nIOAVVideoInterface terminated']:
+            with patch('subprocess.check_output',return_value=lines), self.assertRaisesRegex(
+                    RuntimeError,'no isolated video teardown'):
+                g['retry_terminated']('0',1,3,'0')
+
+    def test_recovery_sequence(self):
+        link = Mock(n='0', identity=5, dst='sink')
+        link.live.return_value = {14: 0x0d40a334}
+        link.inspect.return_value = 0x10001
+        rate = dict(hwcheck=Mock(), Link=lambda:link, CAP={3:0x0d40a334}, DIV={3:0x10001})
+        bi = Mock()
+        def load(path):
+            return rate if path.endswith('lg-rate.py') else dict(change=bi)
+        with patch('runpy.run_path', load), patch('time.sleep'), patch.dict(
+                g, video_count=Mock(side_effect=[0, 3000000, 0, 24900]), log=Mock()), patch(
+                'subprocess.check_output',return_value='mode_set_gated\nIOAVVideoInterface terminated'):
+            with self.assertRaisesRegex(RuntimeError, 'video resumed'):
+                g['retry_terminated']('0',5,3,'0')
+            bi.assert_not_called()
+            link.off.assert_not_called()
+            g['retry_terminated']('0',5,3,'0')
+            bi.assert_called_once_with(True, ('0',5))
+            link.off.assert_called_once_with()
+            link.program.assert_called_once_with(3)
+            link.start.assert_called_once_with(3,30)
+
     def test_normal(self):
         for hbr3,word in [(True,0x10001),(False,0x20001)]:
             self.simulate(hbr3)

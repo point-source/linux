@@ -104,13 +104,42 @@ def video_count(dst):
             return int(row[3],16)
     raise RuntimeError('missing LG ingress video counter')
 
+def retry_terminated(n, identity, rate, since):
+    # The CM starts with LowRes timing and requests HiFi only after DPRX.
+    # Retry one failed first stream. Never change timing on a healthy stream.
+    events = subprocess.check_output([
+        '/usr/bin/journalctl', '-kb', '-o', 'cat', '--no-pager', '--since', '@'+since,
+        '-g', '3a2e00000.dcp:.*(IOAVVideoInterface terminated|mode_set_gated|FIFO error interrupt|flip_done timed out|prepareLink.*failed)'
+    ], text=True)
+    check('IOAVVideoInterface terminated' in events and
+          events.rfind('IOAVVideoInterface terminated') > events.rfind('mode_set_gated') and
+          not any(s in events for s in ('FIFO error', 'timed out', 'failed')),
+          'no isolated video teardown, inspect logs')
+    r = runpy.run_path(str(LOCAL/'lg-rate.py'))
+    r['hwcheck']()
+    link = r['Link']()
+    check((link.n, link.identity) == (n, identity), 'router changed before retry')
+    check(link.live()[14] == r['CAP'][rate] and link.inspect() == r['DIV'][rate],
+          'rate changed before retry')
+    prev = video_count(link.dst)
+    time.sleep(.25)
+    check(((video_count(link.dst)-prev) & 0xffffffff) < 50000, 'video resumed')
+    log('First stream terminated. Trying bidirectional timing and one HPD cycle.')
+    runpy.run_path(str(LOCAL/'lg-bidir.py'))['change'](True, (n, identity))
+    link.off()
+    check(link.live()[14] == r['CAP'][rate], 'rate changed during HPD cycle')
+    link.program(rate)
+    link.start(rate, 30)
+
+
 def trial(hbr3, attached=False, cs3=False, bidir=False):
     if not attached:
         log('PLUG the LG into the FRONT-LEFT port now (within 120 seconds). Leave connected.')
     n,lg,src,dst = ready(10 if attached else 120)
     identity = lg.stat().st_ino
     powers = power_paths()
-    if hbr3 is None:
+    auto = hbr3 is None
+    if auto:
         advertised = regs(src)[14] & 0x7f00
         check(advertised in (0x2200, 0x2300), 'unsupported remote capability')
         hbr3 = advertised == 0x2300
@@ -187,7 +216,7 @@ def trial(hbr3, attached=False, cs3=False, bidir=False):
     if cs3:
         set_output_flag(dst,True)
         guard()
-    if bidir:
+    if bidir and not auto:
         log('Setting LG bidirectional HiFi timing')
         runpy.run_path(str(LOCAL/'lg-bidir.py'))['change'](True,(n,identity))
         guard()
@@ -195,6 +224,7 @@ def trial(hbr3, attached=False, cs3=False, bidir=False):
     # Previous runs only achieved DPRX_DONE after setHPD(1).
     time.sleep(.3)
     guard()
+    since = str(time.time())
     write(DCP,'hpd')
     for _ in range(80):
         common = guard().get(16,0)
@@ -206,7 +236,7 @@ def trial(hbr3, attached=False, cs3=False, bidir=False):
     log('DPRX_DONE. Observing for 35 seconds. Check the screen.')
     prev=video_count(dst) if cs3 else None
     sustained=0
-    for _ in range(7):
+    for sample in range(7):
         time.sleep(5)
         log('common',hex(guard()[16]),'out_cs3',hex(regs(dst)[0x3c]))
         if cs3:
@@ -215,6 +245,9 @@ def trial(hbr3, attached=False, cs3=False, bidir=False):
             log('LG video packets in last interval',delta)
             sustained=sustained+1 if delta>1000000 else 0
             prev=cur
+            if auto and sample == 1 and delta < 1000000:
+                retry_terminated(n, identity, 3 if hbr3 else 2, since)
+                prev = video_count(dst)
     if cs3:
         check(sustained>=3, 'video traffic did not persist; inspect journal before HPD retry')
     log('Observation complete. Leaving the route connected.')
@@ -267,6 +300,9 @@ def main():
     # A later link callback must not switch a live tunnel back to Type-C DP.
     # Keep this test setting only while a lab route is held on the new path.
     def restore(path,old):
+        if auto and path==CM/'apple_dp_quirks' and int(read(XB).split()[-1],16)&2:
+            log('Keeping counter quirks for lg-rate and lg-expose. Previous value',old)
+            return
         if bidir and path==DRM/'dptx_bypass_phy' and int(read(XB).split()[-1],16)&2:
             log('Leaving dptx_bypass_phy=Y for this route. Previous value',old)
             return
