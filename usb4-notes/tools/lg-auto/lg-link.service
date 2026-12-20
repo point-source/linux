@@ -1,0 +1,24 @@
+[Unit]
+Description=Prepare the front-left j614c LG Thunderbolt display
+ConditionKernelCommandLine=thunderbolt.apple_lg=1
+After=systemd-udevd.service local-fs.target
+StartLimitIntervalSec=120
+StartLimitBurst=12
+
+[Service]
+Type=simple
+RuntimeDirectory=lg-tunnel
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 -I -u /usr/local/libexec/lg-tunnel/lg-link.py
+Restart=on-failure
+RestartSec=8
+ProtectHome=yes
+ProtectSystem=full
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+DevicePolicy=closed
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

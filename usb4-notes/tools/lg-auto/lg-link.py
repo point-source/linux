@@ -1,0 +1,366 @@
+"""Opt-in j614c lab link owner. Run from a root-owned directory with python -I."""
+from pathlib import Path
+import contextlib
+import errno
+import fcntl
+import os
+import re
+import runpy
+import subprocess
+import sys
+import time
+import uuid
+
+caps = runpy.run_path(str(Path(__file__).with_name('lg-caps.py')))
+require = caps['require']
+soc = Path('/sys/devices/platform/soc')
+nhi = soc / '389ac0000.cio/389f00000.nhi'
+tb = Path('/sys/bus/thunderbolt/devices')
+debug = Path('/sys/kernel/debug')
+drm = Path('/sys/module/appledrm/parameters')
+cm = Path('/sys/module/thunderbolt/parameters')
+dcp = soc / '3a2e00000.dcp/dptx_tunnel_test'
+xb = soc / '38b24c000.mux/debug_route'
+run = Path('/run/lg-tunnel')
+owner, ready, saved = [run / key for key in ('owner', 'ready', 'override')]
+route = 'dpphy -1 dpin0 0 dpin1 -1 held 0x2'
+free = 'dpphy -1 dpin0 -1 dpin1 -1 held 0x0'
+idle = ('disconnected', 'disabled')
+active = ('connected', 'enabled')
+
+
+def read(p):
+    return p.read_text().strip()
+
+
+def write(p, value):
+    data = str(value) + '\n'
+    require(p.write_text(data) == len(data), 'short write ' + p.name)
+
+
+def publish(p, value):
+    tmp = run / (p.name + '.new')
+    write(tmp, value)
+    tmp.replace(p)
+
+
+def paths():
+    global card, conn, base
+    found = [p for p in Path('/sys/class/drm').glob('card*-HDMI-A-1')
+             if p.resolve().is_relative_to(soc / 'soc:display-subsystem/drm')]
+    require(len(found) == 1, 'need one Apple HDMI-A-1')
+    conn = found[0]
+    card = conn.parent / conn.name.split('-')[0]
+    base = debug / 'dri' / card.name[4:] / 'HDMI-A-1'
+    require((base / 'edid_override').exists() and dcp.exists() and xb.exists(),
+            'waiting for display controls')
+
+
+def state():
+    return read(conn / 'status'), read(conn / 'enabled')
+
+
+def identify():
+    for domain in tb.glob('domain*'):
+        if domain.resolve().parent != nhi:
+            continue
+        root = tb / (domain.name[6:] + '-1')
+        if (int(read(root / 'vendor'), 0), int(read(root / 'device'), 0)) != (0x1e, 0x1119):
+            return None
+        return root.name + '.' + str(root.stat().st_ino) + '.' + str(nhi.stat().st_ino)
+    return None
+
+
+def registers(path):
+    data = {}
+    for line in path.read_text().splitlines():
+        row = line.split()
+        if len(row) >= 5 and row[0].startswith('0x') and row[4].startswith('0x'):
+            data[int(row[0], 16)] = int(row[4], 16)
+    return data
+
+
+def description():
+    attrs, timings = [caps['decode']((base / key).read_bytes())
+                      for key in ('DisplayAttributes', 'TimingElements')]
+    return caps['build'](attrs, timings)
+
+
+def reset_override():
+    if saved.exists():
+        p = base / 'edid_override'
+        if p.read_bytes() == saved.read_bytes():
+            require(p.write_bytes(b'reset') == 5, 'override reset failed')
+        saved.unlink()
+
+
+def wait_idle():
+    for _ in range(100):
+        if state() == idle:
+            return
+        time.sleep(.1)
+    raise RuntimeError('DCP still busy, preserving bypass and route')
+
+
+def cleanup():
+    ready.unlink(missing_ok=True)
+    reset_override()
+    if read(xb) == route:
+        write(dcp, 'nohpd')
+        time.sleep(.5)
+        wait_idle()
+        require(read(xb) == route, 'route changed during disconnect')
+        write(xb, 'dpin0 off')
+    require(read(xb) == free, 'foreign route')
+    write(drm / 'max_refresh', 30)
+    write(drm / 'dptx_bypass_phy', 'N')
+    owner.unlink()
+    print('Released LG route')
+
+
+@contextlib.contextmanager
+def setup(rate):
+    settings = {'compact_trace': 'Y', 'dptx_hpd_support': 1,
+                'dptx_max_link_rate_raw': 130 if rate == 3 else 20}
+    with contextlib.ExitStack() as rollback:
+        for name, value in settings.items():
+            p = drm / name
+            rollback.callback(write, p, read(p))
+            write(p, value)
+        yield
+
+
+class Link:
+    def __init__(self, ident):
+        self.ident = ident
+        name = ident.split('.')[0]
+        self.src = debug / 'thunderbolt' / (name.split('-')[0] + '-0/port5/regs')
+        self.dst = debug / 'thunderbolt' / name
+        self.rate = None
+
+    def check(self):
+        require(identify() == self.ident, 'LG removed or replaced')
+        out = registers(self.dst / 'port13/regs')
+        data = registers(self.src)
+        require(data.get(9) == 0xc0090400 and out.get(0x39) == 0xc009044f,
+                'wrong or inactive tunnel')
+        rate = {0x0d40a234: 2, 0x0d40a334: 3}.get(data.get(14))
+        require(rate and self.rate in (None, rate), 'unknown or changed rate')
+        self.rate = rate
+        return data[16]
+
+    def count(self):
+        for line in (self.dst / 'port1/counters').read_text().splitlines():
+            row = line.split()
+            if len(row) == 4 and row[0] == '0x0006' and row[2] == '0x02':
+                return int(row[3], 16)
+        raise RuntimeError('no video counter')
+
+    def traffic(self, seconds=.3):
+        start = self.count()
+        time.sleep(seconds)
+        return (self.count() - start) & 0xffffffff
+
+    def stream(self):
+        common = self.check()
+        return (common & 0x80007f00 == 0x80002000 | (self.rate << 8)
+                and state() == active and self.traffic() > 600000
+                and self.check() == common and state() == active)
+
+    def step(self, command):
+        for _ in range(30):
+            self.check()
+            require(state() == idle, 'refusing to prepare busy output')
+            try:
+                write(nhi / 'lg_prepare', command)
+                return
+            except OSError as exc:
+                if exc.errno != errno.EBUSY:
+                    raise
+                time.sleep(.1)
+        raise RuntimeError('domain busy')
+
+    def retry(self):
+        require(read(xb) == route and read(drm / 'dptx_bypass_phy') == 'Y',
+                'route no longer owned')
+        self.check()
+        require(self.traffic() < 60000, 'video recovered')
+        write(dcp, 'nohpd')
+        time.sleep(.5)
+        wait_idle()
+        require(self.traffic(.15) < 250, 'link did not stop')
+        last = subprocess.check_output(['/usr/bin/journalctl', '-kb', '-o', 'cat',
+            '--no-pager', '-g', '3a2e00000.dcp:.*call ep=2c intf=1 group=0 command=9 ',
+            '-n', '1'], text=True, timeout=5)
+        require(re.search(' in=[0-9a-f]{32}00000000', last), 'no zero link-rate ack')
+        write(drm / 'max_refresh', 30)
+        self.step('rearm')
+        self.start(False)
+
+    def start(self, allow_retry):
+        self.check()
+        since = str(time.time())
+        write(dcp, 'hpd')
+        good = 0
+        for _ in range(22):
+            time.sleep(.5)
+            good = good + 1 if self.stream() else 0
+            if good == 4:
+                print('Stable HBR' + str(self.rate))
+                return
+        if allow_retry and self.traffic() < 60000:
+            events = subprocess.check_output(['/usr/bin/journalctl', '-kb', '-o', 'cat',
+                '--no-pager', '--since', '@' + since, '-g', '3a2e00000.dcp:.*'
+                '(IOAVVideoInterface terminated|mode_set_gated|FIFO error|timed out|prepareLink.*failed)'],
+                text=True, timeout=5)
+            if (events.rfind('IOAVVideoInterface terminated') > events.rfind('mode_set_gated')
+                    and not re.search('FIFO error|timed out|failed', events)):
+                print('Initial stream terminated, cycling HPD once')
+                return self.retry()
+        raise RuntimeError('no stable video')
+
+    def connect(self):
+        require(state() == idle and read(xb) == free, 'display or route in use')
+        require(read(drm / 'dptx_bypass_phy') == 'N' and read(drm / 'max_refresh') == '30',
+                'unexpected lab parameters')
+        require(not (base / 'edid_override').read_bytes(), 'existing override')
+        require(not self.check() & 0x80000000, 'already negotiated')
+        publish(owner, self.ident)
+        write(drm / 'dptx_bypass_phy', 'Y')
+        with setup(self.rate):
+            time.sleep(.15)
+            self.step('arm')
+            time.sleep(3)
+            self.step('clock')
+            self.check()
+            require(read(xb) == free and state() == idle, 'route taken')
+            write(xb, 'dpin0 0')
+            require(read(xb) == route, 'route failed')
+            self.check()
+            write(dcp, '2101 170a2101 8011')
+            time.sleep(.3)
+            self.start(True)
+
+    def expose(self):
+        if self.rate != 3:
+            print('Leaving HBR2 at conservative refresh')
+            return
+        require(self.stream() and read(xb) == route, 'no active HBR3')
+        data = description()
+        override = base / 'edid_override'
+        old = override.read_bytes()
+        require(not old or (saved.exists() and old == saved.read_bytes() == data),
+                'refusing to replace foreign EDID')
+        require(not (conn / 'edid').read_bytes() or old == data, 'existing EDID')
+        if read(drm / 'max_refresh') != '72' or not old or not (conn / 'edid').read_bytes():
+            require(self.stream(), 'lost stream before refresh')
+            write(drm / 'max_refresh', 72)
+            if not old:
+                saved.write_bytes(data)
+                require(override.write_bytes(data) == len(data), 'EDID write failed')
+            write(conn / 'status', 'detect')
+            require((conn / 'edid').read_bytes() == data, 'EDID mismatch')
+            require(self.stream(), 'lost video before hotplug notification')
+            write(card / 'uevent', 'change ' + str(uuid.uuid4()) + ' LGHDR=1')
+            time.sleep(1)
+        require(self.stream() and (conn / 'edid').read_bytes() == data, 'lost HDR link')
+        publish(ready, self.ident + ' ' + str(time.monotonic_ns()))
+        print('LG ready for GNOME')
+
+
+def verify():
+    require(os.geteuid() == 0 and os.uname().release == '7.3.0-tbpcie+' and
+            b'apple,j614c' in Path('/proc/device-tree/compatible').read_bytes().split(b'\0'),
+            'wrong system')
+    paths()
+    for p, value in ((cm / 'apple_lg', 'Y'), (cm / 'apple_hbr3_budget', 'Y'),
+                     (cm / 'apple_dp_quirks', '24576'), (cm / 'dp_no_reduce', 'N'),
+                     (cm / 'bw_alloc_mode', 'N'), (cm / 'dprx_timeout', '-1'),
+                     (drm / 'hdr10_test', 'Y'), (drm / 'av_video_open', 'Y'),
+                     (drm / 'enable_dpavctrl', 'Y'), (drm / 'hdmi_audio', 'N')):
+        require(read(p) == value, 'unexpected ' + p.name)
+
+
+def resume(link):
+    # Leave a healthy tunnel and its PLL alone across suspend-to-idle.
+    for _ in range(8):
+        if link.stream():
+            link.expose()
+            return
+        time.sleep(.5)
+    ready.unlink(missing_ok=True)
+    require(state() == active and link.traffic() < 60000, 'no safe HPD retry')
+    with setup(link.rate):
+        link.retry()
+    link.expose()
+
+
+def watch():
+    attempted = None
+    previous = None
+    seen = 0
+    wake = run / 'wake'
+    print('Waiting for front-left LG')
+    while True:
+        time.sleep(.5)
+        try:
+            ident = identify()
+        except (OSError, ValueError):
+            # A disappearing router may lose its attributes before its directory.
+            if nhi.exists() and next(nhi.glob('domain*/[0-9]*-0/[0-9]*-1'), None):
+                continue
+            ident = None
+        seen = seen + 1 if previous == ident else 1
+        previous = ident
+        if seen < 2:
+            continue
+        if owner.exists() and read(owner) != ident:
+            print('LG removed or replaced')
+            cleanup()
+            attempted = None
+        waking = wake.exists()
+        wake.unlink(missing_ok=True)
+        if not ident:
+            attempted = None
+            continue
+        if attempted == ident and not waking:
+            continue
+        link = Link(ident)
+        # Allow router enumeration and DP tunnel activation to finish.
+        try:
+            link.check()
+        except (OSError, RuntimeError, KeyError, ValueError) as exc:
+            if seen == 30 or waking:
+                print('Waiting for tunnel', exc)
+            if waking:
+                attempted = None
+                ready.unlink(missing_ok=True)
+            continue
+        attempted = ident
+        try:
+            if owner.exists():
+                print('Checking owned link')
+                resume(link)
+            else:
+                print('Preparing new link')
+                link.connect()
+                link.expose()
+        except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            ready.unlink(missing_ok=True)
+            print('Stopped this attempt', exc)
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['check']:
+        paths()
+        link = Link(identify())
+        require(link.stream() and link.rate == 3 and read(xb) == route, 'inactive HBR3')
+        require(description() == (conn / 'edid').read_bytes(), 'EDID mismatch')
+        print('Live HBR3, enabled LG and matching PQ capabilities')
+    elif len(sys.argv) == 1:
+        verify()
+        with (run / 'lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            watch()
+    else:
+        sys.exit('usage: lg-link.py [check]')

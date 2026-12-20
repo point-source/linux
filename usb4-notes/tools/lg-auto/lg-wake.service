@@ -1,0 +1,15 @@
+[Unit]
+Description=Recheck the LG tunnel after resume
+ConditionKernelCommandLine=thunderbolt.apple_lg=1
+Before=sleep.target
+After=lg-link.service
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/true
+ExecStop=/usr/bin/touch /run/lg-tunnel/wake
+
+[Install]
+WantedBy=sleep.target

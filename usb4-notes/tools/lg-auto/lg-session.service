@@ -1,0 +1,13 @@
+[Unit]
+Description=Select the LG 72 Hz HDR layout in GNOME
+PartOf=graphical-session.target
+ConditionKernelCommandLine=thunderbolt.apple_lg=1
+
+[Service]
+ExecStart=/usr/bin/python3 -I -u /usr/local/libexec/lg-tunnel/lg-session.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target
