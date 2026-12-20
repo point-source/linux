@@ -201,6 +201,7 @@ struct apple_dcp {
 	/* Current display mode */
 	bool during_modeset;
 	bool valid_mode;
+	bool hdr10_active;
 	/*
 	 * Diagnostic 26.6 external-hotplug path: the link can disappear while
 	 * IOMFB remains powered.  Remember that atomic_disable deliberately

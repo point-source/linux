@@ -26,6 +26,7 @@
 #include <linux/unaligned.h>
 
 #include <drm/drm_atomic.h>
+#include <linux/hdmi.h>
 #include <drm/drm_edid.h>
 #include <drm/drm_framebuffer.h>
 #include <drm/drm_modes.h>
@@ -1012,6 +1013,12 @@ static bool dcp_mode_requires_420(struct drm_connector *connector,
 	return false;
 }
 
+/* Only the DRM override can supply EDID on the 26.6 test path. */
+static int dcp_no_ddc(void *data, u8 *buf, unsigned int block, size_t len)
+{
+	return -ENODATA;
+}
+
 int dcp_get_modes(struct drm_connector *connector)
 {
 	struct apple_connector *apple_connector = to_apple_connector(connector);
@@ -1037,6 +1044,20 @@ int dcp_get_modes(struct drm_connector *connector)
 	}
 	if (dcp->nr_modes && apple_connector->drm_edid)
 		drm_edid_connector_update(connector, apple_connector->drm_edid);
+	else if (connector->colorspace_property) {
+		const struct drm_edid *edid = NULL;
+
+		/* Use override metadata only. DCP owns the full timing list. */
+		for (i = 0; i < dcp->nr_modes; i++) {
+			if (dcp->modes[i].hdr10_rgb.score >= 0) {
+				edid = drm_edid_read_custom(connector, dcp_no_ddc, NULL);
+				break;
+			}
+		}
+		if (edid || connector->edid_blob_ptr)
+			drm_edid_connector_update(connector, edid);
+		drm_edid_free(edid);
+	}
 
 	for (i = 0; i < dcp->nr_modes; ++i) {
 		struct drm_display_mode *fw_mode = &dcp->modes[i].mode;
@@ -1112,6 +1133,53 @@ enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
 	return lookup_mode(dcp, mode) ? MODE_OK : MODE_BAD;
 }
 
+/*
+ * Test only. Select a firmware PQ preset on a type 1 request. Arbitrary
+ * mastering metadata is not forwarded through the DCP protocol here.
+ */
+int dcp_hdr10_atomic_check(struct drm_connector *connector,
+			   struct drm_atomic_commit *commit)
+{
+	struct drm_connector_state *old, *new;
+	struct drm_crtc_state *cs;
+	struct apple_dcp *dcp;
+
+	if (!connector->colorspace_property)
+		return 0;
+
+	old = drm_atomic_get_old_connector_state(commit, connector);
+	new = drm_atomic_get_new_connector_state(commit, connector);
+	if (!new->crtc)
+		return 0;
+
+	cs = drm_atomic_get_new_crtc_state(commit, new->crtc);
+	if (!cs)
+		return -EINVAL;
+
+	if (new->hdr_output_metadata) {
+		const struct hdr_output_metadata *meta = new->hdr_output_metadata->data;
+		struct dcp_display_mode *mode;
+
+		if (new->hdr_output_metadata->length != sizeof(*meta) ||
+		    meta->metadata_type != HDMI_STATIC_METADATA_TYPE1 ||
+		    meta->hdmi_metadata_type1.metadata_type != HDMI_STATIC_METADATA_TYPE1 ||
+		    meta->hdmi_metadata_type1.eotf != HDMI_EOTF_SMPTE_ST2084 ||
+		    new->colorspace != DRM_MODE_COLORIMETRY_BT2020_RGB)
+			return -EINVAL;
+
+		dcp = platform_get_drvdata(to_apple_connector(connector)->dcp);
+		mode = lookup_mode(dcp, &cs->mode);
+		if (!mode || mode->hdr10_rgb.score < 0)
+			return -EINVAL;
+	}
+
+	if (old->colorspace != new->colorspace ||
+	    !drm_connector_atomic_hdr_metadata_equal(old, new))
+		cs->connectors_changed = true;
+
+	return 0;
+}
+
 int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 			    struct drm_atomic_commit *commit)
 {
@@ -1121,7 +1189,10 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	struct dcp_display_mode *mode;
 	struct dcp_color_mode *cmode = NULL;
 	struct dcp_rs_modeset_snap snap = {};
-	bool modeset;
+	struct drm_connector_state *conn_state;
+	bool modeset, hdr10;
+	u32 color_id;
+	int ret;
 
 	crtc_state = drm_atomic_get_new_crtc_state(commit, crtc);
 	if (!crtc_state)
@@ -1142,17 +1213,28 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 		return -EIO;
 	}
 
+	hdr10 = false;
+	if (dcp->connector->base.colorspace_property) {
+		conn_state = drm_atomic_get_new_connector_state(commit, &dcp->connector->base);
+		hdr10 = conn_state ? !!conn_state->hdr_output_metadata : dcp->hdr10_active;
+	}
+	if (hdr10 && mode->hdr10_rgb.score < 0)
+		return -EINVAL;
+	color_id = hdr10 ? mode->hdr10_rgb.id : mode->color_mode_id;
+
 	dev_info(dcp->dev,
 		 "select_mode(color:%d timing:%d) " DRM_MODE_FMT "\n",
-		 mode->color_mode_id, mode->timing_mode_id,
+		 color_id, mode->timing_mode_id,
 		 DRM_MODE_ARG(&crtc_state->mode));
-	if (mode->color_mode_id == mode->sdr_rgb.id)
+	if (hdr10)
+		cmode = &mode->hdr10_rgb;
+	else if (color_id == mode->sdr_rgb.id)
 		cmode = &mode->sdr_rgb;
-	else if (mode->color_mode_id == mode->sdr_444.id)
+	else if (color_id == mode->sdr_444.id)
 		cmode = &mode->sdr_444;
-	else if (mode->color_mode_id == mode->sdr.id)
+	else if (color_id == mode->sdr.id)
 		cmode = &mode->sdr;
-	else if (mode->color_mode_id == mode->best.id)
+	else if (color_id == mode->best.id)
 		cmode = &mode->best;
 	if (cmode)
 		dev_info(dcp->dev,
@@ -1161,18 +1243,21 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 			 cmode->eotf, cmode->range, mode->vrr);
 
 	dcp->mode = (struct dcp_set_digital_out_mode_req){
-		.color_mode_id = mode->color_mode_id,
+		.color_mode_id = color_id,
 		.timing_mode_id = mode->timing_mode_id,
 	};
 	dcp->use_timestamps = mode->vrr;
 
-	snap.color_mode_id = mode->color_mode_id;
+	snap.color_mode_id = color_id;
 	snap.timing_mode_id = mode->timing_mode_id;
 	snap.bootstrap_color_mode_id = mode->bootstrap.id;
 	snap.has_bootstrap = mode->bootstrap.score >= 0;
 	snap.mode_vrr = mode->vrr;
 
-	return dcp_rs_iomfb_modeset(dcp->iomfb_rs, &snap);
+	ret = dcp_rs_iomfb_modeset(dcp->iomfb_rs, &snap);
+	if (!ret)
+		dcp->hdr10_active = hdr10;
+	return ret;
 }
 
 bool dcp_crtc_mode_fixup(struct drm_crtc *crtc,
@@ -1276,6 +1361,15 @@ void dcp_flush(struct drm_crtc *crtc, struct drm_atomic_commit *commit)
 			      sizeof(snap->planes[l].raw_surface));
 		memcpy(snap->planes[l].raw_surface, &apple_state->surf,
 		       sizeof(apple_state->surf));
+		if (dcp->hdr10_active && new_state->fb && !new_state->fb->format->is_yuv) {
+			u8 *surface = snap->planes[l].raw_surface;
+
+			/* Tag the copy only. An SDR flip must not inherit PQ. */
+			surface[offsetof(struct dcp_surface, colorspace)] =
+				DCP_COLORSPACE_BG_BT2020;
+			surface[offsetof(struct dcp_surface, xfer_func)] =
+				DCP_XFER_FUNC_HDR;
+		}
 	}
 
 	dcp_rs_iomfb_flush(dcp->iomfb_rs, snap);

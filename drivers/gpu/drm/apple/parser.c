@@ -365,6 +365,7 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 {
 	struct iterator outer_it;
 	int ret = 0;
+	out->hdr10_rgb.score = -1;
 	out->sdr_444.score = -1;
 	out->sdr_rgb.score = -1;
 	out->sdr.score = -1;
@@ -429,6 +430,14 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 			fill_color_mode(&out->bootstrap, &cmode);
 			continue;
 		}
+
+		/* Only a real, full-range PQ mode for this exact timing. */
+		if (cmode.eotf == DCP_EOTF_ST_2084 &&
+		    cmode.pixel_encoding == DCP_COLOR_FORMAT_RGB &&
+		    cmode.colorimetry == DCP_COLORIMETRY_BT2020_RGB &&
+		    cmode.dynamic_range == DCP_COLOR_YCBCR_RANGE_FULL &&
+		    cmode.depth == 10)
+			fill_color_mode(&out->hdr10_rgb, &cmode);
 
 		if (cmode.eotf == DCP_EOTF_SDR_GAMMA) {
 			if (cmode.pixel_encoding == DCP_COLOR_FORMAT_RGB &&
@@ -623,6 +632,7 @@ struct dcp_display_mode *enumerate_modes(struct dcp_parse_ctx *handle,
 		/* Optional fields (including VRR) must not inherit heap contents or
 		 * a rejected mode that reused this slot. */
 		memset(mode, 0, sizeof(*mode));
+		mode->hdr10_rgb.score = -1;
 		score = -1;
 		ret = parse_mode(it.handle, mode, &score, width_mm, height_mm, notch_height);
 

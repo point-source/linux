@@ -51,6 +51,8 @@ bool dcp_is_unhealthy(struct platform_device *pdev);
 void apple_crtc_vblank(struct apple_crtc *apple);
 void dcp_drm_crtc_vblank(struct apple_crtc *crtc);
 int dcp_get_modes(struct drm_connector *connector);
+int dcp_hdr10_atomic_check(struct drm_connector *connector,
+			   struct drm_atomic_commit *commit);
 enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
 				    const struct drm_display_mode *mode);
 int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
