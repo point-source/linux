@@ -370,6 +370,18 @@ static int tb_enable_tmu(struct tb_switch *sw)
 	if (ret)
 		return ret;
 
+	/*
+	 * On the dedicated j614c host the LG initiates bidirectional
+	 * synchronization. Leaving the host's LowRes packet source on
+	 * yielded DPRX_DONE but only idle traffic after the modeset.
+	 */
+	if (tb_apple_lg_router(sw) &&
+	    tb_switch_tmu_is_configured(sw, TB_SWITCH_TMU_MODE_HIFI_BI)) {
+		ret = tb_switch_tmu_disable(sw->tb->root_switch);
+		if (ret)
+			return ret;
+	}
+
 	/* If it is already enabled in correct mode, don't touch it */
 	if (tb_switch_tmu_is_enabled(sw))
 		return 0;
