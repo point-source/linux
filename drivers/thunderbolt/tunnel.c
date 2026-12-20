@@ -183,6 +183,11 @@ module_param(bw_alloc_mode, bool, 0444);
 MODULE_PARM_DESC(bw_alloc_mode,
 		 "enable bandwidth allocation mode if supported (default: true)");
 
+static bool apple_hbr3_budget;
+module_param(apple_hbr3_budget, bool, 0444);
+MODULE_PARM_DESC(apple_hbr3_budget,
+		 "Test a smaller downstream bulk reservation on 40 Gb/s Apple links (default: off)");
+
 static const char * const tb_tunnel_names[] = { "PCI", "DP", "DMA", "USB3" };
 
 static const char * const tb_event_names[] = {
@@ -2254,6 +2259,24 @@ static int tb_usb3_activate(struct tb_tunnel *tunnel, bool activate)
 	return 0;
 }
 
+/*
+ * A host with no USB3 allocation registers books the maximum in software
+ * and cannot release unused capacity for a new DP tunnel. On a bonded
+ * 2 x 20 Gb/s link, test sharing the 36 Gb/s budget with one HBR3 x4
+ * stream. Keep the remaining 10080 Mb/s for downstream USB3 and PCIe
+ * together. This accounting experiment does not throttle USB devices.
+ */
+static int tb_usb3_down_budget(struct tb_tunnel *tunnel, int consumed)
+{
+	struct tb_switch *sw = tunnel->dst_port->sw;
+
+	if (!apple_hbr3_budget || !tunnel->src_port->sw->no_usb3_bw_alloc ||
+	    sw->link_width != TB_LINK_WIDTH_DUAL || sw->link_speed != 20)
+		return consumed;
+
+	return min_t(int, consumed, 36000 - tb_dp_bandwidth(8100, 4));
+}
+
 static int tb_usb3_consumed_bandwidth(struct tb_tunnel *tunnel,
 		int *consumed_up, int *consumed_down)
 {
@@ -2268,6 +2291,8 @@ static int tb_usb3_consumed_bandwidth(struct tb_tunnel *tunnel,
 		(TB_USB3_WEIGHT + pcie_weight) / TB_USB3_WEIGHT;
 	*consumed_down = tunnel->allocated_down *
 		(TB_USB3_WEIGHT + pcie_weight) / TB_USB3_WEIGHT;
+
+	*consumed_down = tb_usb3_down_budget(tunnel, *consumed_down);
 
 	if (tb_port_get_link_generation(port) >= 4) {
 		*consumed_up = max(*consumed_up, USB4_V2_USB3_MIN_BANDWIDTH);
