@@ -827,6 +827,25 @@ class TestDesktop(unittest.TestCase):
         self.configure(self.proxy, 'yes')
         self.assertEqual([c.args[1].unpack()[1] for c in self.proxy.call_sync.call_args_list], [0, 1])
 
+    def select_fast_mode(self, color):
+        slow, fast = self.monitors[1][1]
+        slow[6].clear()
+        fast[6]['is-current'] = True
+        self.detail['color-mode'] = color
+
+    def test_login_inherits_hdr(self):
+        self.select_fast_mode(1)
+        self.assertTrue(self.configure(self.proxy, 'yes'))
+        self.proxy.call_sync.assert_not_called()
+
+    def test_login_inherits_same_timing_in_sdr(self):
+        self.select_fast_mode(0)
+        self.assertFalse(self.configure(self.proxy, 'yes'))
+        requests = [call.args[1].unpack() for call in self.proxy.call_sync.call_args_list]
+        self.assertEqual([args[1] for args in requests], [0, 1])
+        for _, _, screens, _ in requests:
+            self.assertEqual(screens[1][-1], [('HDMI-1', 'fast', {'color-mode': 1})])
+
     def test_stale(self):
         self.ready.read_text.side_effect = ['yes', 'old']
         with self.assertRaises(ValueError):

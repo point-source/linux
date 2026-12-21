@@ -7,10 +7,11 @@ two physical reconnects went straight to 5120×2160 at 71.998 Hz,
 RGB 10 bpc, BT.2020 PQ. The display controller powered on once.
 GNOME confirmed HDR 7.02 and 6.60 seconds after setup began.
 
-On one build 26 restart with the LG already connected, the login screen
-used 72 Hz SDR. The desktop reached 72 Hz HDR automatically 2.58 seconds
-after the user session started. The display controller cycled power
-during that color change. See the attached boot timeline below.
+Two build 26 restarts with the LG attached showed how the login
+screen affects startup. With the default layout, GNOME switched from
+72 Hz SDR to HDR after login and the controller cycled power. With a
+temporary HDR layout for this display pair, the first modeset was
+already 72 Hz HDR and the controller held that mode through login.
 
 On build 26 with the LG alone, GNOME confirmed HDR 6 seconds
 after the wake that retained the tunnel and 18 seconds after the wake
@@ -184,8 +185,7 @@ was removed after login and the saved user configuration was unchanged.
 
 From the stable greeter through login, the external controller logged
 no further modeset, power cycle or HPD change. This differs from the
-SDR to PQ switch during the earlier boot. A restart with this layout
-and the LG already attached still needs testing.
+SDR to PQ switch during the earlier boot.
 
 The brief 1080p selection during logout preceded greeter startup.
 One possible cause is DRM restoring the console framebuffer when
@@ -197,6 +197,41 @@ After login all 60 one-second samples showed HBR3 ×4 at about
 12.13 million video packets/s. The camera confirmed both color bar
 orders and the return to the desktop. It did not record the handover.
 PCIe root port error and DART fault interrupt counts stayed at zero.
+
+### Build 26 restart with the LG attached and HDR at the login screen
+
+One restart used the same temporary GNOME system layout as the logout
+test. The layout matched the panel and direct LG, kept the panel primary
+at 2× scale and placed the LG to its right at 1.25× with BT.2100.
+The service exposed the verified LG capabilities before hotplug.
+The first and only external modeset was 5120×2160 at 71.998 Hz,
+10-bit RGB PQ without DSC. Times are seconds since kernel boot.
+
+| Time | Event |
+| ---: | --- |
+| 9.53 | USB4 video and both AUX paths active |
+| 10.16 | GDM greeter shell starts |
+| 10.74 | Link service starts setup |
+| 11.72 | Single HPD assertion |
+| 13.79 | DCP finishes the PQ modeset, timing 60, color 78 |
+| 16.44 | Link service confirms stable HBR3 |
+| 17.08 | LG ready for GNOME |
+| 72.28 | User session starts |
+| 73.83 | GNOME confirms BT.2100 on the first session check |
+
+DCP briefly cycled power during initialization before the first modeset.
+There was no further external power cycle, mode change or HPD retry
+through login and the post-login checks. The camera ran only after
+login, so the logs cannot establish when the panel first showed video.
+
+All 28 receiver read timeouts preceded HPD. The capability read completed
+at 11.75 s. The PCIe link came up when its tunnel opened. USB4 ran at
+two 20 Gb/s lanes each way. All 60 one-second samples showed HBR3 ×4,
+averaging 12.13 million video packets/s. The camera confirmed both color
+bar orders and the desktop return. PCIe root port errors and DART fault
+interrupts stayed at zero. Removing the temporary layout left the live
+mode and saved user settings intact. The service does not install a
+system monitor layout.
 
 ### Restarting time synchronization before the first HPD
 
