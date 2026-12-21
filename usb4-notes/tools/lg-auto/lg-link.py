@@ -269,10 +269,20 @@ class Link:
                     and read(drm / 'max_refresh') == '72', 'stale wake session')
             require(saved.stat().st_size and saved.read_bytes() ==
                     (base / 'edid_override').read_bytes(), 'unrecognized wake override')
-            require(self.rate == 3 and self.check() == 0xab402334 and state() == idle
-                    and self.traffic() > 2800000 and self.check() == 0xab402334
-                    and state() == idle, 'no orphaned HBR3 stream')
-            print('DRM disconnected with live LG video after wake, cycling HPD once')
+            common = self.check()
+            require(self.rate == 3 and state() == idle, 'no idle HBR3 output')
+            if common == 0x0d402334:
+                # The same LG router can lose DP OUT in sleep. A new DP tunnel
+                # has no DPRX_DONE yet, and needs the host to start training.
+                require(dock_instance(self.ident) is None and self.traffic(1) == 0
+                        and dock_instance(self.ident) is None, 'unexpected rebuilt tunnel')
+                reason = 'LG waiting for training'
+            else:
+                require(common == 0xab402334 and self.traffic() > 2800000,
+                        'no orphaned HBR3 stream')
+                reason = 'DRM disconnected with live LG video'
+            require(self.check() == common and state() == idle, 'wake link changed')
+            print(reason + ' after wake, cycling HPD once')
             ready.unlink()
         else:
             require(self.traffic() < 60000, 'video recovered')
@@ -388,9 +398,21 @@ def verify():
 
 
 def resume(link, *, waking=False):
-    # Leave a healthy tunnel and its PLL alone across suspend-to-idle.
-    for _ in range(8):
-        if link.stream():
+    # DP OUT can disappear about one second after resume and come back
+    # several seconds later without a router change. Keep the ready token
+    # until we can classify the new tunnel or the bounded wait expires.
+    owned_wake = waking and ready.exists() and saved.exists()
+    if owned_wake:
+        time.sleep(4)
+    for attempt in range(8):
+        try:
+            streaming = link.stream()
+        except (RuntimeError, OSError, KeyError, ValueError):
+            if not owned_wake or attempt == 7 or identify() != link.ident:
+                raise
+            time.sleep(.5)
+            continue
+        if streaming:
             link.expose()
             return
         time.sleep(.5)
@@ -573,9 +595,10 @@ def watch():
                     print('Stopped dock recovery', exc)
             continue
         link = Link(ident)
-        # Allow router enumeration and DP tunnel activation to finish.
+        # On a retained wake, resume() waits out a DP adapter transition.
         try:
-            link.check()
+            if not (waking and owner.exists() and ready.exists() and saved.exists()):
+                link.check()
         except (OSError, RuntimeError, KeyError, ValueError) as exc:
             if seen == 30 or waking:
                 print('Waiting for tunnel', exc)

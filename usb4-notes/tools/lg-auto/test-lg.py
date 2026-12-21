@@ -21,7 +21,7 @@ class TestLink(unittest.TestCase):
         self.rate = 3
         self.connected = False
         self.token = '4-1.20.30'
-        for key in ('base', 'conn', 'card', 'drm', 'nhi', 'debug', 'run'):
+        for key in ('base', 'conn', 'card', 'drm', 'nhi', 'debug', 'run', 'tb'):
             g[key] = root / key
             g[key].mkdir()
         for key in ('owner', 'ready', 'saved', 'dcp', 'xb'):
@@ -232,6 +232,81 @@ class TestLink(unittest.TestCase):
         g = self.g
         g['state'] = lambda: g['active' if 'hpd' in self.order else 'idle']
         self.link.traffic = lambda seconds=.3: 3600000 if self.connected else 12
+
+    def rebuilt(self):
+        self.orphan()
+        self.connected = False
+        self.common = 0x0d402334
+        self.link.rate = None
+        self.link.traffic = lambda seconds=.3: 3600000 if self.connected else 0
+
+    def test_rebuilt_wake(self):
+        self.rebuilt()
+        real = self.link.stream
+        attempts = []
+        def transient():
+            attempts.append(1)
+            if len(attempts) < 3:
+                raise RuntimeError('wrong or inactive tunnel')
+            return real()
+        self.link.stream = transient
+        with patch('subprocess.check_output', return_value=' in=' + '0' * 40):
+            self.g['resume'](self.link, waking=True)
+        self.assertEqual([v for v in self.order if v in ('nohpd', 'hpd', 'clock', 'arm', 'rearm')],
+                         ['nohpd', 'rearm', 'hpd'])
+        self.assertTrue(self.g['ready'].exists())
+        self.assertFalse(self.writes)
+
+    def test_watch_wake_with_no_initial_adapter(self):
+        self.rebuilt()
+        g = self.g
+        g['Link'] = lambda ident: self.link
+        g['take_wake'] = Mock(side_effect=[True, False, StopIteration])
+        check = self.link.check
+        def first_read():
+            self.link.check = check
+            raise RuntimeError('wrong or inactive tunnel')
+        self.link.check = first_read
+        with patch('subprocess.check_output', return_value=' in=' + '0' * 40), self.assertRaises(StopIteration):
+            g['watch']()
+        self.assertEqual(self.order.count('nohpd'), 1)
+        self.assertEqual(self.order.count('rearm'), 1)
+        self.assertTrue(g['ready'].exists())
+
+    def test_rebuilt_with_dock(self):
+        self.rebuilt()
+        (self.g['tb'] / '4-301').mkdir()
+        with self.assertRaises(RuntimeError):
+            self.g['resume'](self.link, waking=True)
+        self.assertNotIn('nohpd', self.order)
+
+    def test_rebuilt_without_marker(self):
+        self.rebuilt()
+        with self.assertRaises(RuntimeError):
+            self.g['resume'](self.link)
+        self.assertNotIn('nohpd', self.order)
+
+    def test_rebuilt_traffic(self):
+        self.rebuilt()
+        self.link.traffic = lambda seconds=.3: 1
+        with self.assertRaises(RuntimeError):
+            self.g['resume'](self.link, waking=True)
+        self.assertNotIn('nohpd', self.order)
+
+    def test_rebuilt_tunnel_timeout(self):
+        self.rebuilt()
+        self.link.stream = Mock(side_effect=RuntimeError('wrong or inactive tunnel'))
+        with self.assertRaises(RuntimeError):
+            self.g['resume'](self.link, waking=True)
+        self.assertEqual(self.link.stream.call_count, 8)
+        self.assertFalse(self.order)
+
+    def test_rebuilt_router_changed(self):
+        self.rebuilt()
+        self.token = '4-1.21.30'
+        with self.assertRaises(RuntimeError):
+            self.g['resume'](self.link, waking=True)
+        self.assertFalse(self.order)
 
     def test_orphan_on_wake(self):
         self.orphan()

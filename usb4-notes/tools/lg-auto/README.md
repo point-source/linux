@@ -101,13 +101,41 @@ saved EDID override, 72 Hz limit, disconnected and disabled DRM output,
 exact HBR3 negotiation and continued video traffic. HPD low must drain
 traffic and produce a fresh DCP zero link-rate acknowledgment before
 rearm. There is no clock or time synchronization restart in this path.
-Offline tests cover this branch. A second real suspend is still pending.
+Offline tests cover this case with a negotiated stream.
 
 Both downstream dock USB controllers became inaccessible during resume.
 The PCI driver reported error -19 on both, even though the system counted
 a successful sleep. The dock's PCI Ethernet interface resumed. Display
 recovery alone left USB offline. Avoid suspend with the dock connected,
 especially with external storage.
+
+### Build 25 with only the LG attached after login
+
+After a cold start with the cable out, the LG negotiated two lanes at
+20 Gb/s in each direction. The original 30 Hz stream terminated without
+the dock too. The same automatic retry restored HDR 32.5 seconds after
+setup began. Neither service restarted. All 60 one-second samples held
+HBR3 ×4 and averaged 12.13 million video packets per second. A camera
+saw the test bars swap sides and the desktop return. Linux reported
+PCIe I/O window assignment warnings but no DART fault interrupt.
+
+The first LG-only suspend completed with zero device resume failures.
+The display still failed to return. DCP reported a link preparation
+failure, then DP OUT disappeared 0.88 seconds after resume and returned
+2.76 seconds later. The router stayed present throughout. The service
+stopped its attempt on the transient adapter loss. The connection
+manager rebuilt the paths but the receiver had yet to finish training.
+DRM was disconnected, the common capability was `0x0d402334`, and video
+traffic was zero. With the service stopped, one guarded HPD cycle
+restored 72 Hz PQ without reprogramming the PLL or changing timing sync.
+
+On a fresh wake with a previously ready session, the updated service
+waits four seconds before classifying the tunnel and tolerates transient
+adapter errors for up to eight checks. For the rebuilt tunnel above,
+it requires an unchanged LG, the saved override, the owned route,
+idle DRM, no downstream dock and zero video for one second. The existing
+drain and fresh zero link-rate acknowledgment checks still apply.
+A healthy stream skips the HPD cycle.
 
 ### Reconnecting the downstream OWC dock
 
