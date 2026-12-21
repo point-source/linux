@@ -141,7 +141,9 @@ wake source is uncertain. Subsequent monitoring omits these attributes.
 
 The first two USB4 unplug events arrived roughly 14 and 20 seconds
 after activation without a manual cable change. A third occurred around
-107 seconds. Each time the downstream PCIe tunnel came back. Linux
+107 seconds and a fourth around 201 seconds. The fourth occurred after
+the observer stopped reading bus numbers. Each time the downstream
+PCIe tunnel came back. Linux
 kept its existing PCI children. The LG port logged card presence and
 link up only at the initial attachment. Its hotplug MSI count was one.
 The dock switch's secondary and subordinate numbers read back as zero
