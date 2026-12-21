@@ -334,3 +334,24 @@ dock interfaces were gone and the empty port returned to D3hot. All
 with no DART interrupts or PCIe root errors. The camera confirmed
 both pattern orders and the return to the desktop. GNOME still had
 72 Hz HDR active. No HPD cycle, modeset or service restart occurred.
+
+## Preparing the direct LG bandwidth test
+
+The hotplug tests above used the older opt-in software reservation
+cap. The next lab build removes it and applies the scoped change from
+the direct LG budget branch. No polling or extra PCIe reservations
+are in the proposed boot entry. The on-disk device tree remains the
+original one. Keep the dock out of this bandwidth comparison.
+
+Lab build 27 completed with the same configuration, exported symbol
+versions and device tree as build 26. All 4,941 modules were packaged
+and signed. The new kernel has the scoped budget helper and omits
+the previous module parameter.
+
+The build 26 display service requires that parameter at startup.
+A separate offline check allows a missing parameter only if the
+kernel notes match the selected build and the command line has no
+stale option. It rejects an explicitly disabled option. The existing
+79 tests, eight additional guard tests and five cases with the two
+builds' actual kernel notes passed. This check is specific to the lab
+service. Hardware validation of the scoped kernel change is pending.
