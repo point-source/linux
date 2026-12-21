@@ -3,8 +3,9 @@
 This experiment targets the front-left USB4 port of a j614c with a direct LG
 40WP95C router, a 40 Gb/s link, and the internal panel as primary. A physical reconnect restored 5120×2160 at 71.998 Hz, RGB 10 bpc,
 BT.2020 PQ after one automatic retry. The laptop booted with the LG
-disconnected. Boot with the cable already attached and real suspend
-remain untested.
+disconnected. Boot with the cable already attached remains
+untested. A real suspend broke display detection and dock USB. Keep
+the distribution's USB4 sleep inhibitor enabled.
 The driver uses observed register values and a fixed port mapping. Keep
 other external display routes disconnected during testing.
 
@@ -83,6 +84,30 @@ and return to the desktop. No manual setup or service restart occurred
 during this reconnect. All 60 one-second samples stayed at HBR3 ×4,
 averaging 12.13 million video packets per second. No further FIFO
 interrupt or teardown appeared during the measurement.
+
+### Suspend-to-idle on build 25
+
+One coordinated test with no external storage reached suspend-to-idle
+and woke the laptop. Both routers remained present. DCP logged an ignored
+hotplug callback during a modeset. DRM reported disconnected and disabled
+even as HBR3 video continued at about 12 million packets per second.
+The original service declined to cycle a busy tunnel. With that service
+stopped, one display-only HPD cycle restored 72 Hz PQ. Restarting the
+service then preserved the active layout.
+
+The updated service can try that recovery once on a fresh wake marker.
+After waiting for normal recovery it requires the same owned LG session,
+saved EDID override, 72 Hz limit, disconnected and disabled DRM output,
+exact HBR3 negotiation and continued video traffic. HPD low must drain
+traffic and produce a fresh DCP zero link-rate acknowledgment before
+rearm. There is no clock or time synchronization restart in this path.
+Offline tests cover this branch. A second real suspend is still pending.
+
+Both downstream dock USB controllers became inaccessible during resume.
+The PCI driver reported error -19 on both, even though the system counted
+a successful sleep. The dock's PCI Ethernet interface resumed. Display
+recovery alone left USB offline. Avoid suspend with the dock connected,
+especially with external storage.
 
 ## Display-only reconnect
 

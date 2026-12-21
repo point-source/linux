@@ -110,6 +110,81 @@ class TestLink(unittest.TestCase):
         self.g['resume'](self.link)
         self.assertEqual(self.order, [self.token + ' 10'])
 
+    def test_wake_marker(self):
+        import os
+        take = self.g['take_wake']
+        marker = self.g['run'] / 'wake'
+        self.g['time'].time = lambda: 100
+        for stamp, ok in [(99, True), (85, False), (101, False)]:
+            marker.touch()
+            os.utime(marker, (stamp, stamp))
+            self.assertEqual(take(marker), ok)
+            self.assertFalse(take(marker))
+
+    def test_healthy_wake(self):
+        self.link.connect()
+        self.link.expose()
+        self.order.clear()
+        self.g['resume'](self.link, waking=True)
+        self.assertEqual(self.order, [self.token + ' 10'])
+
+    def orphan(self):
+        self.link.connect()
+        self.link.expose()
+        self.order.clear()
+        g = self.g
+        g['state'] = lambda: g['active' if 'hpd' in self.order else 'idle']
+        self.link.traffic = lambda seconds=.3: 3600000 if self.connected else 12
+
+    def test_orphan_on_wake(self):
+        self.orphan()
+        with patch('subprocess.check_output', return_value=' in=' + '0' * 40):
+            self.g['resume'](self.link, waking=True)
+        self.assertEqual([v for v in self.order if v in ('nohpd', 'hpd', 'clock', 'arm', 'rearm')],
+                         ['nohpd', 'rearm', 'hpd'])
+        self.assertTrue(self.g['ready'].exists())
+        self.assertFalse(self.writes)
+
+    def test_orphan_on_service_restart(self):
+        self.orphan()
+        with self.assertRaises(RuntimeError):
+            self.g['resume'](self.link)
+        self.assertNotIn('nohpd', self.order)
+
+    def test_orphan_reject_foreign(self):
+        self.orphan()
+        (self.g['base'] / 'edid_override').write_bytes(b'foreign')
+        with self.assertRaises(RuntimeError):
+            self.g['resume'](self.link, waking=True)
+        self.assertNotIn('nohpd', self.order)
+
+    def test_wake_without_video(self):
+        self.orphan()
+        self.connected = False
+        with self.assertRaises(RuntimeError):
+            self.g['resume'](self.link, waking=True)
+        self.assertNotIn('nohpd', self.order)
+
+    def test_orphan_reject_stale_token(self):
+        self.orphan()
+        self.g['ready'].write_text('other 10')
+        with self.assertRaises(RuntimeError):
+            self.g['resume'](self.link, waking=True)
+        self.assertNotIn('nohpd', self.order)
+
+    def test_orphan_needs_drain(self):
+        self.orphan()
+        self.link.traffic = lambda seconds=.3: 3600000
+        with self.assertRaisesRegex(RuntimeError, 'link did not stop'):
+            self.g['resume'](self.link, waking=True)
+        self.assertNotIn('rearm', self.order)
+
+    def test_orphan_missing_ack(self):
+        self.orphan()
+        with patch('subprocess.check_output', return_value=''), self.assertRaises(RuntimeError):
+            self.g['resume'](self.link, waking=True)
+        self.assertNotIn('rearm', self.order)
+
     def test_removal_between_steps(self):
         self.g['time'].sleep = lambda n: setattr(self, 'token', None) if n == 3 else None
         with self.assertRaises(RuntimeError):

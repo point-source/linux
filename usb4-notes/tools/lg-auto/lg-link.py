@@ -250,7 +250,7 @@ class Link:
                         restore.callback(set_dts, entry, False)
         require(self.check() == 0xab402334, 'LG changed during TMU restart')
 
-    def retry(self, *, requested=False):
+    def retry(self, *, requested=False, orphaned=False):
         require(read(xb) == route and read(drm / 'dptx_bypass_phy') == 'Y',
                 'route no longer owned')
         self.check()
@@ -259,6 +259,18 @@ class Link:
             require(saved.exists() and (base / 'edid_override').read_bytes() ==
                     saved.read_bytes() == description(), 'unrecognized override')
             ready.unlink()
+        elif orphaned:
+            # On wake DCP can ignore its hotplug callback while video continues.
+            # Only disrupt the same owned, previously ready 72 Hz LG session.
+            require(read(owner) == self.ident and read(ready).startswith(self.ident + ' ')
+                    and read(drm / 'max_refresh') == '72', 'stale wake session')
+            require(saved.stat().st_size and saved.read_bytes() ==
+                    (base / 'edid_override').read_bytes(), 'unrecognized wake override')
+            require(self.rate == 3 and self.check() == 0xab402334 and state() == idle
+                    and self.traffic() > 2800000 and self.check() == 0xab402334
+                    and state() == idle, 'no orphaned HBR3 stream')
+            print('DRM disconnected with live LG video after wake, cycling HPD once')
+            ready.unlink()
         else:
             require(self.traffic() < 60000, 'video recovered')
         self.check()
@@ -266,7 +278,12 @@ class Link:
         write(dcp, 'nohpd')
         time.sleep(.5)
         wait_idle()
-        require(self.traffic(.15) < 250, 'link did not stop')
+        for _ in range(16 if orphaned else 1):
+            if self.traffic(.15) < 250:
+                break
+            time.sleep(.15)
+        else:
+            raise RuntimeError('link did not stop')
         last = subprocess.check_output(['/usr/bin/journalctl', '-kb', '-o', 'cat',
             '--no-pager', '--since', '@' + since, '-g', '3a2e00000.dcp:.*call ep=2c intf=1 group=0 command=9 ',
             '-n', '1'], text=True, timeout=5)
@@ -367,13 +384,18 @@ def verify():
         require(read(p) == value, 'unexpected ' + p.name)
 
 
-def resume(link):
+def resume(link, *, waking=False):
     # Leave a healthy tunnel and its PLL alone across suspend-to-idle.
     for _ in range(8):
         if link.stream():
             link.expose()
             return
         time.sleep(.5)
+    if waking and state() == idle and ready.exists() and saved.exists():
+        with setup(link.rate):
+            link.retry(orphaned=True)
+        link.expose()
+        return
     first = not ready.exists() and not saved.exists()
     ready.unlink(missing_ok=True)
     require(state() == active and link.traffic() < 60000, 'no safe HPD retry')
@@ -414,6 +436,16 @@ def cycle(link, request):
     link.expose()
 
 
+def take_wake(marker):
+    # Leave a newly created marker for the next pass if stat finds none.
+    try:
+        stamp = marker.stat().st_mtime
+    except FileNotFoundError:
+        return False
+    marker.unlink()
+    return 0 <= time.time() - stamp < 15
+
+
 def watch():
     attempted = None
     previous = None
@@ -437,8 +469,7 @@ def watch():
             print('LG removed or replaced')
             cleanup()
             attempted = None
-        waking = wake.exists()
-        wake.unlink(missing_ok=True)
+        waking = take_wake(wake)
         pending = run / 'cycle'
         if pending.exists():
             request = read(pending)
@@ -470,7 +501,7 @@ def watch():
         try:
             if owner.exists():
                 print('Checking owned link')
-                resume(link)
+                resume(link, waking=waking)
             else:
                 print('Preparing new link')
                 link.connect()
