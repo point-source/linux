@@ -2,8 +2,12 @@
 
 This experiment targets the front-left USB4 port of a j614c with a direct LG
 40WP95C router, a 40 Gb/s link, and the internal panel as primary.
-A physical reconnect restored 5120×2160 at 71.998 Hz, RGB 10 bpc,
-BT.2020 PQ after one automatic retry. The laptop booted with the LG
+With both direct LG startup options enabled, two physical reconnects
+restored 5120×2160 at 71.998 Hz, RGB 10 bpc, BT.2020 PQ without retry.
+GNOME confirmed the layout 8.40 and 8.06 seconds after link setup
+began, or 12.13 and 11.72 seconds after the first PHY log.
+
+The laptop booted with the LG
 disconnected. Boot with the cable already attached remains
 untested. On build 26 with the LG alone, GNOME confirmed HDR 6 seconds
 after the wake that retained the tunnel and 18 seconds after the wake
@@ -115,12 +119,33 @@ The receiver logged 13 read timeouts before HPD high, down from 52
 with the original clock delay. The pre-mode zero-clock interrupt
 remained. There was no further FIFO error.
 
+A second physical reconnect under the same service process confirmed
+the result. Both runs used a single HPD assertion and reached timing
+60, color 78, 10-bit RGB PQ without DSC. No stream terminated. On
+each run the camera saw the bars reverse and the desktop return.
+All 60 one-second samples per run held HBR3 ×4 with no PCIe root port
+errors or DART fault interrupts.
+
+| Build 26 direct LG | From setup to GNOME | From first PHY log to GNOME | HPD retries |
+| --- | ---: | ---: | ---: |
+| Sync before HPD, original clock wait | 11.20 s | 15.09 s | 0 |
+| Sync before HPD, shorter wait | 8.40 s | 12.13 s | 0 |
+| Same process, shorter wait repeated | 8.06 s | 11.72 s | 0 |
+
+These settings are local opt-ins. On the lab laptop the `[Service]`
+section of `lg-link.service.d/65-direct-lg.conf` contains
+`Environment=LG_START_SYNC=1` and `Environment=LG_FAST_ARM=1`.
+Removing this drop-in and reloading systemd reverts to the earlier
+retry on the next service start. The earlier retry remains available
+as a fallback on a terminated first stream. The public service
+defaults to the original sequence.
+
 ### Optional earlier retry during initial setup
 
 On builds 25 and 26 the first stream terminated about 3.1 seconds
 after HPD high. The service then waited another 13 seconds before
-restarting time synchronization. The default still uses that full
-observation window.
+restarting time synchronization. With all three options off, the service uses
+the full observation window.
 
 The first opt-in trial required zero counted packets. It did not
 take the early retry on physical reconnect. The ordinary retry restored
