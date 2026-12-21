@@ -161,6 +161,43 @@ samples showed HBR3 ×4 with about 12.13 million video packets/s.
 The camera detected both color bar orders and the return to the desktop.
 PCIe root port error and DART fault interrupt counts stayed at zero.
 
+### Build 26 logout and login with a temporary HDR layout
+
+On the same boot, a temporary system monitor configuration matched only
+the internal panel and the direct LG. It requested the active desktop
+layout with the panel primary and the LG at 5120×2160, 71.998 Hz,
+BT.2100. The login screen and desktop used the same HDR mode.
+The link service stayed running throughout. The system configuration
+was removed after login and the saved user configuration was unchanged.
+
+| Seconds since boot | Event |
+| ---: | --- |
+| 592.99 | Previous LG session service stops |
+| 593.14 | External display controller powers the output down |
+| 593.23 | Controller selects 1920×1080 at 60 Hz, PQ |
+| 593.46 | 1080p modeset completes, timing 53, color 78 |
+| 593.54 | GDM greeter shell starts |
+| 594.25 | 5120×2160 at 72 Hz, PQ, timing 60, color 78 |
+| 612.99 | New user session starts |
+| 613.48 | LG session service starts |
+| 614.52 | GNOME confirms 72 Hz and BT.2100 on the first check |
+
+From the stable greeter through login, the external controller logged
+no further modeset, power cycle or HPD change. This differs from the
+SDR to PQ switch during the earlier boot. A restart with this layout
+and the LG already attached still needs testing.
+
+The brief 1080p selection during logout preceded greeter startup.
+One possible cause is DRM restoring the console framebuffer when
+the previous display client exits. The kernel had a 3024×1890 console
+buffer. The largest advertised LG mode that fit was 1920×1080.
+The trace does not identify who requested that mode.
+
+After login all 60 one-second samples showed HBR3 ×4 at about
+12.13 million video packets/s. The camera confirmed both color bar
+orders and the return to the desktop. It did not record the handover.
+PCIe root port error and DART fault interrupt counts stayed at zero.
+
 ### Restarting time synchronization before the first HPD
 
 On two consecutive build 26 reconnects, the first 30 Hz stream ended
