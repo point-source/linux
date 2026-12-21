@@ -513,3 +513,30 @@ This confirms that the SSD can read the tested range on this host.
 The controller, hub path and negotiated speed differed between runs.
 The direct transfer did not share the display's USB4 link, so it
 does not establish the throughput available alongside HBR3.
+
+### Interpreting the storage comparisons
+
+The older 1.71 Gb/s write ran through a PCIe xHCI controller in the
+dock. The kernel log links that USB bus to the dock's first PCIe
+USB controller. That measurement cannot validate the LG's tunneled
+USB3 path. The earlier dock test and the direct laptop control also
+used different host controllers despite reusing a USB bus number.
+
+## Additional quirk selection coverage
+
+A separate test-only change on top of `d6f94039ab60` called
+`tb_check_quirks()` on synthetic routers before computing the DP
+budget. The production driver files were unchanged. The same ARM64
+KUnit image ran under QEMU with three root compatible strings.
+
+| Root compatible | Direct matching LG estimate after adjustment | Thunderbolt tests |
+| --- | ---: | ---: |
+| Generic virtual machine | 13,500 Mb/s | 47/47 |
+| apple,j614c | 10,080 Mb/s | 47/47 |
+| apple,j614a | 13,500 Mb/s | 47/47 |
+
+A different vendor, an adjacent product ID and an LG behind another
+router all left the quirk disabled. These checks exercise matching
+and budget calculation only. The virtual machines do not model the
+physical Apple controllers or display. The proposed driver change
+still has its original 46 tests.
