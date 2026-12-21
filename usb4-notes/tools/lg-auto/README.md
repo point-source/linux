@@ -2,14 +2,13 @@
 
 This experiment targets the front-left USB4 port of a j614c with a direct LG
 40WP95C router, a 40 Gb/s link, and the internal panel as primary.
-With both direct LG startup options enabled, two physical reconnects
-restored 5120×2160 at 71.998 Hz, RGB 10 bpc, BT.2020 PQ without retry.
-GNOME confirmed the layout 8.40 and 8.06 seconds after link setup
-began, or 12.13 and 11.72 seconds after the first PHY log.
+With a verified LG profile and the direct startup options enabled,
+two physical reconnects went straight to 5120×2160 at 71.998 Hz,
+RGB 10 bpc, BT.2020 PQ. The display controller powered on once.
+GNOME confirmed HDR 7.02 and 6.60 seconds after setup began.
 
-The laptop booted with the LG
-disconnected. Boot with the cable already attached remains
-untested. On build 26 with the LG alone, GNOME confirmed HDR 6 seconds
+The laptop booted with the LG disconnected. Boot with the cable
+already attached remains untested. On build 26 with the LG alone, GNOME confirmed HDR 6 seconds
 after the wake that retained the tunnel and 18 seconds after the wake
 that rebuilt it. A separate suspend on build 25 with the dock attached
 broke display detection and dock USB.
@@ -39,10 +38,10 @@ machine.
   `thunderbolt.dprx_timeout=-1`, `appledrm.hdr10_test=1`, and
   `appledrm.max_refresh=30`. Leave DP rate reduction enabled. The budget
   option affects accounting and cannot guarantee concurrent dock bandwidth.
-* The system service owns the route until removal. It starts at 30 Hz,
+* The system service owns the route until removal. By default it starts at 30 Hz,
   measures video traffic and permits one HPD retry after an isolated initial
   stream termination. HBR2 stays at 30 Hz. At HBR3 it checks real PQ timings
-  and display identity before supplying a temporary CTA capability description
+  and display identity against a temporary CTA capability description
   reconstructed from DCP attributes. Native EDID readout and arbitrary
   mastering metadata remain open work. Only the saved override is cleared.
 * The user service runs GNOME's verification step before a temporary modeset.
@@ -77,6 +76,51 @@ the first modeset, only with an otherwise isolated video termination.
 Reject repeated HPD transitions, timeouts, link preparation failures
 and in-stream FIFO errors. A service restart during a failed initial
 connection can check that history from the time it claimed the route.
+
+### Starting in HDR on a known LG
+
+The 30 Hz SDR start and subsequent 72 Hz PQ modeset caused an extra
+display power cycle even after the initial stream failure was fixed.
+With `LG_FIRST_HDR=1`, the service can supply a previously verified
+capability description before the first hotplug notification. DCP
+still supplies the timings and the desktop chooses the mode.
+
+The lab laptop enables this option in the `[Service]` section of
+`lg-link.service.d/70-first-hdr.conf` alongside the direct startup
+settings below. It requires `LG_START_SYNC=1`. Provision a root-owned
+mode 0700 directory at `/var/lib/lg-tunnel` to remember one monitor.
+The first successful HBR3 setup without a profile follows the normal
+30 Hz path. After checking the live mode tables, the service caches
+the serial-free CTA description with a digest of the Thunderbolt
+router UUID and description in `first-hdr`. Keep this file private.
+
+On subsequent direct connections, only the matching authorized
+40WP95C can use the profile. The link must have an HBR3 allocation,
+an idle display route, no downstream dock and zero video packets
+before initial HPD. The service compares the active override against
+the new live DCP capability data before marking the link ready.
+A missing, damaged or nonmatching profile skips the early override.
+An isolated stream termination can still use the guarded 30 Hz retry.
+To disable this feature remove the 70-first-hdr drop-in and reload
+systemd. Changes take effect on the next service start.
+
+Two physical reconnects under the same running GNOME session each
+produced exactly one HPD assertion, one modeset (timing 60, color 78)
+and one power-on. Neither had a 30 Hz mode, power-off or stream
+termination. The camera detected no second dark interval over the
+next ten seconds after sustained desktop brightness. No frames were
+stored. Both runs passed the reversing color bars and 60 one-second
+HBR3 ×4 samples with no PCIe root port errors or DART fault interrupts.
+The pre-mode zero-clock FIFO interrupt remained.
+
+| Reconnect | First PQ modeset from setup | GNOME confirmation from setup | GNOME confirmation from first PHY log |
+| --- | ---: | ---: | ---: |
+| First | 2.92 s | 7.02 s | 10.91 s |
+| Repeat | 2.92 s | 6.60 s | 10.56 s |
+
+The profile for this test came from the already verified live LG
+session. No GNOME settings were saved. A different desktop or fresh
+login may select SDR initially even with the capabilities available.
 
 ### Restarting time synchronization before the first HPD
 

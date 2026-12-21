@@ -3,6 +3,7 @@ from pathlib import Path
 import contextlib
 import errno
 import fcntl
+import hashlib
 import os
 import re
 import runpy
@@ -24,6 +25,7 @@ drm = Path('/sys/module/appledrm/parameters')
 cm = Path('/sys/module/thunderbolt/parameters')
 dcp = soc / '3a2e00000.dcp/dptx_tunnel_test'
 xb = soc / '38b24c000.mux/debug_route'
+profile = Path('/var/lib/lg-tunnel/first-hdr')
 run = Path('/run/lg-tunnel')
 owner, ready, saved = [run / key for key in ('owner', 'ready', 'override')]
 route = 'dpphy -1 dpin0 0 dpin1 -1 held 0x2'
@@ -238,6 +240,66 @@ class Link:
         if packets or self.check() != 0x0d402334 or not self.isolated():
             return
         self.pulse(0x0d402334, self.isolated)
+        self.stage_hdr()
+
+    def profile_tag(self, data):
+        router = tb / self.ident.split('.')[0]
+        require(read(router / 'authorized') == '1' and read(router / 'device_name') == '40WP95C',
+                'not an authorized LG')
+        uid = uuid.UUID(read(router / 'unique_id'))
+        require(uid.int not in (0, 2**128 - 1), 'missing LG identity')
+        require(len(data) == 256 and data[:16] == bytes.fromhex('00ffffffffffff001e6d819e00000000')
+                and data[128:140] == bytes.fromhex('02030f00e3058000e6060501')
+                and not sum(data[:128]) % 256 and not sum(data[128:]) % 256, 'invalid LG profile')
+        return hashlib.sha256(uid.bytes + data).digest()
+
+    def remember(self, data):
+        # The administrator creates the private state directory on opt-in.
+        if os.environ.get('LG_FIRST_HDR') != '1' or not profile.parent.is_dir():
+            return
+        try:
+            record = self.profile_tag(data) + data
+            if (self.check() != 0xab402334 or dock_instance(self.ident) is not None
+                    or state() != active or not ready.exists()):
+                return
+            if profile.exists() and profile.read_bytes() == record:
+                return
+            tmp = profile.with_suffix('.new')
+            tmp.write_bytes(record)
+            tmp.replace(profile)
+            print('Saved validated LG capabilities for reconnect')
+        except (OSError, ValueError, RuntimeError, KeyError):
+            print('LG profile not saved')
+
+    def stage_hdr(self):
+        # First HPD only. A miss leaves the conservative setup unchanged.
+        if os.environ.get('LG_FIRST_HDR') != '1':
+            return
+        try:
+            record = profile.read_bytes()
+            data = record[32:]
+            if record[:32] != self.profile_tag(data):
+                print('LG profile does not match this router')
+                return
+        except (OSError, ValueError, RuntimeError):
+            print('No usable LG profile, starting at 30 Hz')
+            return
+        require(self.check() == 0x0d402334 and self.rate == 3 and self.isolated()
+                and read(owner) == self.ident and read(xb) == route
+                and read(drm / 'dptx_bypass_phy') == 'Y', 'route changed before early EDID')
+        override = base / 'edid_override'
+        saved.write_bytes(data)
+        try:
+            require(override.write_bytes(data) == len(data) and override.read_bytes() == data,
+                    'initial EDID not accepted')
+            write(drm / 'max_refresh', 72)
+            require(self.check() == 0x0d402334 and state() == idle
+                    and dock_instance(self.ident) is None, 'link changed before initial HPD')
+        except (RuntimeError, OSError, KeyError, ValueError):
+            write(drm / 'max_refresh', 30)
+            reset_override()
+            raise
+        print('Exposing verified LG 72 Hz and PQ before initial HPD')
 
     def resync(self):
         require(self.check() == 0xab402334 and self.traffic() < 60000,
@@ -463,6 +525,7 @@ class Link:
         require(self.stream() and (conn / 'edid').read_bytes() == data, 'lost HDR link')
         publish(ready, self.ident + ' ' + str(time.monotonic_ns()))
         print('LG ready for GNOME')
+        self.remember(data)
 
 
 def verify():

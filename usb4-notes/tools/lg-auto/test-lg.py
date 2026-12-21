@@ -24,7 +24,7 @@ class TestLink(unittest.TestCase):
         for key in ('base', 'conn', 'card', 'drm', 'nhi', 'debug', 'run', 'tb'):
             g[key] = root / key
             g[key].mkdir()
-        for key in ('owner', 'ready', 'saved', 'dcp', 'xb'):
+        for key in ('owner', 'ready', 'saved', 'dcp', 'xb', 'profile'):
             g[key] = root / key
 
         def registers(path):
@@ -42,6 +42,8 @@ class TestLink(unittest.TestCase):
             if value == 'hpd':
                 # debugfs consumes a reset command, it never reads back as data.
                 override = g['base'] / 'edid_override'
+                if override.read_bytes() and override.read_bytes() != b'reset':
+                    (g['conn'] / 'edid').write_bytes(override.read_bytes())
                 if override.read_bytes() == b'reset':
                     override.write_bytes(b'')
                     (g['conn'] / 'edid').write_bytes(b'')
@@ -116,6 +118,102 @@ class TestLink(unittest.TestCase):
             self.link.connect()
         self.g['time'].sleep.assert_any_call(3)
         self.assertFalse(self.writes)
+
+    def prepare_first_hdr(self):
+        self.prepare_sync()
+        root = self.port.parent.parent
+        (root / 'authorized').write_text('1')
+        (root / 'device_name').write_text('40WP95C')
+        (root / 'unique_id').write_text('12' * 16)
+        data = bytearray(256)
+        data[:16] = bytes.fromhex('00ffffffffffff001e6d819e00000000')
+        data[128:140] = bytes.fromhex('02030f00e3058000e6060501')
+        data[127] = -sum(data[:128]) % 256
+        data[-1] = -sum(data[128:]) % 256
+        data = bytes(data)
+        self.g['description'] = lambda: data
+        self.g['profile'].write_bytes(self.link.profile_tag(data) + data)
+        self.enterContext(patch.dict('os.environ', LG_FIRST_HDR='1', LG_START_SYNC='1'))
+        self.enterContext(patch('os.write', self.write_tmu))
+
+    def test_first_hdr(self):
+        self.prepare_first_hdr()
+        self.link.connect()
+        self.assertLess(self.order.index(72), self.order.index('hpd'))
+        self.assertEqual(self.g['saved'].read_bytes(), self.g['description']())
+        self.link.expose()
+        self.assertTrue(self.g['ready'].exists())
+        self.assertNotIn('detect', self.order)
+        self.assertEqual(self.order.count('hpd'), 1)
+
+    def test_first_hdr_fresh_link(self):
+        self.prepare_first_hdr()
+        self.g['profile'].unlink()
+        self.link.connect()
+        self.assertNotIn(72, self.order)
+        self.link.expose()
+        self.assertEqual(self.g['profile'].read_bytes()[32:], self.g['description']())
+
+    def test_first_hdr_other_router(self):
+        self.prepare_first_hdr()
+        (self.port.parent.parent / 'unique_id').write_text('21' * 16)
+        self.link.connect()
+        self.assertNotIn(72, self.order)
+
+    def test_first_hdr_bad_cache(self):
+        self.prepare_first_hdr()
+        self.g['profile'].write_bytes(b'bad')
+        self.link.connect()
+        self.assertNotIn(72, self.order)
+
+    def test_first_hdr_dock(self):
+        self.prepare_first_hdr()
+        self.port.write_text('usb4')
+        self.link.connect()
+        self.assertNotIn(72, self.order)
+
+    def test_first_hdr_mismatch(self):
+        self.prepare_first_hdr()
+        self.link.connect()
+        self.g['description'] = lambda: b'other'
+        with self.assertRaises(RuntimeError):
+            self.link.expose()
+        self.assertFalse(self.g['ready'].exists())
+
+    def test_first_hdr_hbr2(self):
+        self.prepare_first_hdr()
+        self.rate = 2
+        self.common = 0x0d402234
+        self.link.connect()
+        self.assertNotIn(72, self.order)
+        self.assertFalse(self.g['saved'].exists())
+
+    @patch.dict('os.environ', LG_EARLY_RETRY='1')
+    def test_first_hdr_retry_starts_at_30(self):
+        self.prepare_first_hdr()
+        count = self.link.count
+        self.link.count = lambda: count() if 'rearm' in self.order else 0
+        history = 'setHPD(1) -> 0\nmode_set_gated\nIOAVVideoInterface terminated'
+        logs = [history, history, ' in=' + '0' * 40]
+        with patch('subprocess.check_output', side_effect=logs):
+            self.link.connect()
+        self.assertEqual(self.order.count('hpd'), 2)
+        self.assertLess(self.order.index(72), self.order.index('hpd'))
+        self.assertLess(self.order.index('nohpd'), self.order.index(30))
+        self.assertLess(self.order.index(30), self.order.index('rearm'))
+        self.assertFalse(self.g['saved'].exists())
+        self.link.expose()
+        self.assertTrue(self.g['ready'].exists())
+
+    def test_first_hdr_cleanup(self):
+        self.prepare_first_hdr()
+        self.link.connect()
+        self.link.expose()
+        self.token = None
+        self.g['cleanup']()
+        self.assertEqual(self.g['read'](self.g['drm'] / 'max_refresh'), '30')
+        self.assertFalse(self.g['saved'].exists())
+        self.assertTrue(self.g['profile'].exists())
 
     def prepare_sync(self):
         self.common = 0x0d402334
