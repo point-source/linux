@@ -119,3 +119,41 @@ confirmed the two color patterns and return to the desktop.
 All 60 one-second samples showed HBR3 ×4, averaging 12.13 million
 video packets per second. DART interrupt and root error counts stayed
 at zero. The standalone PCI scan patch was absent from this build.
+
+## Populated dock on the reservation trial
+
+The LG and downstream Thunderbolt 3 dock each negotiated two 20 Gb/s
+lanes per direction. Initial PCIe enumeration succeeded. The dock switch
+received 05–0b. Its four populated ports received 1 MiB each and the
+empty hotplug port received the remaining 4 MiB. Both Fresco Logic xHCI
+controllers bound, four USB buses appeared, and the Intel Ethernet link
+reached 1 Gb/s full duplex. The USB Ethernet adapter registered without
+carrier. FireWire enumerated without a driver. Legacy port I/O assignment
+warnings included the Intel NIC, but its memory BARs were assigned.
+
+The observer read the PCI secondary and subordinate bus attributes.
+On this kernel those reads take a runtime power reference and read
+configuration space. The first snapshot began about 70 ms before PCIe
+reported card presence. The scan confirms resource allocation, but the
+wake source is uncertain. Subsequent monitoring omits these attributes.
+
+### Downstream link loss
+
+The first two USB4 unplug events arrived roughly 14 and 20 seconds
+after activation without a manual cable change. A third occurred around
+107 seconds. Each time the downstream PCIe tunnel came back. Linux
+kept its existing PCI children. The LG port logged card presence and
+link up only at the initial attachment. Its hotplug MSI count was one.
+The dock switch's secondary and subordinate numbers read back as zero
+after the first two events. Its downstream bridges returned all ones.
+Intel Ethernet timed out, and one xHCI controller stopped responding.
+
+At the first loss the DART logged stream exception bit zero. One
+interrupt was handled with zero unhandled interrupts. This confirms
+execution of the bitmap handler on this boot. No interrupt storm or
+PCIe root error was observed. The log does not identify what caused
+the downstream link loss.
+
+All 60 video samples spanning the first two losses remained at HBR3 ×4.
+The camera confirmed the color patterns and desktop return after those
+losses. No external modeset or HPD retry occurred during that interval.
