@@ -261,3 +261,28 @@ The DART interrupt and PCIe root error counters stayed at zero. The
 camera confirmed both color patterns and GNOME retained 72 Hz HDR.
 There was no spontaneous disconnect in this interval. This single
 attachment does not establish the cause of the earlier link losses.
+
+### Removal with polling
+
+During the requested disconnection, USB4 reported two departures
+3.80 seconds apart with a short reappearance in between. The logs
+do not identify the cause of the extra transition.
+
+* The LG port reported link down 416 ms after the first departure.
+  The departing dock's own hotplug port logged three missing responses.
+  All four USB buses were deregistered within 0.78 seconds.
+* The PCIe tunnel came back 1.14 seconds after the first departure.
+  The LG port reported link up 692 ms later and both USB controllers
+  registered again.
+* The LG port reported the second link down after 264 ms. A USB
+  Ethernet register read timed out during teardown, followed by
+  device-gone errors. The last USB bus was deregistered 5.93 seconds
+  after that departure.
+
+The PCIe device count returned from 17 to seven. Both dock network
+interfaces and all downstream USB devices disappeared. Three hotplug
+polling threads remained. The empty LG port returned to D3hot and
+Wi-Fi carried the default route. DART and PCIe root counters stayed
+at zero. The display service did not restart or cycle HPD. The camera
+confirmed both pattern orders and the desktop after removal, with
+GNOME still reporting the 72 Hz HDR layout.
