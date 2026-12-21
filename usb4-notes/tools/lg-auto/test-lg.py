@@ -437,6 +437,95 @@ class TestLink(unittest.TestCase):
         self.link.rate = None
         self.link.traffic = lambda seconds=.3: 3600000 if self.connected else 0
 
+    def prepare_fast_wake(self):
+        self.prepare_first_hdr()
+        self.rebuilt()
+        self.enterContext(patch.dict('os.environ', LG_FAST_WAKE='1'))
+        self.enterContext(patch('subprocess.check_output', return_value=' in=' + '0' * 40))
+        self.g['time'].sleep = Mock()
+        self.link.traffic = Mock(wraps=self.link.traffic)
+        self.writes.clear()
+
+    def test_fast_rebuilt_hdr(self):
+        self.prepare_fast_wake()
+        self.g['resume'](self.link, waking=True)
+        self.assertEqual(self.order.count('nohpd'), 1)
+        self.assertEqual(self.order.count('hpd'), 1)
+        self.assertNotIn(30, self.order)
+        self.assertNotIn('detect', self.order)
+        self.assertFalse(self.writes)
+        self.assertTrue(self.g['ready'].exists())
+        self.assertEqual(self.link.traffic.call_args_list[0].args, (1,))
+        waits = [call.args[0] for call in self.g['time'].sleep.call_args_list]
+        self.assertEqual(waits[:2], [4, .5])
+        self.assertEqual(waits.count(.5), 5)  # HPD low and four stability samples
+
+    def test_fast_rebuilt_bad_profile(self):
+        self.prepare_fast_wake()
+        self.g['profile'].write_bytes(b'bad')
+        self.g['resume'](self.link, waking=True)
+        self.assertIn(30, self.order)
+        self.assertIn('detect', self.order)
+        self.assertEqual(sum(c.args == (.5,) for c in self.g['time'].sleep.call_args_list), 13)
+
+    def test_fast_rebuilt_changed_override(self):
+        self.prepare_fast_wake()
+        (self.g['base'] / 'edid_override').write_bytes(b'foreign')
+        with self.assertRaisesRegex(RuntimeError, 'unrecognized wake override'):
+            self.g['resume'](self.link, waking=True)
+        self.assertNotIn('nohpd', self.order)
+
+    def test_fast_rebuilt_port_busy(self):
+        self.prepare_fast_wake()
+        self.port.write_text('usb4')
+        self.g['resume'](self.link, waking=True)
+        self.assertIn(30, self.order)
+
+    def test_fast_rebuilt_disable(self):
+        self.prepare_fast_wake()
+        with patch.dict('os.environ', LG_FAST_WAKE='0'):
+            self.g['resume'](self.link, waking=True)
+        self.assertIn(30, self.order)
+
+    def test_fast_rebuilt_profile_changed_during_drain(self):
+        self.prepare_fast_wake()
+        def traffic(seconds=.3):
+            if seconds == .15:
+                self.g['profile'].write_bytes(b'changed')
+            return 0
+        self.link.traffic = traffic
+        with self.assertRaisesRegex(RuntimeError, 'wake profile changed'):
+            self.g['resume'](self.link, waking=True)
+        self.assertNotIn('hpd', self.order)
+
+    def test_fast_rebuilt_recovers_during_sample(self):
+        self.prepare_fast_wake()
+        self.g['state'] = lambda: self.g['active' if self.connected else 'idle']
+        def traffic(seconds=.3):
+            self.connected = True
+            self.common = 0xab402334
+            return 3600000
+        self.link.traffic = traffic
+        self.g['resume'](self.link, waking=True)
+        self.assertNotIn('nohpd', self.order)
+        self.assertNotIn('hpd', self.order)
+        self.assertTrue(self.g['ready'].exists())
+
+    def test_fast_rebuilt_no_ack(self):
+        self.prepare_fast_wake()
+        with patch('subprocess.check_output', return_value=''), self.assertRaisesRegex(
+                RuntimeError, 'no zero link-rate ack'):
+            self.g['resume'](self.link, waking=True)
+        self.assertNotIn('rearm', self.order)
+        self.assertNotIn('hpd', self.order)
+
+    def test_fast_rebuilt_unexpected_video(self):
+        self.prepare_fast_wake()
+        self.link.traffic.return_value = 1
+        with self.assertRaisesRegex(RuntimeError, 'unexpected rebuilt tunnel'):
+            self.g['resume'](self.link, waking=True)
+        self.assertNotIn('nohpd', self.order)
+
     def test_rebuilt_wake(self):
         self.rebuilt()
         real = self.link.stream

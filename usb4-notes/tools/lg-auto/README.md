@@ -671,3 +671,26 @@ kernel logged no display FIFO error, USB reset or I/O error during the run.
 This establishes simultaneous operation at the measured rate. The storage
 device, filesystem and sync policy all affect throughput, so this test
 does not establish the maximum remaining USB4 bandwidth.
+
+### Experimental recovery of a rebuilt LG tunnel
+
+The overnight build 27 log showed a rebuilt video path 3.65 seconds
+after resume. The service waited for adapter changes for four seconds
+and polled for another four before checking for zero traffic. Its
+normal HPD retry cleared the override and capped refresh at 30 Hz.
+The display then switched from SDR to 72 Hz HDR.
+
+The opt-in service setting `LG_FAST_WAKE=1` requires `LG_FIRST_HDR=1`
+and an existing validated HDR profile. It keeps the initial four-second
+delay. An idle, untrained direct HBR3 tunnel with a matching profile
+can skip the remaining polls. The service still checks for one second
+of zero video before lowering HPD. If a healthy stream returns during
+that sample, the service leaves it running. After the drain and zero
+link-rate acknowledgment, the service rearms the input and verifies
+the profile and route again before raising HPD with 72 Hz available.
+The compositor selects the actual mode.
+
+Offline tests cover the accelerated path and rejection cases. Hardware
+timing and the first mode on wake remain to be tested. Leave the option
+unset to retain the previous behavior. This is a lab service experiment
+separate from the kernel bandwidth change.

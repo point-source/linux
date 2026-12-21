@@ -360,7 +360,22 @@ class Link:
         require(self.check() == common and (isolated is None or isolated()),
                 'LG changed during TMU restart')
 
-    def retry(self, *, requested=False, orphaned=False):
+    def wake_profile(self):
+        # Only a direct, rebuilt tunnel with the same validated HDR override.
+        if (os.environ.get('LG_FAST_WAKE') != '1' or os.environ.get('LG_FIRST_HDR') != '1'
+                or self.rate != 3 or state() != idle or self.check() != 0x0d402334
+                or dock_instance(self.ident) is not None):
+            return False
+        try:
+            data = saved.read_bytes()
+            return (read(tb / self.ident.split('.')[0] / 'usb4_port3/link') == 'none'
+                    and profile.read_bytes() == self.profile_tag(data) + data
+                    and (base / 'edid_override').read_bytes() == data
+                    and read(drm / 'max_refresh') == '72' and read(owner) == self.ident)
+        except (OSError, ValueError, RuntimeError):
+            return False
+
+    def retry(self, *, requested=False, orphaned=False, fast=False):
         require(read(xb) == route and read(drm / 'dptx_bypass_phy') == 'Y',
                 'route no longer owned')
         self.check()
@@ -381,14 +396,20 @@ class Link:
             if common == 0x0d402334:
                 # The same LG router can lose DP OUT in sleep. A new DP tunnel
                 # has no DPRX_DONE yet, and needs the host to start training.
-                require(dock_instance(self.ident) is None and self.traffic(1) == 0
-                        and dock_instance(self.ident) is None, 'unexpected rebuilt tunnel')
+                require(dock_instance(self.ident) is None, 'unexpected rebuilt tunnel')
+                packets = self.traffic(1)
+                if fast and packets and self.stream():
+                    return
+                require(not packets and dock_instance(self.ident) is None,
+                        'unexpected rebuilt tunnel')
                 reason = 'LG waiting for training'
             else:
                 require(common == 0xab402334 and self.traffic() > 2800000,
                         'no orphaned HBR3 stream')
                 reason = 'DRM disconnected with live LG video'
             require(self.check() == common and state() == idle, 'wake link changed')
+            if fast:
+                require(self.wake_profile(), 'wake profile changed')
             print(reason + ' after wake, cycling HPD once')
             ready.unlink()
         else:
@@ -408,9 +429,14 @@ class Link:
             '--no-pager', '--since', '@' + since, '-g', '3a2e00000.dcp:.*call ep=2c intf=1 group=0 command=9 ',
             '-n', '1'], text=True, timeout=5)
         require(re.search(' in=[0-9a-f]{32}00000000', last), 'no zero link-rate ack')
-        write(drm / 'max_refresh', 30)
-        reset_override()
+        if not fast:
+            write(drm / 'max_refresh', 30)
+            reset_override()
         self.step('rearm')
+        if fast:
+            require(orphaned and self.wake_profile() and read(xb) == route
+                    and read(drm / 'dptx_bypass_phy') == 'Y', 'wake profile changed')
+            print('Keeping verified 72 Hz and PQ for rebuilt LG tunnel')
         self.start(False)
 
     def start(self, allow_retry):
@@ -548,9 +574,15 @@ def resume(link, *, waking=False):
     owned_wake = waking and ready.exists() and saved.exists()
     if owned_wake:
         time.sleep(4)
+    fast = False
     for attempt in range(8):
         try:
             streaming = link.stream()
+            # After adapter settling, no further blind wait on an untrained
+            # direct link. retry() still requires a full second of zero video.
+            if owned_wake and not streaming and link.wake_profile():
+                fast = True
+                break
         except (RuntimeError, OSError, KeyError, ValueError):
             if not owned_wake or attempt == 7 or identify() != link.ident:
                 raise
@@ -560,9 +592,9 @@ def resume(link, *, waking=False):
             link.expose()
             return
         time.sleep(.5)
-    if waking and state() == idle and ready.exists() and saved.exists():
+    if fast or (waking and state() == idle and ready.exists() and saved.exists()):
         with setup(link.rate):
-            link.retry(orphaned=True)
+            link.retry(orphaned=True, fast=fast)
         link.expose()
         return
     first = not ready.exists() and not saved.exists()
