@@ -400,3 +400,39 @@ pixel estimate falls from 21.11 to 16.89 Gb/s. To check whether that
 changes the observed blackouts, repeat the same full modeset at 10,
 8 and 10 bits on one connection. Verify the selected color, timing
 and compression state each time before measuring the screen.
+
+## Direct RGB depth comparison at 59.985 Hz
+
+On lab build 29, the kernel's guarded `dp_prepare` arm and clock
+steps each succeeded once on the direct Dell connection. Both link
+directions had two 20 Gb/s lanes. DP negotiated HBR3 ×4. The display
+controller removed hotplug detect twice at startup. On both attempts
+the video interface opened successfully and terminated 1.002–1.003 s
+after the last authentication service appeared. The third attempt
+held. The timing alone does not establish the cause.
+
+Each run switched from 29.995 Hz to the same 5120×2160 timing with a
+703.75 MHz clock and 5280 × 2222 totals. The controller confirmed the
+requested full-range SDR RGB depth each time, with DSC and VRR off.
+The timing table allowed both color IDs without compression. The
+override was enabled only for the middle modeset.
+
+| Bits per component | Dark samples | Estimated seconds dark | Mean video ingress (M packets/s) |
+| --- | ---: | ---: | ---: |
+| 10 | 769 / 826 | 52.92 | 10.240 |
+| 8 | 569 / 937 | 36.08 | 8.297 |
+| 10 repeat | 533 / 868 | 34.36 | 10.240 |
+
+The camera observed a constant gray field for 56.8 s per run. To allow
+for variable frame delivery, count time below luma 30 using midpoints
+between adjacent sample arrivals. These are estimates. Changing the
+threshold to 25 or 35 moves the middle result to 22.68 or 41.69 s.
+All three runs showed repeated blackouts. At the original threshold,
+the two 10-bit results bracket the 8-bit result. Reducing traffic by
+19% did not establish a repeatable improvement.
+
+Video ingress advanced in all 684 quarter-second intervals. Each pair
+of AUX counters agreed at the sampled endpoints. No display hotplug
+or FIFO error appeared during the measurement windows. These checks
+can miss short disruptions and cannot establish what reached the panel.
+There were too few stable bright frames to assess thin horizontal lines.
