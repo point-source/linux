@@ -210,3 +210,31 @@ failed after removal. Restarting the existing display service issued
 one HPD retry. DCP selected timing 62 and color 71 before returning to
 timing 60 and color 78. The HBR3 and GNOME HDR checks then passed.
 Automatic recovery on dock removal remains unresolved.
+
+## One-boot hotplug polling trial
+
+Lab build 26 retained the temporary 128 KiB DART range and PCIe
+reservations. This run enabled native PCIe hotplug polling with a
+one-second interval for all hotplug ports. The original Linux boot
+entry and bundle were restored automatically about ten seconds into
+boot. Both files matched the backups.
+
+Three polling threads were running with the LG alone. The hotplug
+driver had no interrupt entries. The kernel log showed bus ranges
+04–0b, 0c–13 and 14–1b. Each port had an 8 MiB non-prefetchable
+window and a 2 MiB prefetchable window. The empty dock port remained
+suspended in D3hot. Legacy I/O port allocation warnings persisted.
+All memory windows were assigned.
+
+The LG negotiated two 20 Gb/s lanes per direction. All 28 DPRX read
+timeouts preceded the single HPD assertion. The only external modeset
+was 5120×2160 at 71.998 Hz, 10-bit RGB PQ without DSC. The link service
+reported stable HBR3 at 16.50 seconds. GNOME confirmed the HDR layout
+after login. The camera confirmed both color patterns and the return
+to the desktop.
+
+All three polling threads continued to run during a 60-second passive
+check. Negotiated USB4 rates, lane counts and the display service's
+ready token stayed unchanged. DART and PCIe root error counters stayed
+at zero. Observations used kernel logs and cached PCI resources, without
+reading bridge bus numbers from sysfs or polling DP registers manually.
