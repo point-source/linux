@@ -253,3 +253,67 @@ For a separate startup comparison, return the output control to the
 baseline and change only the host timestamp interval before the DP
 adapters are enabled. Verify both intervals by readback on the isolated
 bidirectional path. Avoid restarting synchronization on a live link.
+
+## Direct comparison with the host time packet interval set to zero
+
+On a fresh direct Thunderbolt 3 attachment, build 27 disabled the host
+time packet source during tunnel activation, before enabling the DP
+adapters. The DP OUT control bit from the previous experiment was clear.
+Readback showed host interval 0 and downstream interval 16 with
+bidirectional synchronization enabled at both ends. The module option
+was restored before preparing the display. There was no live change to
+synchronization or the PHY clock.
+
+The first 5120×2160 at 29.995 Hz stream terminated after the same
+1.003-second delay seen in the two prior tests. The second attempt
+held. The camera did not detect the pattern reversal, and all 332
+sampled frames of the gray field were dark. The measured ingress rate
+during video was approximately 5.25 million packets/s.
+
+At 59.985 Hz, uncompressed 10-bit RGB, the same path delivered about
+10.24 million ingress packets per second for 90 seconds. Both pattern
+tests failed. All 662 sampled gray frames were dark. Twenty-five pairs
+of sequential clock reads spanned 72 seconds and confirmed the two
+intervals. The downstream read took a median of 108 ms. As in the
+prior experiment, that limits conclusions about the clock offset.
+
+A display-only hotplug cycle on the retained tunnel kept the 60 Hz
+mode available. After a zero transmitter rate acknowledgment and
+confirmation that video packets had drained, the source reasserted
+hotplug. GNOME selected 29.995 Hz even though it listed 59.985 Hz
+as preferred. This time the first stream held and the camera saw
+both states of the reversing test pattern.
+
+That recovery was incomplete. Five of 330 gray frames were dark.
+Reapplying native 59.985 Hz failed the reversal test and 308 of 330
+gray frames were dark. At 3840×2160 and 59.997 Hz all 330 were dark.
+At 2560×1440 and 59.951 Hz both pattern states were visible, with
+16 of 332 gray frames dark.
+
+Returning to native 29.995 Hz gave zero dark samples in a short
+330-frame check. A longer gray field on the same connection caught
+391 dark samples among 2,968, including a run lasting about nine
+seconds. Four more samples met the threshold for a possible horizontal
+line. The camera cannot reliably resolve individual display rows.
+Frame counts describe camera samples, not the fraction of time blank.
+
+Across 468 quarter-second windows, ingress stayed between 5.15 and
+5.36 million packets/s, including during the long dark interval.
+All sampled AUX request and response counters matched. Dark intervals
+also began several seconds away from the nearest observed AUX activity.
+These counters do not establish delivery or decoding at the sink.
+Changing the host time packet source alone did not resolve the fault.
+
+## A separate input buffer check
+
+Read-only inspection of the active path found zero non-flow-controlled
+buffers assigned at the host DP IN and twelve at the downstream lane
+adapter. The generic Linux credit helper deliberately skips non-lane
+adapters on USB4 routers. In three prior clean-room configuration traces
+the host programmed five such buffers at DP IN. This is a configuration
+difference. It does not demonstrate buffer starvation.
+
+Test the existing lab option on a fresh connection with the original
+time packet settings and unchanged DP OUT control. Check the allocation
+on both ends before enabling the display. Keep this experiment isolated
+from generic credit policy.
