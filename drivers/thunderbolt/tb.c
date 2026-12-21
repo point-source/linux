@@ -17,11 +17,11 @@
 #include "tb_regs.h"
 #include "tunnel.h"
 #include "nhi.h"
-#include "apple-lg.h"
+#include "apple-dp.h"
 
-bool tb_apple_lg;
-module_param_named(apple_lg, tb_apple_lg, bool, 0444);
-MODULE_PARM_DESC(apple_lg, "Enable j614c front-left LG 40WP95C lab support");
+bool tb_apple_dp;
+module_param_named(apple_dp, tb_apple_dp, bool, 0444);
+MODULE_PARM_DESC(apple_dp, "Enable j614c front-left DP tunnel lab support");
 
 #define TB_TIMEOUT		100	/* ms */
 #define TB_RELEASE_BW_TIMEOUT	10000	/* ms */
@@ -188,6 +188,13 @@ static void tb_discover_dp_resources(struct tb *tb)
 	}
 }
 
+/* Only the first USB4 link synchronizes directly with the CIO4 host. */
+static bool tb_apple_dp_tmu(struct tb_switch *sw)
+{
+	return tb_apple_dp_host(sw->tb->nhi->dev) && tb_switch_depth(sw) == 1 &&
+	       tb_switch_is_usb4(sw);
+}
+
 /* Enables CL states up to host router */
 static int tb_enable_clx(struct tb_switch *sw)
 {
@@ -213,7 +220,7 @@ static int tb_enable_clx(struct tb_switch *sw)
 		return 0;
 
 	/* Select HiFi bidirectional TMU from the outset on this link. */
-	if (tb_apple_lg_router(sw))
+	if (tb_apple_dp_tmu(sw))
 		return 0;
 
 	/*
@@ -371,11 +378,10 @@ static int tb_enable_tmu(struct tb_switch *sw)
 		return ret;
 
 	/*
-	 * On the dedicated j614c host the LG initiates bidirectional
-	 * synchronization. Leaving the host's LowRes packet source on
-	 * yielded DPRX_DONE but only idle traffic after the modeset.
+	 * Do not leave the host's LowRes packet source running when the
+	 * first router initiates bidirectional HiFi synchronization.
 	 */
-	if (tb_apple_lg_router(sw) &&
+	if (tb_apple_dp_tmu(sw) &&
 	    tb_switch_tmu_is_configured(sw, TB_SWITCH_TMU_MODE_HIFI_BI)) {
 		ret = tb_switch_tmu_disable(sw->tb->root_switch);
 		if (ret)
@@ -530,6 +536,29 @@ static struct tb_tunnel *tb_find_tunnel(struct tb *tb, enum tb_tunnel_type type,
 	return NULL;
 }
 
+/*
+ * Resolve the actual output while the domain is locked. The PHY must be
+ * prepared before DPRX can complete, so an activating tunnel is valid.
+ * Never carry the borrowed adapter pointer across a lock release.
+ */
+struct tb_port *tb_dp_tunnel_output(struct tb *tb, struct tb_port *in)
+{
+	struct tb_tunnel *tunnel;
+
+	lockdep_assert_held(&tb->lock);
+
+	if (!tb_port_is_dpin(in) || in->sw != tb->root_switch)
+		return NULL;
+
+	tunnel = tb_find_tunnel(tb, TB_TUNNEL_DP, in, NULL);
+	if (!tunnel || tunnel->state == TB_TUNNEL_INACTIVE ||
+	    !tb_port_is_dpout(tunnel->dst_port) ||
+	    tunnel->dst_port->sw->is_unplugged || tb_tunnel_is_invalid(tunnel))
+		return NULL;
+
+	return tunnel->dst_port;
+}
+
 static struct tb_tunnel *tb_find_first_usb3_tunnel(struct tb *tb,
 						   struct tb_port *src_port,
 						   struct tb_port *dst_port)
@@ -563,6 +592,7 @@ static struct tb_tunnel *tb_find_first_usb3_tunnel(struct tb *tb,
  * @src_port: Source protocol adapter
  * @dst_port: Destination protocol adapter
  * @port: USB4 port the consumed bandwidth is calculated
+ * @max_down: Usable downstream bandwidth on this link (Mb/s)
  * @consumed_up: Consumed upstream bandwidth (Mb/s)
  * @consumed_down: Consumed downstream bandwidth (Mb/s)
  *
@@ -576,7 +606,7 @@ static struct tb_tunnel *tb_find_first_usb3_tunnel(struct tb *tb,
 static int tb_consumed_usb3_pcie_bandwidth(struct tb *tb,
 					   struct tb_port *src_port,
 					   struct tb_port *dst_port,
-					   struct tb_port *port,
+					   struct tb_port *port, int max_down,
 					   int *consumed_up,
 					   int *consumed_down)
 {
@@ -594,6 +624,9 @@ static int tb_consumed_usb3_pcie_bandwidth(struct tb *tb,
 						   consumed_down);
 		if (ret)
 			return ret;
+
+		*consumed_down = tb_dp_usb3_budget(src_port, dst_port, tunnel,
+						   max_down, *consumed_down);
 	}
 
 	/*
@@ -860,7 +893,7 @@ static int tb_available_bandwidth(struct tb *tb, struct tb_port *src_port,
 			return ret;
 
 		ret = tb_consumed_usb3_pcie_bandwidth(tb, src_port, dst_port,
-						      port, &consumed_up,
+						      port, max_down, &consumed_up,
 						      &consumed_down);
 		if (ret)
 			return ret;

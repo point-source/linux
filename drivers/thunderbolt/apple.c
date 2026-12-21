@@ -667,10 +667,10 @@ static const struct of_device_id apple_nhi_match[] = {
 MODULE_DEVICE_TABLE(of, apple_nhi_match);
 
 #if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_ATC)
-#include <linux/phy/apple-lg.h>
-#include "apple-lg.h"
+#include <linux/phy/apple-dp.h>
+#include "apple-dp.h"
 
-static int apple_lg_port(struct tb_port *port)
+static int apple_dp_port(struct tb_port *port)
 {
 	u32 val, mask = ADP_DP_CS_0_AE | ADP_DP_CS_0_VE;
 	int ret;
@@ -685,17 +685,17 @@ static int apple_lg_port(struct tb_port *port)
 	return 0;
 }
 
-static int apple_lg_link(struct apple_nhi *anhi, struct tb_switch *sw,
-			 enum apple_lg_step step)
+static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step)
 {
 	struct dev_pm_domain_list *pds = anhi->acio->pd_list;
 	struct tb_switch *root = anhi->tb->root_switch;
 	struct tb_port *in, *out;
-	u32 cap, common, val;
+	u32 cap, common;
 	int ret, i;
 
-	if (!tb_apple_lg_router(sw) || sw->is_unplugged || !root ||
-	    root->config.max_port_number < 5 || sw->config.max_port_number < 13)
+	/* Port 5 is physically wired to DP IN 0 on this controller. */
+	if (!tb_apple_dp_host(anhi->tb->nhi->dev) || !root ||
+	    root->is_unplugged || root->config.max_port_number < 5)
 		return -ENODEV;
 
 	if (!pds || pds->num_pds != 4)
@@ -705,13 +705,13 @@ static int apple_lg_link(struct apple_nhi *anhi, struct tb_switch *sw,
 			return -EHOSTDOWN;
 
 	in = &root->ports[5];
-	out = &sw->ports[13];
-	if (!tb_port_is_dpin(in) || !tb_port_is_dpout(out))
+	out = tb_dp_tunnel_output(anhi->tb, in);
+	if (!out)
 		return -ENODEV;
-	ret = apple_lg_port(out);
+	ret = apple_dp_port(out);
 	if (ret)
 		return ret;
-	ret = apple_lg_port(in);
+	ret = apple_dp_port(in);
 	if (ret)
 		return ret;
 	ret = tb_port_read(in, &cap, TB_CFG_PORT, in->cap_adap + DP_REMOTE_CAP, 1);
@@ -723,81 +723,58 @@ static int apple_lg_link(struct apple_nhi *anhi, struct tb_switch *sw,
 	ret = tb_port_read(in, &common, TB_CFG_PORT, in->cap_adap + DP_COMMON_CAP, 1);
 	if (ret)
 		return ret;
-	if (step != APPLE_LG_REARM && (common & DP_COMMON_CAP_DPRX_DONE))
+	if (step != APPLE_DP_REARM && (common & DP_COMMON_CAP_DPRX_DONE))
 		return -EALREADY;
 
-	ret = apple_lg_prepare(step, cap == 0x2300);
-	if (ret || step != APPLE_LG_CLOCK)
-		return ret;
-
-	/* Preserve control bits and avoid acknowledging W1C events. */
-	ret = tb_port_read(out, &val, TB_CFG_PORT, out->cap_adap + ADP_DP_CS_3, 1);
-	if (ret)
-		return ret;
-	if ((val & 0xfeff) != 5)
-		return -EINVAL;
-	if (val & BIT(8))
-		return 0;
-	val = (val & 0x00bffeff) | BIT(8);
-	ret = tb_port_write(out, &val, TB_CFG_PORT, out->cap_adap + ADP_DP_CS_3, 1);
-	if (ret)
-		return ret;
-	ret = tb_port_read(out, &val, TB_CFG_PORT, out->cap_adap + ADP_DP_CS_3, 1);
-	if (ret)
-		return ret;
-	return val & BIT(8) ? 0 : -EIO;
+	return apple_dp_prepare(step, cap == 0x2300);
 }
 
-static ssize_t lg_prepare_store(struct device *dev, struct device_attribute *attr,
+static ssize_t dp_prepare_store(struct device *dev, struct device_attribute *attr,
 				const char *buf, size_t count)
 {
 	struct apple_nhi *anhi = dev_get_drvdata(dev);
-	enum apple_lg_step step;
-	struct tb_switch *sw;
+	enum apple_dp_step step;
 	int ret;
 
 	if (sysfs_streq(buf, "arm"))
-		step = APPLE_LG_ARM;
+		step = APPLE_DP_ARM;
 	else if (sysfs_streq(buf, "clock"))
-		step = APPLE_LG_CLOCK;
+		step = APPLE_DP_CLOCK;
 	else if (sysfs_streq(buf, "rearm"))
-		step = APPLE_LG_REARM;
+		step = APPLE_DP_REARM;
 	else
 		return -EINVAL;
 
 	/* dev_groups is removed before NHI teardown and ACIO power-off. */
 	if (!mutex_trylock(&anhi->tb->lock))
 		return -EBUSY;
-	sw = tb_switch_find_by_route(anhi->tb, 1);
-	ret = sw ? apple_lg_link(anhi, sw, step) : -ENODEV;
-	if (sw)
-		tb_switch_put(sw);
+	ret = apple_dp_link(anhi, step);
 	mutex_unlock(&anhi->tb->lock);
 	if (ret)
 		return ret;
 	return count;
 }
-static DEVICE_ATTR_WO(lg_prepare);
+static DEVICE_ATTR_WO(dp_prepare);
 
-static umode_t apple_lg_visible(struct kobject *kobj, struct attribute *attr, int n)
+static umode_t apple_dp_visible(struct kobject *kobj, struct attribute *attr, int n)
 {
-	return tb_apple_lg_host(kobj_to_dev(kobj)) ? attr->mode : 0;
+	return tb_apple_dp_host(kobj_to_dev(kobj)) ? attr->mode : 0;
 }
 
-static struct attribute *apple_lg_attrs[] = {
-	&dev_attr_lg_prepare.attr, NULL
+static struct attribute *apple_dp_attrs[] = {
+	&dev_attr_dp_prepare.attr, NULL
 };
 
-static const struct attribute_group apple_lg_group = {
-	.attrs = apple_lg_attrs,
-	.is_visible = apple_lg_visible,
+static const struct attribute_group apple_dp_group = {
+	.attrs = apple_dp_attrs,
+	.is_visible = apple_dp_visible,
 };
 
-static const struct attribute_group *apple_lg_groups[] = {
-	&apple_lg_group, NULL
+static const struct attribute_group *apple_dp_groups[] = {
+	&apple_dp_group, NULL
 };
 #else
-#define apple_lg_groups NULL
+#define apple_dp_groups NULL
 #endif
 
 static struct platform_driver apple_nhi_driver = {
@@ -805,7 +782,7 @@ static struct platform_driver apple_nhi_driver = {
 		.name = "thunderbolt-apple-nhi",
 		.of_match_table = apple_nhi_match,
 		.pm = pm_sleep_ptr(&apple_nhi_pm_ops),
-		.dev_groups = apple_lg_groups,
+		.dev_groups = apple_dp_groups,
 	},
 	.probe = apple_nhi_probe,
 	.remove = apple_nhi_remove,

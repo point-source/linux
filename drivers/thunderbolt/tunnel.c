@@ -860,6 +860,26 @@ static unsigned int tb_dp_bandwidth(unsigned int rate, unsigned int lanes)
 	return rate * lanes * 8 / 10;
 }
 
+/*
+ * A host without USB3 bandwidth allocation registers estimates USB3
+ * use in software. The PCIe weight applied to that estimate can rule
+ * out HBR3 x4 even when the full USB3 estimate fits beside the stream.
+ * Trim only that extra weight, and only for downstream DP. Separate
+ * PCIe reservations and other DP tunnels are accounted for by the caller.
+ */
+int tb_dp_usb3_budget(const struct tb_port *in, const struct tb_port *out,
+		      const struct tb_tunnel *usb3, int max_down, int consumed)
+{
+	int remaining = max_down - (int)tb_dp_bandwidth(8100, 4);
+
+	if (!tb_port_is_dpin(in) || !tb_port_is_dpout(out) ||
+	    !in->sw->no_usb3_bw_alloc || in->sw != usb3->src_port->sw ||
+	    remaining < usb3->allocated_down)
+		return consumed;
+
+	return min(consumed, remaining);
+}
+
 static int tb_dp_reduce_bandwidth(int max_bw, u32 in_rate, u32 in_lanes,
 				  u32 out_rate, u32 out_lanes, u32 *new_rate,
 				  u32 *new_lanes)

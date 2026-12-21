@@ -35,7 +35,7 @@
 #include <linux/of_device.h>
 #include <linux/phy/phy.h>
 #include <linux/platform_device.h>
-#include <linux/phy/apple-lg.h>
+#include <linux/phy/apple-dp.h>
 #include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
 #include <linux/pm_wakeup.h>
@@ -3859,29 +3859,29 @@ static struct platform_driver atcphy_driver = {
 };
 
 /*
- * Lab only. Sequence observed on the j614c front-left CIO4 PHY with
- * an LG 40WP95C. Use the rate the connection manager actually granted.
+ * Lab only. CIO4 DP IN 0 on the j614c front-left controller.
+ * Use the clock corresponding to the rate granted by the connection manager.
  */
-static void lg_update(void __iomem *reg, u32 clear, u32 set)
+static void dp_update(void __iomem *reg, u32 clear, u32 set)
 {
 	writel((readl(reg) & ~clear) | set, reg);
 }
 
-static int lg_clock(void __iomem *core, void __iomem *power, bool hbr3)
+static int dp_clock(void __iomem *core, void __iomem *power, bool hbr3)
 {
 	u32 div = hbr3 ? 0x10001 : 0x20001;
 	u32 val;
 	int i, ret;
 
 	writel(0x280001, core + 0x7000);
-	lg_update(core + 0xc, 0, BIT(2));
-	lg_update(core + 0xc, 0, BIT(3));
-	lg_update(core + 0xc, 0, BIT(0));
-	lg_update(core + 0xc, 0, BIT(1));
-	lg_update(core + 0xc, BIT(4), 0);
-	lg_update(core + 0xc, 0, BIT(5));
-	lg_update(core + 0xa00, 0, BIT(1));
-	lg_update(core + 0x3234, BIT(0), 0);
+	dp_update(core + 0xc, 0, BIT(2));
+	dp_update(core + 0xc, 0, BIT(3));
+	dp_update(core + 0xc, 0, BIT(0));
+	dp_update(core + 0xc, 0, BIT(1));
+	dp_update(core + 0xc, BIT(4), 0);
+	dp_update(core + 0xc, 0, BIT(5));
+	dp_update(core + 0xa00, 0, BIT(1));
+	dp_update(core + 0x3234, BIT(0), 0);
 
 	writel(0x1e0e021c, core + 0x3080);
 	writel(0, core + 0x3084);
@@ -3891,8 +3891,8 @@ static int lg_clock(void __iomem *core, void __iomem *power, bool hbr3)
 	    readl(core + 0x3088) != 0x644a00 || readl(core + 0x3208) != div)
 		return -EIO;
 
-	lg_update(core + 0x3218, 0, BIT(0));
-	lg_update(core + 0x3200, 0, 0x808);
+	dp_update(core + 0x3218, 0, BIT(0));
+	dp_update(core + 0x3200, 0, 0x808);
 	writel(0x10000001, core + 0x3000);
 	ret = readl_poll_timeout(core + 0x3000, val, val & BIT(1), 500, 100000);
 	if (ret)
@@ -3915,12 +3915,12 @@ static int lg_clock(void __iomem *core, void __iomem *power, bool hbr3)
 	return readl_poll_timeout(power + 0x18, val, val & BIT(0), 500, 100000);
 }
 
-static int lg_dpin(void __iomem *in, void __iomem *core, void __iomem *power,
-		   enum apple_lg_step step, bool hbr3)
+static int dp_in_prepare(void __iomem *in, void __iomem *core, void __iomem *power,
+			 enum apple_dp_step step, bool hbr3)
 {
 	u32 events, status;
 
-	if (step == APPLE_LG_ARM) {
+	if (step == APPLE_DP_ARM) {
 		writel(3, in + 8);
 		if (readl(in + 8) != 3)
 			return -EIO;
@@ -3933,9 +3933,9 @@ static int lg_dpin(void __iomem *in, void __iomem *core, void __iomem *power,
 
 	if (readl(in + 8) != 3)
 		return -EINVAL;
-	if (step == APPLE_LG_CLOCK) {
+	if (step == APPLE_DP_CLOCK) {
 		writel(0, in + 12);
-		return lg_clock(core, power, hbr3);
+		return dp_clock(core, power, hbr3);
 	}
 
 	/* Retry after HPD low. Never retune an existing clock here. */
@@ -3958,7 +3958,7 @@ static int lg_dpin(void __iomem *in, void __iomem *core, void __iomem *power,
 /* NHI device attribute pins ACIO. The caller holds the domain lock.
  * Never wait for Type-C teardown while holding it.
  */
-int apple_lg_prepare(enum apple_lg_step step, bool hbr3)
+int apple_dp_prepare(enum apple_dp_step step, bool hbr3)
 {
 	struct device *dev __free(put_device) =
 		bus_find_device_by_name(&platform_bus_type, NULL, "38b000000.phy");
@@ -3993,7 +3993,7 @@ int apple_lg_prepare(enum apple_lg_step step, bool hbr3)
 		ret = -ENOMEM;
 		goto out;
 	}
-	ret = lg_dpin(in, phy->regs.core, phy->regs.cio4_power, step, hbr3);
+	ret = dp_in_prepare(in, phy->regs.core, phy->regs.cio4_power, step, hbr3);
 	iounmap(in);
 out:
 	mutex_unlock(&phy->lock);
