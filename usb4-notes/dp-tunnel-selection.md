@@ -486,3 +486,22 @@ The sample is small, all runs share one physical link, and lowering
 depth did not fix the 60 Hz failures. There is no basis here for a
 display-specific default. The camera cannot distinguish a one-row
 artifact from changes in exposure or sampling.
+
+## Separating live failures from disconnect events
+
+On the direct Dell test, the first logged transmitter FIFO error
+followed the router unplug event by 479 ms and the control channel
+stop by about 2 ms. All 68 recorded FIFO messages occurred after
+unplug, while the lab route was still held. The earlier LG reconnect
+also logged a FIFO interrupt on removal. The messages do not explain
+the dark intervals measured while the Dell was connected. A future
+automatic teardown should promptly drop display hotplug on route loss.
+
+The direct LG test on build 27 used a pixel clock of 849.25 MHz at
+10 bits per component without DSC, about 25.48 Gb/s by the clock
+estimate. The direct Dell at 703.75 MHz used about 21.11 Gb/s with
+the same depth and compression setting. Both negotiated HBR3 ×4.
+The LG passed the camera pattern check at the higher rate. This
+weakens the case for a single host bandwidth ceiling. The tests used
+different router generations, software setups and observation windows.
+They cannot isolate a cable, router, transmitter or receiver fault.
