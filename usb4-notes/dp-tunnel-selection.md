@@ -379,3 +379,24 @@ For the next comparison the timing table offers full-range 8-bit and
 10-bit RGB at the same native timings without compression. Holding
 timing, lane rate and lane count fixed while changing color depth
 would separate stream payload from pixel clock more directly.
+
+## RGB depth comparison preparation
+
+The j614c lab kernel booted with the 8-bit override disabled. With
+the port empty the route was free and all nine power domain clients
+were suspended. This check covers startup only.
+
+An offline harness compiled the color parser and selection code with
+AddressSanitizer and UndefinedBehaviorSanitizer. Of 29 nonvirtual
+timings in a saved display table, 25 selected a different color ID
+with the override. Each change was from 10 to 8 bits per component
+with matching RGB encoding, range, colorimetry and transfer function.
+The alternate IDs were absent from both the unsafe and compression
+required lists. All 25 synthetic cases passed, including missing
+lists, out-of-range IDs, reversed key order and an HDR selection.
+
+For the native 703.75 MHz timing, the uncompressed clock × bits per
+pixel estimate falls from 21.11 to 16.89 Gb/s. To check whether that
+changes the observed blackouts, repeat the same full modeset at 10,
+8 and 10 bits on one connection. Verify the selected color, timing
+and compression state each time before measuring the screen.
