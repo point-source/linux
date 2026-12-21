@@ -183,3 +183,73 @@ arrival times, frame-rate rounding caused 29 timestamp warnings. The
 finer time base removed all 29 and preserved all 58 frames with both
 neighbors available to the line detector. This tests the measurement
 tool only. The earlier camera observations retain their timing limits.
+
+## Direct comparison with DP OUT control bit 8 set at startup
+
+On a fresh direct connection, build 27 set ADP_DP_CS_3 bit 8 before
+enabling DP OUT. The control read back set before the source was
+started and during the stream. The temporary kernel option was back
+at its original value before starting the source. The path, link rate,
+pixel formats and requested mode sequence matched the direct baseline.
+
+The first 14 native 30 Hz streams terminated. The fifteenth held after
+95 seconds, compared with four terminations and 27 seconds on the prior
+connection. In all 18 failed starts, the display controller reported
+termination 1.003 seconds after the second HDCP session service
+appeared, to within 0.2 ms. The next hotplug assertion followed about
+5.27 seconds later. This identifies a repeatable place to instrument.
+It does not establish why the stream terminated. The ingress counter
+briefly reached 5.25 million packets/s during failed attempts and fell
+to about 0.10 million packets/s between attempts.
+
+The held native 30 Hz stream showed no pattern reversal. Both native
+60 Hz gray fields were dark throughout, 659 camera frames in total.
+The ingress counter averaged 10.24 million packets/s across 90 samples.
+The camera detected no pattern at 3840×2160, 2560×1440 or 1920×1080
+at about 60 Hz. The repeat at native 60 Hz and return to native
+30 Hz were also dark. All 2640 camera frames across the eight gray
+measurement windows were below the luma threshold. PCIe stayed
+unauthorized and the root and DART error counts stayed at zero.
+
+## Display-only reconnect
+
+With native 30 Hz selected and video packets still flowing, the lab
+tool lowered display hotplug, waited for the transmitter to acknowledge
+zero rate and checked that video traffic had drained. It reasserted
+hotplug with the original refresh cap on the same physical connection.
+It did not reprogram clocks, toggle synchronization, rewrite adapter
+controls or recreate the Thunderbolt tunnel.
+
+The first new stream terminated with the same delay. The next held
+and the camera saw both halves of the reversing pattern. The short
+gray field had 8 dark frames out of 330. The option alone did not fix
+startup. A picture could also return with the bit still set, so the
+initial black screen cannot be attributed to that bit alone.
+
+In a longer gray test after recovery the camera saw 80 dark frames out
+of 1569, plus six possible line events. The microsecond encoder time
+base removed the mux timestamp warnings on this live test. The optical
+limits of the camera remain. Events are counted as detector candidates
+and cannot establish single-pixel faults.
+
+Re-selecting native 60 Hz still failed the pattern reversal. The
+camera measured 215 dark frames out of 329 on the gray field despite
+another 40 seconds of continuous video packet counts.
+Returning to native 30 Hz restored both visible pattern states.
+
+## Router time observations
+
+The direct first hop reported bidirectional synchronization enabled
+at both ends. The host timestamp interval was 1000 and the downstream
+interval was 16. Neither router indicated time disruption. Sequential
+read-only samples of both local time counters covered 153 seconds.
+The raw host-minus-downstream reading had a median of 7.2 ms. Reading
+the downstream configuration took a median of 108 ms, compared with
+4 ms for the host. The reads were asynchronous and the sample times
+within those reads are unknown. These data establish neither a drift
+rate nor a causal link to the image failures.
+
+For a separate startup comparison, return the output control to the
+baseline and change only the host timestamp interval before the DP
+adapters are enabled. Verify both intervals by readback on the isolated
+bidirectional path. Avoid restarting synchronization on a live link.
