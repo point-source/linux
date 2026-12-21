@@ -765,6 +765,14 @@ static inline int tb_port_write(struct tb_port *port, const void *buffer,
 
 struct tb *icm_probe(struct tb_nhi *nhi);
 struct tb *tb_probe(struct tb_nhi *nhi);
+struct tb_port *tb_dp_tunnel_output(struct tb *tb, struct tb_port *in);
+
+#if IS_ENABLED(CONFIG_USB4_KUNIT_TEST)
+struct kunit;
+
+struct tb *tb_test_alloc_domain(struct kunit *test, struct tb_switch *root,
+				struct list_head **tunnels);
+#endif
 
 extern const struct device_type tb_domain_type;
 extern const struct device_type tb_retimer_type;

@@ -12,6 +12,4 @@ static inline bool tb_apple_dp_host(struct device *dev)
 	       !strcmp(dev_name(dev->parent), "389ac0000.cio");
 }
 
-struct tb_port *tb_dp_tunnel_output(struct tb *tb, struct tb_port *in);
-
 #endif
