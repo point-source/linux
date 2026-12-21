@@ -92,4 +92,30 @@ With the bus candidate and a 2 MiB window the switch enumerated but
 the endpoint BARs could not be assigned. With 8 MiB all four received
 addresses. The original scan also assigned all four with the diagnostic
 kernel option `pci=hpbussize=8,hpmmiosize=8M`. These settings affect all PCI
-hotplug bridges and have only been tested in the guest.
+hotplug bridges. The next trial tested them on the laptop.
+
+## Hardware trial with temporary PCI reservations
+
+Lab build 26 booted with the same 128 KiB DART range and the diagnostic
+option `pci=hpbussize=8,hpmmiosize=8M`. Only the LG was connected to
+the front-left port. The original Linux boot bundle and entry were
+restored automatically 10 seconds into boot. Both matched their backups.
+
+| LG downstream port | Previously | This boot |
+| --- | --- | --- |
+| Bus range (hex) | 04–04 | 04–0b |
+| Non-prefetchable memory | 2 MiB | 8 MiB |
+| Prefetchable memory | 2 MiB | 2 MiB |
+
+Linux assigned all three hotplug ports eight bus numbers each. The
+empty dock port was suspended in D3hot. The existing legacy I/O port
+allocation warnings recurred. Both memory windows were assigned.
+
+USB4 negotiated two 20 Gb/s lanes each way. All 28 DPRX read timeouts
+preceded HPD. The first and only external modeset was 5120×2160 at
+71.998 Hz, RGB10 PQ without DSC. HBR3 stabilized at 16.48 seconds.
+The desktop confirmed the same HDR layout after login. The camera
+confirmed the two color patterns and return to the desktop.
+All 60 one-second samples showed HBR3 ×4, averaging 12.13 million
+video packets per second. DART interrupt and root error counts stayed
+at zero. The standalone PCI scan patch was absent from this build.
