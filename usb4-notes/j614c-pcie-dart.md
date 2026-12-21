@@ -355,3 +355,54 @@ stale option. It rejects an explicitly disabled option. The existing
 79 tests, eight additional guard tests and five cases with the two
 builds' actual kernel notes passed. This check is specific to the lab
 service. Hardware validation of the scoped kernel change is pending.
+
+## Direct LG budget test on build 27
+
+The j614c booted with the LG 40WP95C already connected to the front-left
+port, with no dock or physical HDMI. The lab kernel combined its existing
+display support with the scoped change from `d6f94039ab60` against
+Gravity WIP_270-thunderbolt. The previous broad cap and its boot
+option were absent.
+The live kernel notes matched the selected build.
+
+### Bandwidth accounting
+
+The log shows the LG quirk running on the first router. The video path to
+the LG and the USB3 tunnel came up automatically. The
+USB4 link negotiated two 20 Gb/s lanes in each direction. The kernel
+reported a usable budget of 36,000 Mb/s per direction.
+
+| Kernel log quantity in Mb/s, upstream / downstream | Build 26 with broad cap | Build 27 with scoped cap |
+| --- | ---: | ---: |
+| USB3 tunnel estimate including PCIe weight | 13,500 / 10,080 | 13,500 / 13,500 |
+| Available to a new DP tunnel | 22,500 / 25,920 | 22,500 / 25,920 |
+| DP tunnel consumption | 0 / 25,920 | 0 / 25,920 |
+| Available to USB3 after DP setup | 36,000 / 10,080 | 36,000 / 10,080 |
+
+Both DP adapters advertised 8,100 Mb/s per lane across four lanes.
+The scoped change preserved the original USB3 estimate while allowing
+the same downstream HBR3 budget as the earlier experiment. These are
+accounting values. This trial did not measure sustained USB throughput.
+
+### Display and login
+
+All 28 receiver read timeouts preceded the single HPD assertion at
+11.74 seconds. Receiver capabilities were read 30 ms later. The first
+and only external modeset at 13.74 seconds used timing 60 and color
+78, 5120×2160 at 71.998 Hz, 10-bit RGB PQ without DSC. The service
+reported stable HBR3 at 16.47 seconds. GNOME confirmed BT.2100 at
+57.63 seconds. There was no second external modeset, display power
+cycle after mode activation, or service restart through login.
+
+The camera confirmed both color bar orders and return to the desktop.
+During 60 one-second samples the USB4 speed, lane counts and display
+ready token stayed unchanged. The saved HDR layout remained intact.
+
+### PCIe baseline
+
+The original 16 KiB DART range and interrupt-driven hotplug were
+active. The three empty LG downstream ports had one bus each, with
+2 MiB each of non-prefetchable and prefetchable memory. Legacy I/O
+port warnings persisted. No memory window failed to allocate.
+The DART fault interrupt and all PCIe root error counters stayed at
+zero. This test covers the direct display only.
