@@ -542,6 +542,7 @@ static struct tb_tunnel *tb_find_first_usb3_tunnel(struct tb *tb,
  * @src_port: Source protocol adapter
  * @dst_port: Destination protocol adapter
  * @port: USB4 port the consumed bandwidth is calculated
+ * @max_down: Usable downstream bandwidth on this link (Mb/s)
  * @consumed_up: Consumed upstream bandwidth (Mb/s)
  * @consumed_down: Consumed downstream bandwidth (Mb/s)
  *
@@ -555,7 +556,7 @@ static struct tb_tunnel *tb_find_first_usb3_tunnel(struct tb *tb,
 static int tb_consumed_usb3_pcie_bandwidth(struct tb *tb,
 					   struct tb_port *src_port,
 					   struct tb_port *dst_port,
-					   struct tb_port *port,
+					   struct tb_port *port, int max_down,
 					   int *consumed_up,
 					   int *consumed_down)
 {
@@ -573,6 +574,9 @@ static int tb_consumed_usb3_pcie_bandwidth(struct tb *tb,
 						   consumed_down);
 		if (ret)
 			return ret;
+
+		*consumed_down = tb_dp_usb3_budget(src_port, dst_port, tunnel,
+						   max_down, *consumed_down);
 	}
 
 	/*
@@ -839,7 +843,7 @@ static int tb_available_bandwidth(struct tb *tb, struct tb_port *src_port,
 			return ret;
 
 		ret = tb_consumed_usb3_pcie_bandwidth(tb, src_port, dst_port,
-						      port, &consumed_up,
+						      port, max_down, &consumed_up,
 						      &consumed_down);
 		if (ret)
 			return ret;
