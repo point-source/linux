@@ -45,3 +45,42 @@ lab lookup function passed 47/47 on each, including a direct display,
 a different output behind a dock, an unplugged intermediate router,
 an inactive tunnel, a missing tunnel and the wrong input. These tests
 do not emulate the Apple PHY or measure physical video.
+
+## First docked video with the lab clock on build 27
+
+A temporary tool located the active output from the connection manager's
+route and checked both DP adapters, the hardware power state and the rate.
+PCIe was kept inactive. This test used the running kernel's lab display
+controls and a guarded clock sequence. It did not run the new kernel
+lookup or exercise the software USB3 estimate.
+
+The receiver capability read completed about 26 ms after HPD assertion.
+The controller selected 5120×2160 at 29.995 Hz with 10-bit RGB SDR, no DSC.
+A camera confirmed that the two sides of a color pattern changed places.
+The operator saw brief thin black horizontal lines. This was a picture
+with visible defects.
+
+The preferred real timing from the controller was 5120×2160 at 59.985 Hz.
+Ten-bit RGB at its 703.75 MHz pixel clock requires about 21.11 Gb/s before
+additional overhead. The tunnel reported HBR3 ×4 and 25.92 Gb/s consumed.
+Both hops stayed bonded, with zero PCIe root errors and DART fault
+interrupts over 90 one-second samples. The display ingress counter advanced
+at about 10.24 million packets/s. Two camera tests failed to show the
+expected pattern reversal. Returning to 30 Hz caused three stream
+terminations before the camera verified the picture again.
+
+Disabling the host's low-rate time packet source while both downstream
+links used bidirectional high-precision timing did not by itself recover
+the 60 Hz picture. Neither packet counts nor a successful modeset are
+sufficient to declare a display test successful.
+
+During a subsequent live restart of time synchronization on the first
+hop, the Apple Thunderbolt coprocessor reported an assertion. The
+restore writes were attempted, but readback timed out. Further
+configuration reads also timed out, including at the host. Testing
+stopped before any change to the second hop. Do not repeat this
+sequence on a live link. The next step is to disconnect the upstream
+cable, confirm controller teardown and start with a fresh link.
+
+These observations do not isolate a cause of the display artifacts or
+establish that the bandwidth accounting change affected the test.
