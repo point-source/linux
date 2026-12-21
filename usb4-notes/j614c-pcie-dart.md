@@ -463,3 +463,28 @@ DART fault or PCIe root error. After recovery the camera confirmed
 both pattern orders and the return to the desktop. These observations
 do not isolate the storage fault or test display stability at sustained
 USB load.
+
+### Comparison with USB bulk-only transport
+
+The same unmounted SSD and enclosure remained on the same 5 Gb/s
+LG port. The storage interface switched from UAS to bulk-only
+transport. The temporary USB storage quirk was cleared immediately
+after binding. Desktop automount remained blocked.
+
+One exclusive, read-only 4 MiB direct read at the same 8 GiB offset
+returned an I/O error after 33 seconds. Linux reported 24 SuperSpeed
+resets and four failed 1 MiB reads. The sustained test was skipped.
+The kernel logged cache synchronization failures during driver
+transitions. No filesystem was mounted or benchmark file created
+during this comparison. The SSD reconnected after UAS was restored
+and remained unmounted.
+
+The camera saw both pattern orders during the stall. All 60 one-second
+samples showed two 20 Gb/s lanes in both directions, an unchanged
+display ready token, zero DART interrupts and zero PCIe root errors.
+GNOME retained 5120×2160 at 71.998 Hz with HDR. Both display services
+kept running without a restart.
+
+The failure reproduced with both USB storage transports. This result
+does not distinguish the enclosure, cable, drive, LG hub or host USB
+path. It provides no sustained bandwidth measurement.
