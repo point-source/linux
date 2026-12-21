@@ -4,8 +4,9 @@ This experiment targets the front-left USB4 port of a j614c with a direct LG
 40WP95C router, a 40 Gb/s link, and the internal panel as primary. A physical reconnect restored 5120×2160 at 71.998 Hz, RGB 10 bpc,
 BT.2020 PQ after one automatic retry. The laptop booted with the LG
 disconnected. Boot with the cable already attached remains
-untested. A real suspend broke display detection and dock USB. Keep
-the distribution's USB4 sleep inhibitor enabled.
+untested. Automatic wake recovery worked with the LG alone in one
+test. A separate suspend with the dock attached broke display detection
+and dock USB. Keep the distribution's USB4 sleep inhibitor enabled.
 The driver uses observed register values and a fixed port mapping. Keep
 other external display routes disconnected during testing.
 
@@ -101,7 +102,7 @@ saved EDID override, 72 Hz limit, disconnected and disabled DRM output,
 exact HBR3 negotiation and continued video traffic. HPD low must drain
 traffic and produce a fresh DCP zero link-rate acknowledgment before
 rearm. There is no clock or time synchronization restart in this path.
-Offline tests cover this case with a negotiated stream.
+The second LG-only test below exercised this case on hardware.
 
 Both downstream dock USB controllers became inaccessible during resume.
 The PCI driver reported error -19 on both, even though the system counted
@@ -136,6 +137,25 @@ it requires an unchanged LG, the saved override, the owned route,
 idle DRM, no downstream dock and zero video for one second. The existing
 drain and fresh zero link-rate acknowledgment checks still apply.
 A healthy stream skips the HPD cycle.
+
+#### Automatic recovery on the second LG-only wake
+
+With the updated service, GNOME confirmed 5120×2160 at 71.998 Hz in
+BT.2100 17.0 seconds after the kernel reported suspend exit. The same
+service processes ran throughout. DCP ignored a connected callback
+during modesetting. DRM lost the display while the negotiated HBR3
+stream kept carrying video. The service detected this condition and
+cycled HPD once. DCP restored 10-bit RGB PQ at timing 60 and color 78.
+
+All 60 one-second samples held HBR3 ×4 and averaged 12.13 million video
+packets per second. A camera confirmed the color bars reversed and the
+desktop returned. Device resume failures, DART fault interrupts and
+PCIe root port error counts remained at zero.
+
+DP OUT stayed present during this test. The separate recovery for a
+rebuilt tunnel with zero video still needs a matching hardware event.
+The distribution's USB4 sleep blocker was bypassed for this single
+suspend and remained active afterward.
 
 ### Reconnecting the downstream OWC dock
 
