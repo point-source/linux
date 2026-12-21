@@ -560,3 +560,33 @@ after recovery. All 60 one-second checks showed two 20 Gb/s lanes
 in each direction and zero PCIe root errors and DART fault interrupts.
 An unmounted SSD on a separate laptop port retained its block counters.
 This run did not exercise USB storage traffic through the LG.
+
+## Rebuilt LG tunnel with the fast wake option on build 27
+
+One 138-second s2idle test with the opt-in service reproduced the
+overnight failure. The display controller failed to prepare the link.
+The LG router remained present while its DP OUT adapter disappeared
+and returned. Both runs used the same kernel and attached display.
+Times below are seconds from kernel suspend exit.
+
+| Event | Overnight baseline | Fast wake trial |
+| --- | ---: | ---: |
+| Video path activated | 3.65 | 3.65 |
+| HPD lowered | 9.59 | 5.55 |
+| HPD raised | 10.25 | 6.21 |
+| First active mode | 12.21 (30 Hz SDR) | 8.18 (72 Hz HDR) |
+| Active 72 Hz HDR mode | 16.38 | 8.18 |
+| GNOME confirmed BT.2100 | 18.01 | 12.01 |
+
+The trial kept the validated profile through one HPD cycle. Receiver
+capability reads timed out 34 times, down from 87, and completed
+24 ms after HPD went high. DP consumed 25,920 Mb/s downstream.
+The only active modeset was 5120×2160 at 71.998 Hz with 10-bit PQ
+and no DSC. These timestamps measure software events. The camera
+confirmed changing video later and did not time the first visible frame.
+
+All 60 one-second checks passed with two 20 Gb/s lanes each way,
+zero PCIe root errors and zero DART fault interrupts. The separate
+unmounted SSD's block counters were unchanged. The usual service
+was restored after the trial. One run exercised this specific failure
+path. Long sleeps and retained tunnels still need testing with the option.
