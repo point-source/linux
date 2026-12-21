@@ -1150,6 +1150,10 @@ static unsigned int max_refresh;
 module_param(max_refresh, uint, 0644);
 MODULE_PARM_DESC(max_refresh, "Hide external display modes above this refresh rate in Hz (0 = no limit)");
 
+static bool tunnel_rgb8;
+module_param(tunnel_rgb8, bool, 0644);
+MODULE_PARM_DESC(tunnel_rgb8, "Test 8-bit SDR RGB on the next lab DP tunnel modeset");
+
 enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
 				    const struct drm_display_mode *mode)
 {
@@ -1251,6 +1255,12 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	if (hdr10 && mode->hdr10_rgb.score < 0)
 		return -EINVAL;
 	color_id = hdr10 ? mode->hdr10_rgb.id : mode->color_mode_id;
+	if (!hdr10 && READ_ONCE(tunnel_rgb8) && dcp_lg_tunnel_active(dcp) &&
+	    mode->sdr_rgb8.score >= 0 && mode->sdr_rgb.score >= 0 &&
+	    color_id == mode->sdr_rgb.id && mode->sdr_rgb.depth == 10 &&
+	    mode->sdr_rgb8.colorimetry == mode->sdr_rgb.colorimetry &&
+	    mode->sdr_rgb8.range == mode->sdr_rgb.range)
+		color_id = mode->sdr_rgb8.id;
 
 	dev_info(dcp->dev,
 		 "select_mode(color:%d timing:%d) " DRM_MODE_FMT "\n",
@@ -1258,6 +1268,8 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 		 DRM_MODE_ARG(&crtc_state->mode));
 	if (hdr10)
 		cmode = &mode->hdr10_rgb;
+	else if (mode->sdr_rgb8.score >= 0 && color_id == mode->sdr_rgb8.id)
+		cmode = &mode->sdr_rgb8;
 	else if (color_id == mode->sdr_rgb.id)
 		cmode = &mode->sdr_rgb;
 	else if (color_id == mode->sdr_444.id)

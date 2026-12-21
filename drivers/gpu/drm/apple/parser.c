@@ -368,6 +368,7 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 	out->hdr10_rgb.score = -1;
 	out->sdr_444.score = -1;
 	out->sdr_rgb.score = -1;
+	out->sdr_rgb8.score = -1;
 	out->sdr.score = -1;
 	out->best.score = -1;
 	out->bootstrap.score = -1;
@@ -441,6 +442,11 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 
 		if (cmode.eotf == DCP_EOTF_SDR_GAMMA) {
 			if (cmode.pixel_encoding == DCP_COLOR_FORMAT_RGB &&
+			    cmode.dynamic_range == DCP_COLOR_YCBCR_RANGE_FULL &&
+			    cmode.depth == 8 && cmode.id <= U32_MAX)
+				fill_color_mode(&out->sdr_rgb8, &cmode);
+
+			if (cmode.pixel_encoding == DCP_COLOR_FORMAT_RGB &&
 				cmode.depth <= 10)
 				fill_color_mode(&out->sdr_rgb, &cmode);
 			else if (cmode.pixel_encoding == DCP_COLOR_FORMAT_YCBCR444 &&
@@ -468,6 +474,22 @@ static u32 calculate_clock(struct dimension *horiz, struct dimension *vert)
 	return DIV_ROUND_CLOSEST_ULL(clock >> 16, 1000);
 }
 
+/* Only use an alternate color if both exclusion lists can be checked. */
+static bool dcp_color_excluded(struct dcp_parse_ctx ctx, u32 id)
+{
+	struct iterator it;
+
+	if (!ctx.blob || iterator_begin(&ctx, &it, false))
+		return true;
+	for (; it.idx < it.len; it.idx++) {
+		s64 value;
+
+		if (parse_int_bound(&ctx, &value, 0, U32_MAX) || value == id)
+			return true;
+	}
+	return false;
+}
+
 static int parse_mode(struct dcp_parse_ctx *handle,
 		      struct dcp_display_mode *out, s64 *score, int width_mm,
 		      int height_mm, unsigned notch_height)
@@ -475,6 +497,7 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 	int ret = 0;
 	struct iterator it;
 	struct dimension horiz, vert;
+	struct dcp_parse_ctx unsafe = {}, dsc = {};
 	s64 min_vrr = 0, max_vrr = 0;
 	s64 id = -1;
 	s64 best_color_mode = -1;
@@ -499,9 +522,15 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 			ret = parse_int_bound(it.handle, &max_vrr, 0, U32_MAX);
 		else if (!strcmp(key, "ColorModes"))
 			ret = parse_color_modes(it.handle, out);
-		else if (!strcmp(key, "ID"))
+		else if (!strcmp(key, "UnsafeColorElementIDs")) {
+			unsafe = *it.handle;
+			ret = skip(it.handle);
+		} else if (!strcmp(key, "DSCRequiredColorElementIDs")) {
+			dsc = *it.handle;
+			ret = skip(it.handle);
+		} else if (!strcmp(key, "ID")) {
 			ret = parse_int(it.handle, &id);
-		else if (!strcmp(key, "IsVirtual"))
+		} else if (!strcmp(key, "IsVirtual"))
 			ret = parse_bool(it.handle, &is_virtual);
 		else if (!strcmp(key, "IsPreferred"))
 			ret = parse_bool(it.handle, &is_preferred);
@@ -526,6 +555,12 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 			     handle->dcp->connector_type == DRM_MODE_CONNECTOR_DisplayPort ||
 			     dcp_typec_managed(handle->dcp)))
 		*score |= (1L << 32);
+
+	/* Dictionary keys can arrive in any order. */
+	if (out->sdr_rgb8.score >= 0 &&
+	    (dcp_color_excluded(unsafe, out->sdr_rgb8.id) ||
+	     dcp_color_excluded(dsc, out->sdr_rgb8.id)))
+		out->sdr_rgb8.score = -1;
 
 	if (out->sdr_rgb.score >= 0)
 		best_color_mode = out->sdr_rgb.id;
