@@ -93,3 +93,78 @@ A fresh attachment is still needed to verify controller startup.
 
 These observations do not isolate a cause of the display artifacts or
 establish that the bandwidth accounting change affected the test.
+
+## Direct display comparison on build 27
+
+After unplugging the dock, the host controller restarted on the same
+boot. The same Dell connected directly at two lanes of 20 Gb/s in each
+direction with PCIe authorization still withheld. The connection manager
+selected DP OUT 10 on the first router. Both adapters reached HBR3 ×4.
+This used the temporary lab clock and route setup on build 27. It does
+not validate the new kernel interface.
+
+At 5120×2160 and 29.995 Hz the display controller reported four drops
+in hotplug detect before the fifth attempt held. The camera saw both halves
+of the reversing color pattern and intermittent dark frames. A separate
+11-second gray field had zero dark frames and no detected horizontal
+lines in 330 camera frames. This short sample cannot rule out brief
+lines like those seen with the dock.
+
+At 59.985 Hz with 10-bit RGB and no DSC, the camera briefly saw both
+pattern states. On two gray fields, 225 of 329 and 313 of 330 camera
+frames were dark. The camera test samples the center of the picture
+and counts mean 8-bit luma below 30 during the steady part of the field.
+Across 90 one-second samples the ingress counter advanced by about
+10.24 million packets/s, with no loss of bonding, PCIe root errors or
+DART fault interrupts. No display controller hotplug was logged during
+this interval. A dock is therefore unnecessary to reproduce blanking
+at native 60 Hz. That does not identify where the stream breaks down.
+
+Temporary GNOME modesets on the same trained link kept 10-bit RGB SDR
+without DSC. The receiver timing table listed the chosen color mode
+as safe without compression for all tested timings. Lower resolutions
+also showed intermittent or sustained darkness.
+
+| Mode | Pixel clock (MHz) | Dark frames / sampled frames | Ingress (M packets/s) |
+| --- | ---: | ---: | ---: |
+| 3840×2160 at 59.997 Hz | 533.250 | 332 / 332 | 7.78 |
+| 2560×1440 at 59.951 Hz | 241.500 | 37 / 332 | 3.63 |
+| 5120×2160 at 59.985 Hz, repeat | 703.750 | 297 / 331 | 10.24 |
+| 1920×1080 at 59.940 Hz | 148.352 | 6 / 330 | 2.14 |
+| 5120×2160 at 29.995 Hz, return | 347.000 | 7 / 330 | 5.25 |
+
+The operator reports intermittent thin horizontal black lines, apparently
+one pixel tall, throughout the tests, including the direct connection.
+The coarse gray-field test can miss these. A 1080-row camera looking at a
+2160-row display can miss a single display row or a brief event.
+Treat the line artifacts and longer blackouts as separate observations.
+
+Two longer gray fields at native 30 Hz used a detector that compared
+each row across 16 strips with nearby rows and adjacent frames. It
+flagged 3 and 8 possible transient lines. Most were near the bottom of
+the camera crop. These candidates cannot establish line height
+or the event rate. The second run had repeated camera mux timestamps.
+The comparison used host arrival times and cannot establish frame-level
+synchronization.
+
+AUX counter changes occurred about every 11.5 to 11.8 seconds within
+these samples. Neither the candidate lines nor the longer blackouts
+consistently coincided with them. All 696 quarter-second intervals in
+the observation windows showed advancing ingress counters at roughly
+5.25 million packets/s. Such averages cannot exclude short disruptions,
+clock drift or a failure after the ingress counter.
+
+## What to isolate next
+
+In a clean-room configuration trace of the docked path, the connection
+manager set bit 8 in the DP OUT adapter's ADP_DP_CS_3 before enabling
+the adapter. In the direct Linux trial that bit read clear during video.
+The observation does not establish what the bit does, whether it persists,
+or whether it matters to this failure. The direct router is Thunderbolt 3.
+The new lab kernel's first-hop USB4 timing condition does not cover it.
+
+A useful control would change only the pre-enable setting on a fresh
+connection. Keep the display, cable, source clock sequence and mode order
+fixed. Check the write and readback separately and repeat the baseline
+to account for variation between connections. Do not change timing on
+a running link or derive a monitor-specific default from this comparison.
