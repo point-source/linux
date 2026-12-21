@@ -91,6 +91,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/pm_wakeup.h>
 #include <linux/reset.h>
+#include <linux/soc/apple/cio4.h>
 #include <linux/soc/apple/rtkit.h>
 #include <linux/soc/apple/tunable.h>
 #include <linux/spinlock.h>
@@ -695,10 +696,133 @@ static const struct of_device_id apple_nhi_match[] = {
 };
 MODULE_DEVICE_TABLE(of, apple_nhi_match);
 
+#if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
+static bool dp_lab;
+module_param(dp_lab, bool, 0444);
+MODULE_PARM_DESC(dp_lab, "Enable the j614c front-left DP tunnel clock experiment");
+
+static bool apple_dp_host(struct device *dev)
+{
+	return dp_lab && of_machine_is_compatible("apple,j614c") &&
+	       !strcmp(dev_name(dev), "389f00000.nhi") && dev->parent &&
+	       !strcmp(dev_name(dev->parent), "389ac0000.cio");
+}
+
+static int apple_dp_port(struct tb_port *port)
+{
+	u32 val, mask = ADP_DP_CS_0_AE | ADP_DP_CS_0_VE;
+	int ret;
+
+	if (port->cap_adap <= 0)
+		return -ENODEV;
+	ret = tb_port_read(port, &val, TB_CFG_PORT, port->cap_adap + ADP_DP_CS_0, 1);
+	if (ret)
+		return ret;
+	if ((val & mask) != mask || FIELD_GET(ADP_DP_CS_0_VIDEO_HOPID_MASK, val) != 9)
+		return -ENOLINK;
+	return 0;
+}
+
+static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step)
+{
+	struct dev_pm_domain_list *pds = anhi->acio->pd_list;
+	struct tb_switch *root = anhi->tb->root_switch;
+	struct tb_port *in, *out;
+	u32 cap, common;
+	int ret, i;
+
+	/* Port 5 is physically wired to DP IN 0 on this controller. */
+	if (!apple_dp_host(anhi->tb->nhi->dev) || !root ||
+	    root->is_unplugged || root->config.max_port_number < 5)
+		return -ENODEV;
+
+	if (!pds || pds->num_pds != 4)
+		return -EHOSTDOWN;
+	for (i = 0; i < pds->num_pds; i++)
+		if (!pds->pd_links[i] || !pm_runtime_active(pds->pd_devs[i]))
+			return -EHOSTDOWN;
+
+	in = &root->ports[5];
+	out = tb_dp_tunnel_output(anhi->tb, in);
+	if (!out)
+		return -ENODEV;
+	ret = apple_dp_port(out);
+	if (ret)
+		return ret;
+	ret = apple_dp_port(in);
+	if (ret)
+		return ret;
+	ret = tb_port_read(in, &cap, TB_CFG_PORT, in->cap_adap + DP_REMOTE_CAP, 1);
+	if (ret)
+		return ret;
+	if (FIELD_GET(DP_COMMON_CAP_LANES_MASK, cap) != DP_COMMON_CAP_4_LANES ||
+	    cap & (DP_COMMON_CAP_UHBR10 | DP_COMMON_CAP_UHBR13_5 | DP_COMMON_CAP_UHBR20))
+		return -ERANGE;
+	cap = FIELD_GET(DP_COMMON_CAP_RATE_MASK, cap);
+	if (cap != DP_COMMON_CAP_RATE_HBR3 && cap != DP_COMMON_CAP_RATE_HBR2)
+		return -ERANGE;
+	ret = tb_port_read(in, &common, TB_CFG_PORT, in->cap_adap + DP_COMMON_CAP, 1);
+	if (ret)
+		return ret;
+	if (step != APPLE_DP_REARM && (common & DP_COMMON_CAP_DPRX_DONE))
+		return -EALREADY;
+
+	return apple_cio4_dp_prepare(step, cap == DP_COMMON_CAP_RATE_HBR3);
+}
+
+static ssize_t dp_prepare_store(struct device *dev, struct device_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct apple_nhi *anhi = dev_get_drvdata(dev);
+	enum apple_dp_step step;
+	int ret;
+
+	if (sysfs_streq(buf, "arm"))
+		step = APPLE_DP_ARM;
+	else if (sysfs_streq(buf, "clock"))
+		step = APPLE_DP_CLOCK;
+	else if (sysfs_streq(buf, "rearm"))
+		step = APPLE_DP_REARM;
+	else
+		return -EINVAL;
+
+	/* dev_groups is removed before NHI teardown and ACIO power-off. */
+	if (!mutex_trylock(&anhi->tb->lock))
+		return -EBUSY;
+	ret = apple_dp_link(anhi, step);
+	mutex_unlock(&anhi->tb->lock);
+	if (ret)
+		return ret;
+	return count;
+}
+static DEVICE_ATTR_WO(dp_prepare);
+
+static umode_t apple_dp_visible(struct kobject *kobj, struct attribute *attr, int n)
+{
+	return apple_dp_host(kobj_to_dev(kobj)) ? attr->mode : 0;
+}
+
+static struct attribute *apple_dp_attrs[] = {
+	&dev_attr_dp_prepare.attr, NULL
+};
+
+static const struct attribute_group apple_dp_group = {
+	.attrs = apple_dp_attrs,
+	.is_visible = apple_dp_visible,
+};
+
+static const struct attribute_group *apple_dp_groups[] = {
+	&apple_dp_group, NULL
+};
+#else
+#define apple_dp_groups NULL
+#endif
+
 static struct platform_driver apple_nhi_driver = {
 	.driver = {
 		.name = "thunderbolt-apple-nhi",
 		.of_match_table = apple_nhi_match,
+		.dev_groups = apple_dp_groups,
 		.pm = pm_sleep_ptr(&apple_nhi_pm_ops),
 	},
 	.probe = apple_nhi_probe,
