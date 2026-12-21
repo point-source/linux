@@ -81,20 +81,25 @@ after HPD high. The service then waited another 13 seconds before
 restarting time synchronization. The default still uses that full
 observation window.
 
-For a direct LG lab trial, setting `LG_EARLY_RETRY=1` in the link
-service adds one checkpoint after ten polls on the first HPD only.
-It requires the negotiated HBR3 state, no downstream dock, no video
-packets for one second, an isolated termination in the journal and
-another quiet sample. The usual retry checks run again, including
-a fresh journal read before resynchronization. There is still only
-one retry. The checkpoint does not run on the retained route wake
+The first opt-in trial required zero counted packets. It did not
+take the early retry on physical reconnect. The ordinary retry restored
+HDR in 33.0 seconds from link setup. That version did not log which
+condition blocked the early retry. A separate stalled first stream
+on build 25 had counted 29,891 packets in 300 ms.
+
+Setting `LG_EARLY_RETRY=1` in the link service now adds one checkpoint
+after ten polls on the first HPD only. On an otherwise eligible direct
+HBR3 link it checks the journal for an isolated termination and logs
+the traffic counts. Three consecutive 300 ms samples must each stay
+below the existing 60,000 packet stall threshold. The service rechecks
+the link and downstream dock state. The usual retry checks run again,
+including a fresh journal read before resynchronization. There is still
+only one retry. The checkpoint does not run on the retained route wake
 or on the HPD cycle that retrains an existing route.
 
-Offline tests cover slow starts, returning traffic, a dock appearing,
-a changed event history and a missing journal. The recorded startup
-events on both builds passed the event filter at six seconds. That
-check cannot establish how the monitor will respond to earlier
-retraining. Hardware results are pending.
+Offline tests cover slow starts, residual packets, returning traffic,
+a dock appearing, a changed event history and a missing journal.
+Hardware results for the revised checkpoint are pending.
 
 ### Physical reconnect on build 25
 

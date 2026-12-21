@@ -322,10 +322,7 @@ class Link:
             # deadline. Leave slow starts and all subsequent HPDs alone.
             if (poll == 10 and allow_retry and not good and self.rate == 3
                     and os.environ.get('LG_EARLY_RETRY') == '1'
-                    and dock_instance(self.ident) is None
-                    and self.check() == 0xab402334 and self.traffic(1) == 0
-                    and self.early_candidate(since) and self.traffic() == 0
-                    and dock_instance(self.ident) is None):
+                    and self.early_candidate(since)):
                 print('Detected early termination of the first LG stream')
                 return self.recover_first(since)
         if allow_retry and self.traffic() < 60000:
@@ -333,12 +330,29 @@ class Link:
         raise RuntimeError('no stable video')
 
     def early_candidate(self, since):
-        # Journal delivery may lag the kernel. Missing evidence at this
-        # checkpoint must not prevent a slow display from coming up.
-        try:
-            return self.first_ended(since)
-        except (OSError, subprocess.SubprocessError):
+        if dock_instance(self.ident) is not None or self.check() != 0xab402334:
+            print('Early retry skipped: topology or link state')
             return False
+        try:
+            if not self.first_ended(since):
+                print('Early retry skipped: no isolated stream termination')
+                return False
+        except (OSError, subprocess.SubprocessError):
+            print('Early retry skipped: no journal evidence')
+            return False
+        # Use the same counter and 300 ms threshold as resync(). A
+        # terminated first stream can still count about 30k packets.
+        samples = []
+        for _ in range(3):
+            samples.append(self.traffic())
+            if samples[-1] >= 60000:
+                print('Early retry skipped: traffic in 300 ms samples', samples)
+                return False
+        if dock_instance(self.ident) is not None or self.check() != 0xab402334:
+            print('Early retry skipped: topology or link changed')
+            return False
+        print('Early retry traffic in 300 ms samples', samples)
+        return True
 
     def first_ended(self, since):
         events = subprocess.check_output(['/usr/bin/journalctl', '-kb', '-o', 'cat',

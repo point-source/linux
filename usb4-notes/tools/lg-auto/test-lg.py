@@ -427,7 +427,7 @@ class TestLink(unittest.TestCase):
         self.assertFalse(self.writes)
         self.assertNotIn('nohpd', self.order)
 
-    def slow_start(self, *, enabled=True, initial=True, traffic=(0, 0), ended=True):
+    def slow_start(self, *, enabled=True, initial=True, traffic=(0, 0, 0), ended=True):
         self.link.stream = Mock(side_effect=[False] * 10 + [True] * 4)
         self.link.traffic = Mock(side_effect=traffic)
         self.link.first_ended = Mock(return_value=ended)
@@ -457,20 +457,34 @@ class TestLink(unittest.TestCase):
         self.slow_start()
 
     def test_early_retry_incomplete_history(self):
-        self.slow_start(ended=False, traffic=(0,))
+        self.slow_start(ended=False, traffic=())
 
     def test_early_retry_no_journal(self):
         from subprocess import CalledProcessError
+        self.link.connect()
         with patch('subprocess.check_output', side_effect=CalledProcessError(1, 'journalctl')):
             self.assertFalse(self.link.early_candidate('10'))
 
-    def test_early_retry_any_traffic(self):
-        self.slow_start(traffic=(1,))
-        self.link.first_ended.assert_not_called()
+    def test_early_retry_stall_limit(self):
+        self.slow_start(traffic=(60000,))
 
     def test_early_retry_traffic_returned(self):
-        self.slow_start(traffic=(0, 1))
+        self.slow_start(traffic=(29891, 0, 3655116))
         self.link.first_ended.assert_called_once()
+
+    def test_early_retry_residual_packets(self):
+        self.link.connect()
+        self.link.traffic = Mock(side_effect=[29891, 30000, 59999])
+        self.link.first_ended = Mock(return_value=True)
+        self.assertTrue(self.link.early_candidate('10'))
+        self.assertEqual(self.link.traffic.call_count, 3)
+
+    def test_early_retry_lost_training(self):
+        self.link.connect()
+        self.link.check = Mock(side_effect=[0xab402334, 0x0d402334])
+        self.link.traffic = Mock(return_value=0)
+        self.link.first_ended = Mock(return_value=True)
+        self.assertFalse(self.link.early_candidate('10'))
 
     @patch.dict('os.environ', LG_EARLY_RETRY='0')
     def test_recover_once(self):
