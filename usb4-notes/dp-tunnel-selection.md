@@ -505,3 +505,62 @@ The LG passed the camera pattern check at the higher rate. This
 weakens the case for a single host bandwidth ceiling. The tests used
 different router generations, software setups and observation windows.
 They cannot isolate a cable, router, transmitter or receiver fault.
+
+## What the existing Dell captures can test
+
+The USB-IF [clock restoration overview](https://www.usb.org/sites/default/files/D2T1-3%20-%20USB4%20Time%20Sync%20-%20Host%20Interface%20-%20CM%20-%20TBT3.pdf#page=15)
+explains why packet counts are insufficient. The receiving adapter
+needs a time reference to reconstruct the source link clock.
+Configuration readback cannot verify clock recovery at the output.
+
+The known-good macOS run 50 used the OWC dock and the Dell.
+The display controller reported the same 703.75 MHz, 5280 × 2222
+timing, color selection, 10-bit depth and disabled compression as
+Linux at native 60 Hz. That narrows the search beyond mode selection.
+
+In the docked configuration traffic from runs 33, 49 and 50, the
+connection manager programmed both downstream routers. Their time
+packet intervals went from 0 to 16, the frequency measurement window
+from 32 to 800 and the four averaging fields from 4 to 8. Only run 50
+is used here as the reference for a working picture. Host interval
+reads returned 0.
+
+On the fresh direct Linux attachment the Thunderbolt 3 router already
+reported bidirectional HiFi at discovery. The lab kernel can skip
+reconfiguration when current and requested modes agree. Its Apple
+first-hop timing rule applies only to USB4 routers. The direct Dell
+read back interval 16, window 800 and all four averages at 8.
+The host interval was 1000. An earlier test changing that interval
+alone still had blackouts. The docked trace cannot establish the
+correct direct startup sequence.
+
+A useful next reference would capture the same direct connection,
+starting before attachment and continuing through stable native 60 Hz.
+Compare router initialization and adapter enable order, the negotiated
+DP capabilities and display-controller timing with a verified picture.
+Keep synchronization untouched on a live connection.
+
+## Fresh direct attachment at 29.995 Hz
+
+The test reversed depth order on the same cable. Each sample again
+used the 347 MHz native timing after a 10-bit 59.985 Hz transition.
+Each gray-field window was 56.8 seconds.
+
+| Bits per component | Dark samples | Estimated seconds dark | Possible line events | Mean video ingress (M packets/s) |
+| --- | ---: | ---: | ---: | ---: |
+| 8 | 36 / 1,586 | 1.77 | 1 | 4.213 |
+| 10 | 37 / 1,595 | 1.82 | 1 | 5.250 |
+| 8 repeat | 29 / 1,614 | 1.49 | 1 | 4.213 |
+
+All three runs had blackouts and one possible horizontal line each.
+The 10-bit sample was within 0.06 seconds of the first 8-bit sample
+despite a 25% increase in packet rate. The larger improvement from
+the previous connection did not reproduce. Keep the default depth
+selection unchanged.
+
+The controller dropped hotplug twice at startup. A single FIFO
+message with zero clocks preceded the first modeset. No such events
+appeared during the three steady measurement windows. The ingress
+counter advanced in all 684 sampled intervals and each pair of AUX
+counters agreed. Both directions remained bonded at two 20 Gb/s
+lanes and the DP link remained at HBR3 ×4.
