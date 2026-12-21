@@ -238,3 +238,26 @@ check. Negotiated USB4 rates, lane counts and the display service's
 ready token stayed unchanged. DART and PCIe root error counters stayed
 at zero. Observations used kernel logs and cached PCI resources, without
 reading bridge bus numbers from sysfs or polling DP registers manually.
+
+### First downstream attachment with polling
+
+The OWC dock was connected to the LG with no storage attached. PCIe
+hotplug reported card presence and link up 454 ms after the tunnel's
+upstream path activated. The previously empty port resumed to D0.
+Enumeration preceded the display service's four-second fallback and
+the service logged no bridge wake or HPD retry.
+
+The switch received buses 05–0b inside the LG's 04–0b reservation.
+Both xHCI controllers bound and registered four USB buses. Intel
+Ethernet negotiated 1 Gb/s full duplex 3.40 seconds after path
+activation. The USB Ethernet adapter registered without carrier.
+FireWire remained unbound. Legacy I/O allocation warnings continued,
+including the Intel adapter's I/O BAR. Memory BARs were assigned.
+
+All 300 one-second samples showed two 20 Gb/s lanes in each direction
+on both links and Intel carrier with zero RX and TX errors. Packet
+counts advanced in both directions. All four polling threads ran.
+The DART interrupt and PCIe root error counters stayed at zero. The
+camera confirmed both color patterns and GNOME retained 72 Hz HDR.
+There was no spontaneous disconnect in this interval. This single
+attachment does not establish the cause of the earlier link losses.
