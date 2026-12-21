@@ -710,11 +710,24 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 {
 	struct apple_dcp *dcp = dcp_ptr;
 	struct apple_connector *connector = dcp->connector;
+	bool modesetting;
 
 	if (dcp->main_display || dcp_retirement_logically_off(dcp))
 		return;
 
-	if (dcp->during_modeset) {
+	scoped_guard(spinlock_irqsave, &dcp->lg_hpd_lock) {
+		modesetting = dcp->during_modeset;
+		if (dcp->lg_hpd == DCP_LG_RESUMING ||
+		    dcp->lg_hpd == DCP_LG_CONNECT_PENDING) {
+			/* A negative edge cancels any pending positive edge. */
+			if (modesetting && connected) {
+				WRITE_ONCE(dcp->lg_hpd, DCP_LG_CONNECT_PENDING);
+				return;
+			}
+			WRITE_ONCE(dcp->lg_hpd, DCP_LG_ASSERTED);
+		}
+	}
+	if (modesetting) {
 		dev_info(dcp->dev,
 			 "cb_hotplug() ignored during modeset connected:%llu\n",
 			 connected);
@@ -835,17 +848,34 @@ void dcp_host_set_mode_flags(void *dcp_ptr, s32 during_modeset, s32 valid_mode,
 			     s32 use_timestamps)
 {
 	struct apple_dcp *dcp = dcp_ptr;
+	bool notify = false;
 
-	if (during_modeset >= 0)
-		dcp->during_modeset = !!during_modeset;
-	if (valid_mode >= 0)
-		dcp->valid_mode = !!valid_mode;
+	scoped_guard(spinlock_irqsave, &dcp->lg_hpd_lock) {
+		if (during_modeset >= 0)
+			dcp->during_modeset = !!during_modeset;
+		if (valid_mode >= 0)
+			dcp->valid_mode = !!valid_mode;
+		if (!during_modeset && (dcp->lg_hpd == DCP_LG_CONNECT_PENDING ||
+				       dcp->lg_hpd == DCP_LG_RESUMING)) {
+			if (dcp->lg_hpd == DCP_LG_CONNECT_PENDING && valid_mode == 1 &&
+			    !dcp->crashed && !dcp->unbinding && dcp->connector &&
+			    !dcp->connector->connected) {
+				dcp->connector->connected = true;
+				notify = true;
+			}
+			WRITE_ONCE(dcp->lg_hpd, DCP_LG_ASSERTED);
+		}
+	}
 	if (vrr_active >= 0)
 		dcp->vrr_active = !!vrr_active;
 	if (clear_present_ticks)
 		WRITE_ONCE(dcp->last_fw_present_ticks, 0);
 	if (use_timestamps >= 0)
 		dcp->use_timestamps = !!use_timestamps;
+	if (notify) {
+		dev_info(dcp->dev, "LG tunnel connected during resume modeset\n");
+		schedule_work(&dcp->connector->hotplug_wq);
+	}
 }
 
 void dcp_host_set_modeset_blank(void *dcp_ptr, u32 swap_id, bool valid)

@@ -180,6 +180,34 @@ two distinct wake conditions once each. They do not establish a sleep
 duration threshold. Each suspend used a one-time bypass of the USB4
 sleep blocker, which remained enabled afterward.
 
+### Experimental kernel wake handling in build 26
+
+On the j614c, the lab route uses the same DCP as the physical HDMI
+socket. The two LG-only wake logs both showed the socket reporting
+disconnected. On the wake with live video, the display controller
+also sent a positive hotplug callback during the modeset, which the
+driver discarded.
+
+The new experiment requires `appledrm.lg_tunnel_wake=1` at boot.
+The option defaults off. It applies to the external DCP on this board
+after the lab route request and HPD assertion succeed with PHY bypass
+enabled and the HDMI socket empty. Keep the physical HDMI cable out.
+While the lab route is active, the fixed socket no longer controls
+link teardown. Suspend still invalidates the DRM connection because
+a cable can be removed during sleep.
+
+A positive callback during the resume modeset is held until that
+modeset succeeds. A negative callback, HPD low or a failed modeset
+cancels the deferred connection. The existing service remains available
+when the DP adapter disappears and the tunnel needs retraining.
+
+The kernel compiled and the callback logic was exercised with simulated
+events. Hardware validation is pending. On wake with retained video,
+look for the kernel message `LG tunnel connected during resume modeset`,
+the existing LG session returning to 72 Hz PQ and no service HPD cycle.
+Compare against the 17-second recovery above. A wake that rebuilds the
+DP tunnel is a separate case.
+
 ### Reconnecting the downstream OWC dock
 
 Disconnecting just the dock after the failed resume left the LG streaming.

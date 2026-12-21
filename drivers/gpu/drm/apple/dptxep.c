@@ -5,6 +5,7 @@
 #include <linux/completion.h>
 #include <linux/phy/phy.h>
 #include <linux/delay.h>
+#include <linux/gpio/consumer.h>
 #include <linux/moduleparam.h>
 #include <linux/of.h>
 
@@ -846,6 +847,31 @@ static int dptxport_raw_conn_call(struct apple_epic_service *service, u32 cmdno,
 	return ret;
 }
 
+static bool lg_tunnel_wake;
+module_param(lg_tunnel_wake, bool, 0444);
+MODULE_PARM_DESC(lg_tunnel_wake, "Use DCP hotplug on the j614c LG test route across sleep");
+
+/*
+ * This DCP normally uses the fixed HDMI GPIO. Only a successful lab HPD
+ * assertion on the LG route can transfer ownership to the tunnel.
+ */
+static void dptx_lg_set_hpd(struct apple_dcp *dcp, bool on)
+{
+	unsigned long flags;
+
+	if (!lg_tunnel_wake)
+		return;
+	if (on && (!dcp->lg_display_requested || !READ_ONCE(dptx_bypass_phy) ||
+		   !of_machine_is_compatible("apple,j614c") ||
+		   strcmp(dev_name(dcp->dev), "3a2e00000.dcp") ||
+		   !dcp->hdmi_hpd || gpiod_get_value_cansleep(dcp->hdmi_hpd) != 0))
+		return;
+
+	spin_lock_irqsave(&dcp->lg_hpd_lock, flags);
+	WRITE_ONCE(dcp->lg_hpd, on ? DCP_LG_ASSERTED : DCP_LG_OFF);
+	spin_unlock_irqrestore(&dcp->lg_hpd_lock, flags);
+}
+
 static ssize_t dptx_tunnel_test_store(struct device *dev,
 				      struct device_attribute *attr,
 				      const char *buf, size_t count)
@@ -863,7 +889,11 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 	if (sysfs_streq(buf, "hpd") || sysfs_streq(buf, "nohpd")) {
 		bool on = sysfs_streq(buf, "hpd");
 
+		if (!on)
+			dptx_lg_set_hpd(dcp, false);
 		ret = dptxport_set_hpd(service, on);
+		if (!ret && on)
+			dptx_lg_set_hpd(dcp, true);
 		dev_info(dev, "dptx_tunnel_test: setHPD(%d) -> %d\n", on, ret);
 		goto out;
 	}
@@ -877,6 +907,8 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 		ret = -EINVAL;
 		goto out;
 	}
+	dcp->lg_display_requested = false;
+	dptx_lg_set_hpd(dcp, false);
 	ret = dptxport_raw_conn_call(service, 12, vword, target, 0x30);
 	if (ret)
 		goto out;
@@ -884,6 +916,9 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 	if (ret)
 		goto out;
 	ret = dptxport_request_display(service);
+	if (!ret && lg_tunnel_wake && vword == 0x2101 &&
+	    cword == 0x170a2101 && target == 0x8011)
+		dcp->lg_display_requested = true;
 	dev_info(dev, "dptx_tunnel_test: requestDisplay -> %d\n", ret);
 out:
 	mutex_unlock(&dcp->hpd_mutex);
