@@ -204,8 +204,33 @@ class Link:
                 time.sleep(.1)
         raise RuntimeError('domain busy')
 
+    def before_hpd(self):
+        # A fresh, untrained direct link is the only candidate. Use the
+        # existing requestDisplay settling interval to observe the counter.
+        def isolated():
+            return (dock_instance(self.ident) is None
+                    and read(tb / self.ident.split('.')[0] / 'usb4_port3/link') == 'none'
+                    and state() == idle and not ready.exists() and not saved.exists()
+                    and read(drm / 'max_refresh') == '30'
+                    and not (base / 'edid_override').read_bytes())
+
+        if (self.rate != 3 or os.environ.get('LG_START_SYNC') != '1'
+                or self.check() != 0x0d402334 or not isolated()):
+            time.sleep(.3)
+            return
+        packets = self.traffic()
+        print('Pre-HPD 300 ms packet count', packets)
+        if packets or self.check() != 0x0d402334 or not isolated():
+            return
+        self.pulse(0x0d402334, isolated)
+
     def resync(self):
-        # Lab workaround for a terminated first HBR3 stream on the LG.
+        require(self.check() == 0xab402334 and self.traffic() < 60000,
+                'not an idle HBR3 stream')
+        self.pulse(0xab402334)
+
+    def pulse(self, common, isolated=None):
+        # Only the owned LG route may change time synchronization.
         # Pin both port files before checking the router one last time.
         # No PLL, rate, TS packet interval or direction changes.
         root = self.src.parent.parent
@@ -213,8 +238,7 @@ class Link:
         require(read(owner) == self.ident and read(xb) == route and
                 read(drm / 'dptx_bypass_phy') == 'Y' and not ready.exists(),
                 'not an owned first stream')
-        require(self.check() == 0xab402334 and self.traffic() < 60000,
-                'not an idle HBR3 stream')
+        require(self.check() == common, 'LG changed before TMU checks')
         require(registers(root / 'regs')[30] >> 16 == 0 and
                 registers(self.dst / 'regs')[30] >> 16 == 16,
                 'unexpected TMU packet intervals')
@@ -238,8 +262,13 @@ class Link:
                 require(os.write(fd, data) == len(data), 'short TMU write')
                 require(registers(port)[offset] == target, 'TMU readback failed')
 
-            require(self.check() == 0xab402334, 'LG changed before TMU restart')
-            print('Restarting time synchronization on the stalled LG link')
+            require(self.check() == common and read(owner) == self.ident and
+                    read(xb) == route and not ready.exists(), 'LG changed before TMU restart')
+            if isolated is not None:
+                require(isolated(), 'LG no longer isolated before HPD')
+                print('Restarting time synchronization before initial LG HPD')
+            else:
+                print('Restarting time synchronization on the stalled LG link')
             touched = []
             try:
                 for entry in fds:
@@ -251,7 +280,8 @@ class Link:
                 with contextlib.ExitStack() as restore:
                     for entry in reversed(touched):
                         restore.callback(set_dts, entry, False)
-        require(self.check() == 0xab402334, 'LG changed during TMU restart')
+        require(self.check() == common and (isolated is None or isolated()),
+                'LG changed during TMU restart')
 
     def retry(self, *, requested=False, orphaned=False):
         require(read(xb) == route and read(drm / 'dptx_bypass_phy') == 'Y',
@@ -390,7 +420,7 @@ class Link:
             require(read(xb) == route, 'route failed')
             self.check()
             write(dcp, '2101 170a2101 8011')
-            time.sleep(.3)
+            self.before_hpd()
             self.start(True)
 
     def expose(self):

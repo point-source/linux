@@ -74,6 +74,28 @@ Reject repeated HPD transitions, timeouts, link preparation failures
 and in-stream FIFO errors. A service restart during a failed initial
 connection can check that history from the time it claimed the route.
 
+### Restarting time synchronization before the first HPD
+
+On two consecutive build 26 reconnects, the first 30 Hz stream ended
+about 1.09 seconds after the modeset. Both recovered after restarting
+time synchronization and cycling HPD. The lab option `LG_START_SYNC=1`
+tests whether the same synchronization step can prevent that failure.
+
+On a direct, idle, untrained HBR3 route the service uses the existing
+300 ms interval after the display request to check for zero packets.
+It checks ownership, the LG and both adapters, the empty downstream
+port, the route and TMU configuration before toggling DTS at both
+ends. It retains the original file descriptors for restoration.
+This is the same lab debugfs operation used on a stalled first stream.
+The previous single retry remains available if the stream terminates.
+
+With the original three-second clock delay, one physical reconnect
+reached 5120×2160 at 71.998 Hz in BT.2100 in 11.20 seconds from setup.
+There was one HPD assertion, no stream termination and no retry.
+All 60 HBR3 ×4 samples passed and the camera confirmed the reversing
+bars. This is evidence for the sequence on this device. It does not
+isolate the effect of the small extra delay involved in the TMU access.
+
 ### Optional earlier retry during initial setup
 
 On builds 25 and 26 the first stream terminated about 3.1 seconds

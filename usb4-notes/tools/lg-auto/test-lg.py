@@ -87,6 +87,74 @@ class TestLink(unittest.TestCase):
         self.writes.append((offset, value))
         return len(data)
 
+    def prepare_sync(self):
+        self.common = 0x0d402334
+        count = self.link.count
+        self.link.count = lambda: count() if self.connected else 0
+        self.port = self.g['tb'] / '4-1/usb4_port3/link'
+        self.port.parent.mkdir(parents=True, exist_ok=True)
+        self.port.write_text('none')
+
+    @patch.dict('os.environ', LG_START_SYNC='1')
+    def test_sync_before_hpd(self):
+        self.prepare_sync()
+        def checked_write(fd, data):
+            self.assertNotIn('hpd', self.order)
+            self.assertIn('2101 170a2101 8011', self.order)
+            return self.write_tmu(fd, data)
+        with patch('os.write', checked_write):
+            self.link.connect()
+        self.assertEqual(self.writes, [(15, 2), (16, 0x100002), (15, 0), (16, 0x100000)])
+        self.assertEqual(self.order.count('hpd'), 1)
+
+    @patch.dict('os.environ', LG_START_SYNC='0')
+    def test_sync_default_off(self):
+        self.prepare_sync()
+        with patch('os.write', self.write_tmu):
+            self.link.connect()
+        self.assertFalse(self.writes)
+
+    @patch.dict('os.environ', LG_START_SYNC='1')
+    def test_sync_dock(self):
+        self.prepare_sync()
+        self.port.write_text('usb4')
+        with patch('os.write', self.write_tmu):
+            self.link.connect()
+        self.assertFalse(self.writes)
+
+    @patch.dict('os.environ', LG_START_SYNC='1')
+    def test_sync_traffic(self):
+        count = self.link.count
+        self.prepare_sync()
+        self.link.count = count
+        with patch('os.write', self.write_tmu):
+            self.link.connect()
+        self.assertFalse(self.writes)
+
+    @patch.dict('os.environ', LG_START_SYNC='1')
+    def test_sync_dock_arrives(self):
+        self.prepare_sync()
+        self.g['dock_instance'] = Mock(side_effect=[None, None, self.token])
+        with patch('os.write', self.write_tmu), self.assertRaisesRegex(RuntimeError, 'isolated'):
+            self.link.connect()
+        self.assertFalse(self.writes)
+        self.assertNotIn('hpd', self.order)
+
+    @patch.dict('os.environ', LG_START_SYNC='1', LG_EARLY_RETRY='1')
+    def test_sync_fallback(self):
+        self.prepare_sync()
+        count = self.link.count
+        self.link.count = lambda: count() if 'rearm' in self.order else 0
+        history = 'setHPD(1) -> 0\nmode_set_gated\nIOAVVideoInterface terminated'
+        logs = [history, history, ' in=' + '0' * 40]
+        with patch('subprocess.check_output', side_effect=logs), patch('os.write', self.write_tmu):
+            self.link.connect()
+        self.assertEqual(self.order.count('hpd'), 2)
+        self.assertEqual(self.order.count('nohpd'), 1)
+        self.assertEqual(self.order.count('arm'), 1)
+        self.assertEqual(self.order.count('rearm'), 1)
+        self.assertEqual(len(self.writes), 8)
+
     def test_hotplug_and_release(self):
         self.link.connect()
         self.link.expose()
