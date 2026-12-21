@@ -79,8 +79,17 @@ hop, the Apple Thunderbolt coprocessor reported an assertion. The
 restore writes were attempted, but readback timed out. Further
 configuration reads also timed out, including at the host. Testing
 stopped before any change to the second hop. Do not repeat this
-sequence on a live link. The next step is to disconnect the upstream
-cable, confirm controller teardown and start with a fresh link.
+sequence on a live link.
+
+Unplugging the upstream cable removed both routers, the Thunderbolt
+domain and the PCIe root. The coprocessor failed to acknowledge shutdown.
+Linux continued teardown and all four controller and five PHY power
+domain clients reported suspended.
+
+The display controller still reported an active connector after unplug.
+Lowering HPD released the display route. The original display settings
+and automatic authorization policy were restored without a reboot.
+A fresh attachment is still needed to verify controller startup.
 
 These observations do not isolate a cause of the display artifacts or
 establish that the bandwidth accounting change affected the test.
