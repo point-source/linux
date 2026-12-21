@@ -110,6 +110,103 @@ class TestLink(unittest.TestCase):
         self.g['resume'](self.link)
         self.assertEqual(self.order, [self.token + ' 10'])
 
+    def setup_dock(self):
+        self.link.connect()
+        self.link.expose()
+        self.order.clear()
+        g = self.g
+        g['tb'] = g['run'] / 'tb'
+        dock = g['tb'] / '4-301'
+        dock.mkdir(parents=True)
+        for k, v in dict(vendor='0x5a', device='0xde16', authorized='1').items():
+            (dock / k).write_text(v)
+        self.dock = g['dock_instance'](self.token)
+        bridge = g['bridge'] = g['run'] / 'bridge'
+        (bridge / 'pci_bus/0002:04').mkdir(parents=True)
+        (bridge / 'power').mkdir()
+        self.control = bridge / 'power/control'
+        self.control.write_text('auto\n')
+        for k, v in dict(vendor='0x8086', device='0x0b26', power_state='D3hot').items():
+            (bridge / k).write_text(v)
+        (bridge / 'class').write_text('0x060400')
+        (bridge / 'power/runtime_status').write_text('suspended')
+        self.link.traffic = lambda seconds=.3: 3600000 if 'hpd' in self.order else 0
+
+    def test_watch_once_per_dock(self):
+        self.setup_dock()
+        g = self.g
+        g['resume'] = Mock()
+        g['dock_arrived'] = Mock()
+        g['dock_instance'] = Mock(side_effect=[self.dock, self.dock, None,
+                                                self.dock, self.dock, self.dock, StopIteration])
+        with self.assertRaises(StopIteration):
+            g['watch']()
+        g['resume'].assert_called_once()
+        g['dock_arrived'].assert_called_once()
+
+    def test_dock_stall(self):
+        self.setup_dock()
+        g = self.g
+        def enumerate_dock(n):
+            if n == .1:
+                self.assertTrue(self.control.read_bytes().startswith(b'on\n'))
+                (g['bridge'] / '0002:04:00.0').mkdir()
+        g['time'].sleep = enumerate_dock
+        with patch('subprocess.check_output', return_value=' in=' + '0' * 40):
+            g['dock_arrived'](self.link, self.dock)
+        self.assertTrue((g['bridge'] / '0002:04:00.0').exists())
+        self.assertEqual(self.control.read_text(), 'auto\n')
+        self.assertEqual([v for v in self.order if v in ('nohpd', 'hpd', 'clock', 'arm', 'rearm')],
+                         ['nohpd', 'rearm', 'hpd'])
+        self.assertTrue(g['ready'].exists())
+        self.assertFalse(self.writes)
+
+    def test_dock_bridge_restore_on_error(self):
+        self.setup_dock()
+        self.g['time'].sleep = Mock(side_effect=OSError('enumeration failed'))
+        with self.assertRaises(OSError):
+            self.g['wake_bridge']()
+        self.assertEqual(self.control.read_text(), 'auto\n')
+
+    def test_dock_occupied_bridge_and_live_video(self):
+        self.setup_dock()
+        (self.g['bridge'] / '0002:04:00.0').mkdir()
+        self.link.traffic = Mock(side_effect=[0, 0, 1])
+        self.g['time'].sleep = Mock()
+        self.g['dock_arrived'](self.link, self.dock)
+        self.g['time'].sleep.assert_called_once_with(4)
+        self.assertEqual(self.link.traffic.call_count, 3)
+        self.assertFalse(self.order)
+
+    def test_dock_replaced(self):
+        self.setup_dock()
+        self.dock[0].rename(self.g['tb'] / 'removed')
+        self.dock[0].mkdir()
+        self.g['dock_arrived'](self.link, self.dock)
+        self.assertFalse(self.order)
+
+    def test_dock_wrong_device_or_wake(self):
+        self.setup_dock()
+        dock = self.dock[0]
+        self.g['wake_bridge'] = Mock()
+        for k, bad in [('device', '0x1'), ('authorized', '0'), ('vendor', '0x2')]:
+            original = (dock / k).read_text()
+            (dock / k).write_text(bad)
+            self.g['dock_arrived'](self.link, self.dock)
+            (dock / k).write_text(original)
+        (self.g['run'] / 'wake').touch()
+        self.g['dock_arrived'](self.link, self.dock)
+        self.g['wake_bridge'].assert_not_called()
+        self.assertFalse(self.order)
+
+    def test_dock_stall_foreign_override(self):
+        self.setup_dock()
+        (self.g['base'] / 'edid_override').write_bytes(b'other')
+        with self.assertRaises(RuntimeError):
+            self.g['dock_arrived'](self.link, self.dock)
+        self.assertTrue(self.g['ready'].exists())
+        self.assertNotIn('nohpd', self.order)
+
     def test_wake_marker(self):
         import os
         take = self.g['take_wake']

@@ -109,6 +109,45 @@ a successful sleep. The dock's PCI Ethernet interface resumed. Display
 recovery alone left USB offline. Avoid suspend with the dock connected,
 especially with external storage.
 
+### Reconnecting the downstream OWC dock
+
+Disconnecting just the dock after the failed resume left the LG streaming.
+On reconnection the dock returned at two lanes of 20 Gb/s and the PCIe
+tunnel activated in both directions. The LG's downstream PCIe bridge
+remained runtime suspended in D3hot for more than 30 seconds. Selecting
+`on` for this empty port brought back both USB controllers, their devices
+and gigabit Ethernet. The port stayed active after restoring `auto`.
+
+Meanwhile DRM and GNOME still reported an enabled display. The video
+counter was frozen and a camera saw no color bars. Restarting the link
+service triggered one HPD retry on the retained route. GNOME confirmed
+72 Hz PQ within 20 seconds. All 60 subsequent samples averaged 12.13
+million packets per second and the camera saw the bars reverse again.
+
+The service now watches for a new authorized OWC router behind the
+same ready LG. It waits four seconds for normal enumeration. Only the
+matched, empty, suspended bridge can receive a temporary runtime power
+request. It restores automatic power management through the original
+file descriptor. No PCI rescan, unbind or reset is requested. Three
+consecutive one-second samples with zero video packets on the same
+enabled HBR3 display allow one display-only retry. A changed session,
+foreign override or continuing video prevents that retry.
+
+A second physical test took a different path. The video stream stayed
+live and the service left HPD alone. Linux missed PCIe removal and kept
+stale devices under the bridge. During unplug the kernel disabled the
+Apple DART fault interrupt after repeated unhandled interrupts. The dock
+router reappeared, but its PCI endpoints were still inaccessible and
+Ethernet had no carrier. The service skipped the occupied bridge.
+
+With the service stopped, no external storage, both dock interfaces down
+and Wi-Fi connected, a manual Linux hotplug cycle of just the stale dock
+slot restored USB and gigabit Ethernet. HBR3 video continued. The DART
+interrupt remains an open issue. Avoid further dock cycles and storage
+testing on the affected boot. The service does not automate slot removal.
+The empty-bridge and stalled-video branches have offline coverage and
+still need a matching hardware recurrence for end-to-end verification.
+
 ## Display-only reconnect
 
 For a controlled modeset test on an already streaming, service-owned LG, run

@@ -6,6 +6,7 @@ import fcntl
 import os
 import re
 import runpy
+import signal
 import subprocess
 import sys
 import time
@@ -15,6 +16,8 @@ caps = runpy.run_path(str(Path(__file__).with_name('lg-caps.py')))
 require = caps['require']
 soc = Path('/sys/devices/platform/soc')
 nhi = soc / '389ac0000.cio/389f00000.nhi'
+bridge = (soc / '389ac0000.cio/1c60000000.pcie/pci0002:00/0002:00:00.0'
+          / '0002:01:00.0/0002:02:01.0')
 tb = Path('/sys/bus/thunderbolt/devices')
 debug = Path('/sys/kernel/debug')
 drm = Path('/sys/module/appledrm/parameters')
@@ -446,7 +449,82 @@ def take_wake(marker):
     return 0 <= time.time() - stamp < 15
 
 
+def dock_instance(ident):
+    if not ident:
+        return None
+    domain = ident.split('-')[0]
+    dock = tb / (domain + '-301')
+    try:
+        return dock, dock.stat().st_ino
+    except FileNotFoundError:
+        return None
+
+
+def wake_bridge():
+    # The LG's downstream PCIe hotplug port on this j614c. Never rescan,
+    # remove devices, or change power policy on an occupied bus.
+    control = bridge / 'power/control'
+    if (not (bridge / 'pci_bus/0002:04').is_dir() or
+            next(bridge.glob('0002:04:*'), None) or
+            [read(bridge / k) for k in ('vendor', 'device', 'class')] !=
+            ['0x8086', '0x0b26', '0x060400'] or read(control) != 'auto' or
+            read(bridge / 'power_state') != 'D3hot' or
+            read(bridge / 'power/runtime_status') != 'suspended'):
+        return
+    print('Waking empty LG PCIe bridge for OWC hotplug')
+    # Pin the original sysfs node and defer service stop until policy is back.
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        with control.open('r+b', buffering=0) as f:
+            try:
+                require(f.write(b'on\n') == 3, 'short bridge wake write')
+                for _ in range(30):
+                    if (bridge / '0002:04:00.0').exists():
+                        break
+                    time.sleep(.1)
+            finally:
+                f.seek(0)
+                require(f.write(b'auto\n') == 5, 'short bridge restore write')
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
+
+def dock_arrived(link, instance):
+    dock, _ = instance
+    token = read(ready)
+
+    def same_session():
+        return (identify() == link.ident and dock_instance(link.ident) == instance
+                and read(owner) == link.ident and token.startswith(link.ident + ' ')
+                and read(ready) == token and not (run / 'wake').exists()
+                and read(dock / 'authorized') == '1'
+                and read(xb) == route and read(drm / 'dptx_bypass_phy') == 'Y')
+
+    # Allow normal PCIe hotplug to run first.
+    time.sleep(4)
+    if not same_session() or (read(dock / 'vendor'), read(dock / 'device')) != ('0x5a', '0xde16'):
+        return
+    if link.check() != 0xab402334 or link.rate != 3:
+        return
+    wake_bridge()
+    # A new downstream router can leave DRM active but halt video completely.
+    # Do not cycle a slow stream, a changed layout, or an unowned override.
+    for _ in range(3):
+        if not same_session() or state() != active or link.traffic(1) != 0:
+            return
+    if not same_session() or state() != active or link.check() != 0xab402334:
+        return
+    require(read(drm / 'max_refresh') == '72' and saved.read_bytes() ==
+            (base / 'edid_override').read_bytes() == description(), 'changed LG settings')
+    print('No video after OWC hotplug, cycling LG HPD once')
+    ready.unlink()
+    with setup(link.rate):
+        link.retry()
+    link.expose()
+
+
 def watch():
+    last_dock = None
     attempted = None
     previous = None
     seen = 0
@@ -469,6 +547,9 @@ def watch():
             print('LG removed or replaced')
             cleanup()
             attempted = None
+        dock = dock_instance(ident)
+        arrived = dock is not None and dock != last_dock
+        last_dock = dock
         waking = take_wake(wake)
         pending = run / 'cycle'
         if pending.exists():
@@ -485,6 +566,11 @@ def watch():
             attempted = None
             continue
         if attempted == ident and not waking:
+            if arrived and ready.exists():
+                try:
+                    dock_arrived(Link(ident), dock)
+                except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+                    print('Stopped dock recovery', exc)
             continue
         link = Link(ident)
         # Allow router enumeration and DP tunnel activation to finish.
