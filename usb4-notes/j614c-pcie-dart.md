@@ -590,3 +590,25 @@ zero PCIe root errors and zero DART fault interrupts. The separate
 unmounted SSD's block counters were unchanged. The usual service
 was restored after the trial. One run exercised this specific failure
 path. Long sleeps and retained tunnels still need testing with the option.
+
+## Retained LG tunnel with the fast wake option on build 27
+
+During a second test with the same temporary service, systemd spent
+9.84 seconds in the suspend operation. The DP OUT adapter stayed
+available. There were no receiver read timeouts or HPD cycles.
+
+The display controller logged 5120×2160 with 10-bit PQ and no DSC
+0.26 seconds after suspend exit. It reported a connected tunnel
+during that modeset. There was no 30 Hz mode. The service checked
+the stream after its four-second adapter settling delay and published
+readiness at 5.44 seconds. GNOME confirmed 71.998 Hz and BT.2100
+at 6.00 seconds. The confirmation time includes software checks.
+The first visible frame was not timed.
+
+The camera later verified two color changes and the return to the
+desktop. All 60 one-second checks passed with two 20 Gb/s lanes each
+way and zero PCIe root errors and DART fault interrupts. The normal
+service resumed ownership without another modeset.
+
+The two trials cover one retained and one rebuilt tunnel. They do
+not establish a sleep duration threshold or long-term reliability.
