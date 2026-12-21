@@ -99,7 +99,20 @@ or on the HPD cycle that retrains an existing route.
 
 Offline tests cover slow starts, residual packets, returning traffic,
 a dock appearing, a changed event history and a missing journal.
-Hardware results for the revised checkpoint are pending.
+
+On one build 26 physical reconnect the checkpoint recorded 29,905,
+29,897 and 29,908 packets. Time synchronization restarted 10.81 seconds
+after setup began. One HPD cycle brought the link back. GNOME confirmed
+5120×2160 at 71.998 Hz in BT.2100 after 22.62 seconds, compared with
+32.98 seconds on the preceding reconnect. Both timings start at the
+service's first setup message. Neither includes router discovery.
+
+Both reconnects showed one zero-clock FIFO interrupt just after the
+first HPD assertion, before the first modeset. On the second reconnect
+the 53 receiver read timeouts ended before that assertion. DCP reached
+10-bit RGB PQ without DSC. Each reconnect passed 60 one-second HBR3 ×4
+samples and a camera check of the reversing bars. The initial stream
+still terminated. The earlier retry remains opt-in pending repeat tests.
 
 ### Physical reconnect on build 25
 
