@@ -573,6 +573,8 @@ static int tb_consumed_usb3_pcie_bandwidth(struct tb *tb,
 						   consumed_down);
 		if (ret)
 			return ret;
+
+		*consumed_down = tb_dp_usb3_budget(src_port, dst_port, *consumed_down);
 	}
 
 	/*

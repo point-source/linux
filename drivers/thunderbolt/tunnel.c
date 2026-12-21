@@ -773,6 +773,26 @@ static unsigned int tb_dp_bandwidth(unsigned int rate, unsigned int lanes)
 	return rate * lanes * 8 / 10;
 }
 
+/*
+ * Without USB3 allocation registers the first hop books 90% of the
+ * adapter rate even when idle. Including the PCIe weight turns a
+ * 10 Gb/s USB3 link into a permanent 13500 Mb/s reservation.
+ *
+ * On the affected 40 Gb/s link, leave room for one HBR3 x4 stream
+ * within the 36000 Mb/s usable budget. Only adjust the estimate for
+ * downstream DP. Never change a hardware allocation.
+ */
+int tb_dp_usb3_budget(const struct tb_port *in, const struct tb_port *out,
+		      int consumed)
+{
+	if (!tb_port_is_dpin(in) || !tb_port_is_dpout(out) ||
+	    !in->sw->no_usb3_bw_alloc || !(out->sw->quirks & QUIRK_DP_USB3_BUDGET) ||
+	    out->sw->link_width != TB_LINK_WIDTH_DUAL || out->sw->link_speed != 20)
+		return consumed;
+
+	return min_t(int, consumed, 36000 - tb_dp_bandwidth(8100, 4));
+}
+
 static int tb_dp_reduce_bandwidth(int max_bw, u32 in_rate, u32 in_lanes,
 				  u32 out_rate, u32 out_lanes, u32 *new_rate,
 				  u32 *new_lanes)

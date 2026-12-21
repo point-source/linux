@@ -5,6 +5,8 @@
  * Copyright (c) 2020 Mario Limonciello <mario.limonciello@dell.com>
  */
 
+#include <linux/of.h>
+
 #include "tb.h"
 
 static void quirk_force_power_link(struct tb_switch *sw)
@@ -52,6 +54,12 @@ static void quirk_block_rpm_in_redrive(struct tb_switch *sw)
 	tb_sw_dbg(sw, "preventing runtime PM in DP redrive mode\n");
 }
 
+static void quirk_lg_dp_bandwidth(struct tb_switch *sw)
+{
+	if (of_machine_is_compatible("apple,j614c") && tb_switch_depth(sw) == 1)
+		sw->quirks |= QUIRK_DP_USB3_BUDGET;
+}
+
 struct tb_quirk {
 	u16 hw_vendor_id;
 	u16 hw_device_id;
@@ -61,6 +69,8 @@ struct tb_quirk {
 };
 
 static const struct tb_quirk tb_quirks[] = {
+	/* LG 40WP95C */
+	{ 0x0000, 0x0000, 0x001e, 0x1119, quirk_lg_dp_bandwidth },
 	/* Dell WD19TB supports self-authentication on unplug */
 	{ 0x0000, 0x0000, 0x00d4, 0xb070, quirk_force_power_link },
 	{ 0x0000, 0x0000, 0x00d4, 0xb071, quirk_force_power_link },

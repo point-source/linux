@@ -1698,6 +1698,39 @@ static void tb_test_tunnel_3dp(struct kunit *test)
 	tb_tunnel_put(tunnel1);
 }
 
+static void tb_test_dp_usb3_budget(struct kunit *test)
+{
+	struct tb_switch *host, *dev;
+	struct tb_port *in, *out;
+
+	host = alloc_host(test);
+	KUNIT_ASSERT_NOT_NULL(test, host);
+	dev = alloc_dev_default(test, host, 0x1, true);
+	KUNIT_ASSERT_NOT_NULL(test, dev);
+	in = &host->ports[5];
+	out = &dev->ports[13];
+	dev->link_speed = 20;
+	dev->link_width = TB_LINK_WIDTH_DUAL;
+
+	host->no_usb3_bw_alloc = true;
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, 13500), 13500);
+	host->no_usb3_bw_alloc = false;
+	dev->quirks |= QUIRK_DP_USB3_BUDGET;
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, 13500), 13500);
+	host->no_usb3_bw_alloc = true;
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, 13500), 10080);
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, 9000), 9000);
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, 0), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(&host->ports[12], out, 13500), 13500);
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, &dev->ports[16], 13500), 13500);
+
+	dev->link_speed = 10;
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, 13500), 13500);
+	dev->link_speed = 20;
+	dev->link_width = TB_LINK_WIDTH_SINGLE;
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, 13500), 13500);
+}
+
 static void tb_test_tunnel_usb3(struct kunit *test)
 {
 	struct tb_switch *host, *dev1, *dev2;
@@ -3156,6 +3189,7 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_tunnel_dp_max_length),
 	KUNIT_CASE(tb_test_tunnel_3dp),
 	KUNIT_CASE(tb_test_tunnel_port_on_path),
+	KUNIT_CASE(tb_test_dp_usb3_budget),
 	KUNIT_CASE(tb_test_tunnel_usb3),
 	KUNIT_CASE(tb_test_tunnel_dma),
 	KUNIT_CASE(tb_test_tunnel_dma_rx),
