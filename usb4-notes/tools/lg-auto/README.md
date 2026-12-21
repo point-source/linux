@@ -100,19 +100,31 @@ or on the HPD cycle that retrains an existing route.
 Offline tests cover slow starts, residual packets, returning traffic,
 a dock appearing, a changed event history and a missing journal.
 
-On one build 26 physical reconnect the checkpoint recorded 29,905,
-29,897 and 29,908 packets. Time synchronization restarted 10.81 seconds
-after setup began. One HPD cycle brought the link back. GNOME confirmed
-5120×2160 at 71.998 Hz in BT.2100 after 22.62 seconds, compared with
-32.98 seconds on the preceding reconnect. Both timings start at the
-service's first setup message. Neither includes router discovery.
+On build 26 the same service process handled two consecutive physical
+reconnects with the revised checkpoint. Times start when the link service
+begins setup and end when GNOME confirms 5120×2160 at 71.998 Hz in
+BT.2100. Router discovery precedes that interval.
 
-Both reconnects showed one zero-clock FIFO interrupt just after the
-first HPD assertion, before the first modeset. On the second reconnect
-the 53 receiver read timeouts ended before that assertion. DCP reached
-10-bit RGB PQ without DSC. Each reconnect passed 60 one-second HBR3 ×4
-samples and a camera check of the reversing bars. The initial stream
-still terminated. The earlier retry remains opt-in pending repeat tests.
+| Reconnect | Packets per 300 ms | Sync restart | HDR confirmed |
+| --- | --- | ---: | ---: |
+| Original zero-packet check | No early retry | 20.82 s | 32.98 s |
+| Revised check, first run | 29,905 / 29,897 / 29,908 | 10.81 s | 22.62 s |
+| Revised check, repeat | 29,902 / 29,904 / 29,898 | 10.78 s | 23.46 s |
+
+Both revised runs still needed one HPD cycle after the first stream
+terminated. Receiver read timeouts (53 and 51) ended before the first
+HPD assertion. Each run had a single zero-clock FIFO interrupt just
+after that assertion, before the first modeset. DCP reached 10-bit RGB
+PQ without DSC. Each run passed 60 one-second HBR3 ×4 samples and a
+camera check of the reversing bars. PCIe root port errors and DART
+fault interrupts stayed at zero.
+
+The option remains off by default. On the lab laptop a local systemd
+drop-in sets `Environment=LG_EARLY_RETRY=1` under `[Service]` for
+`lg-link.service`. Removing the drop-in and reloading systemd restores
+the full wait on the next service start. Keep the service running while
+the display is in use. These tests cover physical reconnects after login.
+Startup with the cable already attached is untested.
 
 ### Physical reconnect on build 25
 
