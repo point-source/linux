@@ -436,3 +436,53 @@ of AUX counters agreed at the sampled endpoints. No display hotplug
 or FIFO error appeared during the measurement windows. These checks
 can miss short disruptions and cannot establish what reached the panel.
 There were too few stable bright frames to assess thin horizontal lines.
+
+## Direct RGB depth comparison at 29.995 Hz
+
+On the same connection, the first 10-bit sample had 13.19 seconds
+of darkness. The transition back to 59.985 Hz before testing 8 bits
+triggered a hotplug loss while the depth override was still off.
+Three more automatic attempts lost hotplug. The fourth held at
+29.995 Hz. The host did not prepare the tunnel a second time.
+
+After recovery, a fresh sequence used the same 56.8-second measurement
+window and luma threshold as above. Each run began with a 10-bit
+59.985 Hz modeset, followed by a switch to 5120×2160 at 29.995 Hz.
+The display controller confirmed the same 347 MHz clock, 5280 × 2191
+totals, full-range SDR RGB, no compression and no variable refresh.
+
+| Bits per component | Dark samples | Estimated seconds dark | Possible line events | Mean video ingress (M packets/s) |
+| --- | ---: | ---: | ---: | ---: |
+| 10 | 73 / 1,561 | 3.94 | 1 | 5.250 |
+| 8 | 24 / 1,629 | 1.35 | 3 | 4.213 |
+| 10 repeat | 78 / 1,503 | 4.23 | 2 | 5.250 |
+| 8 repeat | 0 / 1,664 | 0.00 | 1 | 4.213 |
+| 10 final | 243 / 1,423 | 14.63 | 1 | 5.250 |
+
+At this timing both 8-bit runs had less estimated time dark than
+any of the three 10-bit controls. The first 8-bit run still had two
+blackouts. The second stayed lit for the full measurement window.
+The detector flagged possible lines in every run. All 1,140
+quarter-second intervals showed advancing video ingress counters,
+with matching AUX counter pairs. The final reversing color pattern
+was visible in both orientations with a brief interruption.
+
+Between the first three samples and the last pair, a separate
+10-bit gray field tested whether changes in DP OUT adapter status
+track the picture. At five reads per second, only bit 22 of
+ADP_DP_CS_3 changed in the steady window. Its five sampled rising edges
+were about 11.6 s apart. Only 5 of 16 transitions into or out of
+darkness fell within half a second of a sampled change. Neither
+possible line event did. These observations do not identify the
+function of the bit.
+
+The connection remained bonded at two 20 Gb/s lanes each way.
+The PCIe root reported zero AER counts and the DART fault interrupt
+count stayed at zero. The 8-bit override was cleared after each
+selection. The final control used the default 10-bit choice.
+
+The 30 Hz results justify testing depth again on a fresh connection.
+The sample is small, all runs share one physical link, and lowering
+depth did not fix the 60 Hz failures. There is no basis here for a
+display-specific default. The camera cannot distinguish a one-row
+artifact from changes in exposure or sampling.
