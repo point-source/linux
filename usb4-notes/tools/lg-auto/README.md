@@ -1,12 +1,14 @@
 # For Humans — LG 40WP95C Thunderbolt lab automation
 
 This experiment targets the front-left USB4 port of a j614c with a direct LG
-40WP95C router, a 40 Gb/s link, and the internal panel as primary. A physical reconnect restored 5120×2160 at 71.998 Hz, RGB 10 bpc,
+40WP95C router, a 40 Gb/s link, and the internal panel as primary.
+A physical reconnect restored 5120×2160 at 71.998 Hz, RGB 10 bpc,
 BT.2020 PQ after one automatic retry. The laptop booted with the LG
 disconnected. Boot with the cable already attached remains
-untested. Automatic wake recovery worked with the LG alone in one
-test. A separate suspend with the dock attached broke display detection
-and dock USB. Keep the distribution's USB4 sleep inhibitor enabled.
+untested. With the LG alone, the updated service restored HDR on two
+successive wakes in 17 and 18 seconds. A separate suspend with the dock
+attached broke display detection and dock USB.
+Keep the distribution's USB4 sleep inhibitor enabled.
 The driver uses observed register values and a fixed port mapping. Keep
 other external display routes disconnected during testing.
 
@@ -152,10 +154,31 @@ packets per second. A camera confirmed the color bars reversed and the
 desktop returned. Device resume failures, DART fault interrupts and
 PCIe root port error counts remained at zero.
 
-DP OUT stayed present during this test. The separate recovery for a
-rebuilt tunnel with zero video still needs a matching hardware event.
-The distribution's USB4 sleep blocker was bypassed for this single
-suspend and remained active afterward.
+DP OUT stayed present during this test. The next test exercised the
+other recovery path.
+
+#### Automatic recovery after the DP tunnel was rebuilt
+
+The third LG-only suspend lasted about four minutes. DCP reported a
+link preparation failure, then the monitor's DP OUT adapter went away
+for 2.76 seconds. The LG router stayed connected. USB4 rebuilt the video
+and AUX paths, but the receiver had yet to finish training. The kernel
+logged 87 receiver read timeouts over 6.54 seconds. They stopped before
+the service raised HPD again.
+
+The service recognized the idle, untrained tunnel and cycled HPD once.
+GNOME confirmed 5120×2160 at 71.998 Hz in BT.2100 18.0 seconds after
+suspend exit. DCP selected timing 60 and color 78 with 10-bit RGB PQ
+and no DSC. Neither service restarted. All 60 one-second samples held
+HBR3 ×4 and averaged 12.13 million video packets per second. The camera
+confirmed the test bars reversed and the desktop returned. No device
+resume failures, DART fault interrupts or PCIe root port errors were
+recorded.
+
+Both automatic recoveries used the same software. The tests exercised
+two distinct wake conditions once each. They do not establish a sleep
+duration threshold. Each suspend used a one-time bypass of the USB4
+sleep blocker, which remained enabled afterward.
 
 ### Reconnecting the downstream OWC dock
 
