@@ -286,3 +286,30 @@ Wi-Fi carried the default route. DART and PCIe root counters stayed
 at zero. The display service did not restart or cycle HPD. The camera
 confirmed both pattern orders and the desktop after removal, with
 GNOME still reporting the 72 Hz HDR layout.
+
+### Deliberate reconnection with polling
+
+On the next connection, the LG port reported link up 512 ms after
+PCIe path activation. Both xHCI controllers registered their USB
+buses within 0.75 seconds and Intel Ethernet negotiated 1 Gb/s full
+duplex after 3.42 seconds. The cached PCI and USB topology, memory
+assignments and driver bindings matched the first attachment.
+Legacy I/O warnings persisted.
+
+Over 120 seconds, an active xHCI controller delivered 937 MSI-X
+interrupts and Intel Ethernet delivered 1,626. The four hotplug
+threads each ran 117 times and used about 2.16 ms of CPU time in
+total. These thread counters exclude indirect work and say little
+about power draw. Endpoint MSI-X activity does not establish that
+the LG port can deliver hotplug MSI.
+
+All 300 one-second samples retained both bonded links, Intel carrier
+and the display ready token. Ethernet packet counts advanced in both
+directions without RX or TX errors. Neither the DART interrupt count
+nor the PCIe root error counts increased. No service restart, bridge
+wake fallback or display retry occurred. GNOME confirmed the 72 Hz HDR
+layout and the camera saw both color patterns and the desktop.
+
+Polling handled removal and re-enumeration on this boot. It applies
+to all hotplug ports and remains a diagnostic workaround. The missed
+interrupt on the previous boot is still unexplained.
