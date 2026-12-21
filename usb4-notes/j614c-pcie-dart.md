@@ -488,3 +488,28 @@ kept running without a restart.
 The failure reproduced with both USB storage transports. This result
 does not distinguish the enclosure, cable, drive, LG hub or host USB
 path. It provides no sustained bandwidth measurement.
+
+### Control with the SSD directly on the laptop
+
+The same SSD and enclosure negotiated 10 Gb/s with UAS on a separate
+host USB controller. The LG stayed connected to the front-left port.
+The desktop had automatically mounted the NTFS volume read-write.
+It was unmounted cleanly and automount was blocked before testing.
+
+The same uncached 4 MiB read at an 8 GiB offset completed in 24 ms.
+Through the LG's 5 Gb/s hub path this request had stalled with both
+UAS and bulk-only transport. A 30.003 second direct read on the laptop
+transferred 26,789,019,648 bytes, averaging 892.89 MB/s (7.14 Gb/s).
+The block counters matched the requested byte counts and showed no
+writes during either test. No storage resets or I/O errors occurred
+on the direct connection.
+
+Both camera patterns appeared during the sustained transfer. GNOME
+retained 5120×2160 at 71.998 Hz with HDR. All 42 one-second samples
+retained the bonded LG link and ready token. Neither display service
+restarted. DART and PCIe root error counters stayed at zero.
+
+This confirms that the SSD can read the tested range on this host.
+The controller, hub path and negotiated speed differed between runs.
+The direct transfer did not share the display's USB4 link, so it
+does not establish the throughput available alongside HBR3.
