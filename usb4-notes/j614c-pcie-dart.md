@@ -313,3 +313,24 @@ layout and the camera saw both color patterns and the desktop.
 Polling handled removal and re-enumeration on this boot. It applies
 to all hotplug ports and remains a diagnostic workaround. The missed
 interrupt on the previous boot is still unexplained.
+
+### Second deliberate removal with polling
+
+The LG reported one downstream router departure after 8 minutes
+52 seconds of continuous attachment. The dock's own hotplug port
+logged two missing responses. The LG port reported link down after
+802 ms. Linux deregistered the last of four USB buses after 1.15
+seconds. The earlier USB Ethernet timeout did not recur.
+
+The downstream link briefly reported up again during teardown.
+A scan began 980 ms after departure, followed by another unplug
+event about 83 ms later. The router ROM read failed with ENOTCONN.
+No second router registered and no new PCIe path activated. The
+cause of these short link transitions remains open.
+
+The cached PCI and USB topology matched the LG-only baseline. Both
+dock interfaces were gone and the empty port returned to D3hot. All
+60 follow-up samples retained the bonded LG link and ready token,
+with no DART interrupts or PCIe root errors. The camera confirmed
+both pattern orders and the return to the desktop. GNOME still had
+72 Hz HDR active. No HPD cycle, modeset or service restart occurred.
