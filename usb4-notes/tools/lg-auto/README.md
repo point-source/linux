@@ -7,8 +7,12 @@ two physical reconnects went straight to 5120×2160 at 71.998 Hz,
 RGB 10 bpc, BT.2020 PQ. The display controller powered on once.
 GNOME confirmed HDR 7.02 and 6.60 seconds after setup began.
 
-The laptop booted with the LG disconnected. Boot with the cable
-already attached remains untested. On build 26 with the LG alone, GNOME confirmed HDR 6 seconds
+On one build 26 restart with the LG already connected, the login screen
+used 72 Hz SDR. The desktop reached 72 Hz HDR automatically 2.58 seconds
+after the user session started. The display controller cycled power
+during that color change. See the attached boot timeline below.
+
+On build 26 with the LG alone, GNOME confirmed HDR 6 seconds
 after the wake that retained the tunnel and 18 seconds after the wake
 that rebuilt it. A separate suspend on build 25 with the dock attached
 broke display detection and dock USB.
@@ -119,8 +123,43 @@ The pre-mode zero-clock FIFO interrupt remained.
 | Repeat | 2.92 s | 6.60 s | 10.56 s |
 
 The profile for this test came from the already verified live LG
-session. No GNOME settings were saved. A different desktop or fresh
-login may select SDR initially even with the capabilities available.
+session. No GNOME settings were saved.
+
+### Build 26 restart with the LG already connected
+
+The direct LG stayed connected through a controlled route release and
+restart. The service loaded the saved LG profile and exposed 72 Hz
+and PQ before the only HPD assertion. All times are seconds since
+kernel boot. The two modes used 5120×2160, 10-bit RGB without DSC.
+
+| Time | Event |
+| ---: | --- |
+| 9.55 | USB4 video and AUX paths active |
+| 10.23 | GDM greeter shell starts |
+| 10.86 | Link service begins setup |
+| 11.82 | HPD asserted after time synchronization restart |
+| 13.81 | First modeset under GDM, timing 60, color 71, SDR |
+| 16.55 | Link service confirms stable HBR3 |
+| 17.18 | LG ready for GNOME |
+| 18.44 | User session starts |
+| 18.95 | LG session service starts |
+| 20.03 | DCP selects PQ and powers the output down |
+| 20.32 | Second modeset, timing 60, color 78, PQ, output powered up |
+| 21.02 | GNOME confirms 71.998 Hz and BT.2100 |
+
+DCP briefly cycled power during initialization before its first modeset.
+At login the output stayed off for 283 ms in the controller log. The
+camera ran after login, so the visible duration of any blank is unknown.
+The timing stayed at 72 Hz through the SDR to PQ change. There was no
+30 Hz fallback, stream termination or HPD retry.
+
+The PCIe host initially reported link down. The link came up at 9.87 s
+as the PCIe tunnel opened and the switch enumerated. All 29 receiver
+read timeouts preceded HPD. The capability read completed at 11.85 s.
+USB4 ran at two 20 Gb/s lanes in each direction. All 60 one-second
+samples showed HBR3 ×4 with about 12.13 million video packets/s.
+The camera detected both color bar orders and the return to the desktop.
+PCIe root port error and DART fault interrupt counts stayed at zero.
 
 ### Restarting time synchronization before the first HPD
 
@@ -234,7 +273,6 @@ drop-in sets `Environment=LG_EARLY_RETRY=1` under `[Service]` for
 `lg-link.service`. Removing the drop-in and reloading systemd restores
 the full wait on the next service start. Keep the service running while
 the display is in use. These tests cover physical reconnects after login.
-Startup with the cable already attached is untested.
 
 ### Physical reconnect on build 25
 
