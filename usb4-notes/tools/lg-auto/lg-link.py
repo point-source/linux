@@ -204,25 +204,40 @@ class Link:
                 time.sleep(.1)
         raise RuntimeError('domain busy')
 
+    def isolated(self):
+        return (state() == idle and not ready.exists() and not saved.exists()
+                and read(drm / 'max_refresh') == '30'
+                and not (base / 'edid_override').read_bytes()
+                and dock_instance(self.ident) is None
+                and read(tb / self.ident.split('.')[0] / 'usb4_port3/link') == 'none')
+
+    def wait_for_clock(self):
+        # The kernel checks that ARM latched and polls PLL lock, release
+        # and power acknowledgments in CLOCK. Never replay a failed CLOCK.
+        if (self.rate == 3 and os.environ.get('LG_START_SYNC') == '1'
+                and os.environ.get('LG_FAST_ARM') == '1'
+                and self.check() == 0x0d402334 and self.isolated()):
+            for _ in range(2):
+                time.sleep(.1)
+                require(self.check() == 0x0d402334 and self.isolated()
+                        and read(xb) == free and read(owner) == self.ident,
+                        'LG changed while input armed')
+            print('LG input armed, untrained link stable for 200 ms')
+        else:
+            time.sleep(3)
+
     def before_hpd(self):
         # A fresh, untrained direct link is the only candidate. Use the
         # existing requestDisplay settling interval to observe the counter.
-        def isolated():
-            return (dock_instance(self.ident) is None
-                    and read(tb / self.ident.split('.')[0] / 'usb4_port3/link') == 'none'
-                    and state() == idle and not ready.exists() and not saved.exists()
-                    and read(drm / 'max_refresh') == '30'
-                    and not (base / 'edid_override').read_bytes())
-
         if (self.rate != 3 or os.environ.get('LG_START_SYNC') != '1'
-                or self.check() != 0x0d402334 or not isolated()):
+                or self.check() != 0x0d402334 or not self.isolated()):
             time.sleep(.3)
             return
         packets = self.traffic()
         print('Pre-HPD 300 ms packet count', packets)
-        if packets or self.check() != 0x0d402334 or not isolated():
+        if packets or self.check() != 0x0d402334 or not self.isolated():
             return
-        self.pulse(0x0d402334, isolated)
+        self.pulse(0x0d402334, self.isolated)
 
     def resync(self):
         require(self.check() == 0xab402334 and self.traffic() < 60000,
@@ -412,7 +427,7 @@ class Link:
         with setup(self.rate):
             time.sleep(.15)
             self.step('arm')
-            time.sleep(3)
+            self.wait_for_clock()
             self.step('clock')
             self.check()
             require(read(xb) == free and state() == idle, 'route taken')

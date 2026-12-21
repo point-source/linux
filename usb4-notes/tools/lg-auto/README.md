@@ -96,6 +96,25 @@ All 60 HBR3 ×4 samples passed and the camera confirmed the reversing
 bars. This is evidence for the sequence on this device. It does not
 isolate the effect of the small extra delay involved in the TMU access.
 
+### Shorter clock preparation on a direct LG link
+
+The optional `LG_FAST_ARM=1` check requires `LG_START_SYNC=1`.
+After arming the input, the service rechecks the untrained HBR3
+tunnel and the idle route twice, 100 ms apart. Other configurations
+retain the three-second delay. The clock operation itself still
+checks that the input is armed and waits for PLL lock, release and
+power acknowledgments in the driver.
+
+On the first build 26 reconnect with both options, GNOME confirmed
+72 Hz HDR in 8.40 seconds from setup. The first logged PHY event
+preceded setup by 3.73 seconds. From that event to the 30 Hz modeset
+took 6.63 seconds, to the 72 Hz PQ modeset 10.73 seconds and to GNOME
+confirmation 12.13 seconds. These timestamps do not measure physical
+insertion or the first visible frame. The first stream stayed up.
+The receiver logged 13 read timeouts before HPD high, down from 52
+with the original clock delay. The pre-mode zero-clock interrupt
+remained. There was no further FIFO error.
+
 ### Optional earlier retry during initial setup
 
 On builds 25 and 26 the first stream terminated about 3.1 seconds

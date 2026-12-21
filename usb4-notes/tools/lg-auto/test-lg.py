@@ -87,6 +87,36 @@ class TestLink(unittest.TestCase):
         self.writes.append((offset, value))
         return len(data)
 
+    @patch.dict('os.environ', LG_START_SYNC='1', LG_FAST_ARM='1')
+    def test_short_arm(self):
+        self.prepare_sync()
+        self.g['time'].sleep = Mock()
+        with patch('os.write', self.write_tmu):
+            self.link.connect()
+        waits = [args[0][0] for args in self.g['time'].sleep.call_args_list]
+        self.assertEqual(waits[:4], [.15, .1, .1, .3])
+        self.assertNotIn(3, waits)
+        self.assertEqual(self.order.count('clock'), 1)
+
+    @patch.dict('os.environ', LG_START_SYNC='1', LG_FAST_ARM='1')
+    def test_short_arm_refuses_change(self):
+        self.prepare_sync()
+        self.g['dock_instance'] = Mock(side_effect=[None, None, self.token])
+        with self.assertRaisesRegex(RuntimeError, 'while input armed'):
+            self.link.connect()
+        self.assertNotIn('clock', self.order)
+        self.assertNotIn('hpd', self.order)
+
+    @patch.dict('os.environ', LG_START_SYNC='1', LG_FAST_ARM='1')
+    def test_long_arm_with_dock(self):
+        self.prepare_sync()
+        self.port.write_text('usb4')
+        self.g['time'].sleep = Mock()
+        with patch('os.write', self.write_tmu):
+            self.link.connect()
+        self.g['time'].sleep.assert_any_call(3)
+        self.assertFalse(self.writes)
+
     def prepare_sync(self):
         self.common = 0x0d402334
         count = self.link.count
@@ -132,6 +162,7 @@ class TestLink(unittest.TestCase):
         self.assertFalse(self.writes)
 
     @patch.dict('os.environ', LG_START_SYNC='1')
+    @patch.dict('os.environ', LG_FAST_ARM='0')
     def test_sync_dock_arrives(self):
         self.prepare_sync()
         self.g['dock_instance'] = Mock(side_effect=[None, None, self.token])
