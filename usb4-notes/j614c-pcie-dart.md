@@ -438,3 +438,28 @@ The camera verified both pattern orders and the desktop. All 60
 one-second samples after recovery retained the bonded USB4 link
 and the same ready token. No DART faults or PCIe root errors were
 recorded.
+
+### USB storage through the LG on build 27
+
+A USB SSD connected to a 5 Gb/s port on the LG. The enclosure used
+USB Attached SCSI (UAS). The downstream Thunderbolt dock was absent.
+
+Storage was unstable before the benchmark. Three automatic mount
+attempts hit a read timeout at the same sector, the start of the
+data partition. Two disconnects produced lost write warnings. A
+temporary rule blocked further automatic mounts for the test device.
+The last mount was unmounted and a USB reset occurred during the flush.
+
+With the SSD unmounted, a single exclusive, read-only 4 MiB direct
+read at an 8 GiB offset also stalled. Eight SCSI requests timed out.
+The host reset completed about 34 seconds after the read began and
+the SSD disconnected again. The transfer test stopped at that point.
+There is no sustained throughput result and no benchmark file was
+created.
+
+The LG retained its USB4 connection and GNOME still reported the
+72 Hz HDR layout. There was no new external modeset, service restart,
+DART fault or PCIe root error. After recovery the camera confirmed
+both pattern orders and the return to the desktop. These observations
+do not isolate the storage fault or test display stability at sustained
+USB load.
