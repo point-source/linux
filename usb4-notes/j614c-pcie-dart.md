@@ -196,3 +196,17 @@ Linux's PCIe hotplug handler normally acknowledges those changes by
 writing back the event bits. A pending bit can prevent another MSI
 until it is cleared. The snapshot cannot date the events or explain
 why the initial notification was missed.
+
+### Physical removal after recovery
+
+The dock stayed online for over nine minutes before deliberate removal.
+USB4 removed its router. The hotplug interrupt count stayed at one
+and the DART count stayed at two. More than 110 seconds later Linux
+still listed both USB controllers and reported carrier on the physically
+disconnected Intel NIC. No PCIe root errors were recorded.
+
+The LG retained its dual-lane USB4 link, but the live HBR3 stream check
+failed after removal. Restarting the existing display service issued
+one HPD retry. DCP selected timing 62 and color 71 before returning to
+timing 60 and color 78. The HBR3 and GNOME HDR checks then passed.
+Automatic recovery on dock removal remains unresolved.
