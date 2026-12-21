@@ -201,12 +201,28 @@ modeset succeeds. A negative callback, HPD low or a failed modeset
 cancels the deferred connection. The existing service remains available
 when the DP adapter disappears and the tunnel needs retraining.
 
-The kernel compiled and the callback logic was exercised with simulated
-events. Hardware validation is pending. On wake with retained video,
-look for the kernel message `LG tunnel connected during resume modeset`,
-the existing LG session returning to 72 Hz PQ and no service HPD cycle.
-Compare against the 17-second recovery above. A wake that rebuilds the
-DP tunnel is a separate case.
+#### LG-only hardware test with the DP tunnel retained
+
+With the option enabled, the front-left LG reached 5120×2160 at
+71.998 Hz in BT.2100 automatically. Initial attachment still needed
+one time synchronization restart and one HPD cycle. The PCIe bridge
+I/O window allocation warnings appeared again on attachment.
+
+After one s2idle cycle, the kernel logged
+`LG tunnel connected during resume modeset` 260 ms after suspend exit.
+The connector had a valid mode. The service did not cycle HPD and
+there were no DP receiver read timeouts. GNOME confirmed the layout
+at 6.0 seconds, down from 17.0 seconds on the comparable build 25 wake.
+That interval includes the service's four-second wait for possible
+adapter changes. The time to the first visible frame was not measured.
+
+DCP resumed 10-bit RGB PQ without DSC. The USB4 link ran at two
+20 Gb/s lanes in each direction. Before and after suspend, HBR3 ×4
+held for 60 one-second samples and the camera confirmed the color
+bars reversed and the desktop returned. Both services stayed up.
+Device resume failures, DART fault interrupts and PCIe root port
+error counts stayed at zero. The USB4 sleep blocker remained enabled
+after the one-time bypass.
 
 ### Reconnecting the downstream OWC dock
 
