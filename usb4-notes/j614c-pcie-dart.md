@@ -159,3 +159,40 @@ the downstream link loss.
 All 60 video samples spanning the first two losses remained at HBR3 ×4.
 The camera confirmed the color patterns and desktop return after those
 losses. No external modeset or HPD retry occurred during that interval.
+
+## Single software recovery with the dock still connected
+
+Wi-Fi was connected, the dock had no storage, and its network link
+was down. After pausing the display service, reads of the two xHCI
+controllers and Intel NIC returned all ones for vendor and device IDs.
+A single disable and enable of the LG downstream PCIe slot released
+the stale children and enumerated the dock again. This slot does not
+advertise physical power control. The Thunderbolt router stayed present.
+
+* The stale empty dock port could not transition from D3cold to D0
+  during removal. The DART reported one more stream 0 exception during
+  re-enumeration. The cumulative count was two, with none unhandled.
+* Both xHCI drivers bound, four USB buses returned, and the USB Ethernet
+  adapter registered again. Intel Ethernet negotiated 1 Gb/s full duplex
+  about 3 seconds after slot enable. RX and TX packet counts increased
+  with no recorded packet errors.
+* The display service resumed the owned route. The camera confirmed the
+  pattern reversal and desktop return. All 60 subsequent one-second
+  samples showed HBR3 ×4 at an average 12.13 million video packets/s.
+
+The USB and PCI device lists matched five minutes later, with the
+Intel link still up and no further downstream router loss observed.
+
+### Pending hotplug events
+
+Around 90 seconds after recovery a read-only check of the active LG
+downstream port with the display service paused showed PCIe Slot
+Control 0x1028 and Slot Status 0x0148. Presence and link state changes
+were both pending, with both event enables, hotplug interrupts and MSI
+enabled. The port's hotplug interrupt count remained one. The status
+bits were left untouched.
+
+Linux's PCIe hotplug handler normally acknowledges those changes by
+writing back the event bits. A pending bit can prevent another MSI
+until it is cleared. The snapshot cannot date the events or explain
+why the initial notification was missed.
