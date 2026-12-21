@@ -540,3 +540,23 @@ router all left the quirk disabled. These checks exercise matching
 and budget calculation only. The virtual machines do not model the
 physical Apple controllers or display. The proposed driver change
 still has its original 46 tests.
+
+## Overnight suspend with the direct LG on build 27
+
+One s2idle cycle lasted about 9 h 55 min. The kernel reported a
+successful resume. The LG briefly lost its DP OUT adapter. When it
+returned, the new tunnel again had 25,920 Mb/s downstream available
+for DP. Receiver capability reads timed out until the existing wake
+service cycled HPD once. The tunnel then reported 25,920 Mb/s consumed.
+
+The display controller first selected 5120×2160 at 30 Hz in SDR.
+HBR3 stabilized about 15 seconds after resume. The controller switched
+to 10-bit PQ without DSC and GNOME confirmed 5120×2160 at 71.998 Hz
+in BT.2100 at about 18 seconds. Recovery required no user action.
+This test exercised the lab wake service as well as the kernel.
+
+A camera confirmed two pattern changes and the return to the desktop
+after recovery. All 60 one-second checks showed two 20 Gb/s lanes
+in each direction and zero PCIe root errors and DART fault interrupts.
+An unmounted SSD on a separate laptop port retained its block counters.
+This run did not exercise USB storage traffic through the LG.
