@@ -29,3 +29,67 @@ The wider range includes the stream exception bitmap at offset 0x4000.
 The driver also checks the hardware revision before using that path.
 The mapping and zero interrupt count alone cannot prove that the path
 was selected or that it handles a dock removal correctly.
+
+## Dock attached after login
+
+The storage-free Thunderbolt 3 dock appeared downstream of the LG and
+was authorized at two 20 Gb/s lanes in each direction. About four seconds
+later the LG downstream port woke, reported link up and discovered the
+dock's upstream switch. Linux then reported “No bus number available for
+hot-added bridge”. The dock had no secondary bus, USB host or Ethernet
+interface. The switch and downstream port returned to D3hot.
+
+The root port covered buses 01–7f. The display's switch covered 02–07
+and each of its five downstream ports had a single bus. The dock arrived
+on 04–04. No additional bus was available behind that port even though
+the root had ample space. The display held HBR3 ×4 for another 60 samples
+and the camera confirmed both bar orders and the return to the desktop.
+PCIe root errors and DART interrupt counts remained zero.
+
+## Bus allocation experiment
+
+An arm64 QEMU fixture used a root port spanning 01–7f, a switch with
+two fixed and three hotplug ports, and a second switch with an xHCI
+endpoint. The fixture deferred discovery of the second switch until
+after the first scan, then invoked the PCI hotplug bridge helper. This
+tests bus allocation without emulating Apple hardware or USB4 signaling.
+
+* The plain child scan reproduced the 04–04 range and failed hot-add.
+* Using the hotplug helper for the initial scan alone was insufficient.
+  A subsequent plain scan with bus reassignment lost the reservation.
+* Passing the available bus count on both scan paths preserved 04–2c.
+  The delayed switch and xHCI endpoint enumerated and the endpoint BAR
+  was assigned, with and without an intervening scan.
+
+The separate PCI candidate is e945b5eff4de064cb1eb8f9188f76d1719ec36dc.
+It has not run on the laptop. Resource sizing for a populated dock and
+interrupt handling on removal still require hardware tests.
+
+## Dock removal with only the switch present
+
+USB4 acknowledged removal and deactivated the dock's PCIe paths. The
+display reported its downstream port empty. After 90 seconds Linux
+still listed the dock switch in D3hot behind the suspended LG port.
+No PCIe hotplug removal event appeared. DART interrupt and unhandled
+counts and all root error counters remained zero. The LG passed another
+60 HBR3 ×4 samples with its HDR layout intact.
+
+This run left a stale PCI device even without an interrupt storm.
+The dock controllers had never enumerated, so the earlier removal
+failure with active controllers remains untested. No slot reset or
+manual PCI rescan was performed.
+
+## Memory window experiment
+
+The empty LG port had a 2 MiB non-prefetchable memory window. A prior
+successful enumeration of the same dock used 6 MiB. The host bridge
+has 1023 MiB of non-prefetchable space.
+
+A second arm64 fixture assigned the initial hierarchy's resources
+before revealing a dock with four populated downstream ports and a
+fifth hotplug port. It used four xHCI endpoints to exercise allocation.
+With the bus candidate and a 2 MiB window the switch enumerated but
+the endpoint BARs could not be assigned. With 8 MiB all four received
+addresses. The original scan also assigned all four with the diagnostic
+kernel option `pci=hpbussize=8,hpmmiosize=8M`. These settings affect all PCI
+hotplug bridges and have only been tested in the guest.
