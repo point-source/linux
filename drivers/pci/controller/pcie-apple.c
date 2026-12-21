@@ -1422,12 +1422,14 @@ static int apple_pcie_count_dev(struct pci_dev *pdev, void *data)
 static void apple_pcie_tunnel_rescan(struct pci_dev *root)
 {
 	struct pci_bus *bus = root->subordinate;
-	unsigned int before = 0, after = 0;
+	unsigned int available, before = 0, after = 0;
 	int i;
 
 	pci_walk_bus(bus, apple_pcie_count_dev, &before);
 	apple_pcie_tunnel_widen_buses(root);
-	pci_scan_child_bus(bus);
+	/* Keep room for switches added behind downstream hotplug ports. */
+	available = resource_size(&bus->busn_res) - 1;
+	pci_scan_child_bus_extend(bus, available);
 	pci_walk_bus(bus, apple_pcie_count_dev, &after);
 
 	if (after == before) {
@@ -1439,7 +1441,7 @@ static void apple_pcie_tunnel_rescan(struct pci_dev *root)
 	if (before) {
 		pci_info(root, "tunnel hierarchy grew, re-enumerating\n");
 		apple_pcie_remove_downstream(bus, false);
-		pci_scan_child_bus(bus);
+		pci_scan_child_bus_extend(bus, available);
 	}
 
 	for (i = PCI_BRIDGE_RESOURCES; i <= PCI_BRIDGE_RESOURCE_END; i++)
