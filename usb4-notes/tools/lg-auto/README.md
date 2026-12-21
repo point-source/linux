@@ -224,6 +224,32 @@ Device resume failures, DART fault interrupts and PCIe root port
 error counts stayed at zero. The USB4 sleep blocker remained enabled
 after the one-time bypass.
 
+#### LG-only hardware test with the DP tunnel rebuilt
+
+After roughly four minutes in s2idle, DCP failed to prepare the link
+and reported a negative hotplug during the modeset. The kernel did
+not publish a successful connection. The LG router stayed present
+but its DP OUT adapter disappeared for 2.71 seconds. USB4 restored
+the video and AUX paths. The kernel logged 88 receiver read timeouts
+over 6.62 seconds, ending just before the service raised HPD again.
+
+One automatic HPD cycle restored 5120×2160 at 71.998 Hz. DCP selected
+timing 60 and color 78 with 10-bit RGB PQ and no DSC. All 60 samples
+held HBR3 ×4 and averaged 12.13 million video packets per second.
+Camera checks confirmed changing video and the desktop returned.
+Neither service restarted. No device resume failure, DART fault
+interrupt or PCIe root port error was recorded.
+
+| LG-only wake | Build 25 | Build 26 | HPD cycles (25 → 26) |
+| --- | ---: | ---: | ---: |
+| DP tunnel retained | 17.0 s | 6.0 s | 1 → 0 |
+| DP tunnel rebuilt | 18.0 s | 18.0 s | 1 → 1 |
+
+Times run from suspend exit to GNOME confirmation. Each cell represents
+one test. The results do not establish a sleep duration threshold.
+Both build 26 trials used separate one-time sleep blocker bypasses.
+The dock and physical HDMI socket were empty throughout.
+
 ### Reconnecting the downstream OWC dock
 
 Disconnecting just the dock after the failed resume left the LG streaming.
