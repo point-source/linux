@@ -317,3 +317,65 @@ Test the existing lab option on a fresh connection with the original
 time packet settings and unchanged DP OUT control. Check the allocation
 on both ends before enabling the display. Keep this experiment isolated
 from generic credit policy.
+
+## Five non-flow-controlled buffers on DP IN
+
+A fresh direct Thunderbolt 3 connection on build 27 kept the original
+host and device time packet intervals of 1000 and 16. The downstream
+control bit 8 remained clear. The connection manager programmed five
+buffers at DP IN before enabling video. Readback showed 5 of 179 at the
+source and 12 of 120 at the downstream lane adapter, both before video
+and at native 60 Hz. The bonded link ran at two lanes of 20 Gb/s each
+way. PCIe authorization remained off.
+
+The first stream terminated 1.003 seconds after the last authentication
+service event. Hotplug returned 5.27 seconds after termination. The
+second 5120×2160 at 29.995 Hz stream held, the camera saw the color
+pattern reverse and none of 329 gray field samples was dark.
+
+At 59.985 Hz the camera briefly saw both pattern states. In two
+11-second gray fields, 197 of 331 and 208 of 330 samples were dark.
+All 90 one-second samples showed advancing ingress, averaging 10.24
+million packets/s. No controller hotplug occurred during this interval.
+Matching the five-buffer allocation alone did not resolve either the
+initial retry or the repeated blackouts. Results vary across connections,
+so these counts do not establish the magnitude of any improvement.
+
+## Equal pixel clock comparison
+
+On the same HBR3 ×4 tunnel, 1920×1080 at 60 and 50 Hz both use a
+148.5 MHz pixel clock and 1125 total rows. The horizontal totals are
+2200 and 2640 pixels respectively. Both use 10-bit SDR RGB without DSC.
+The active image data rate changes with the frame rate. Each run
+sampled a constant gray field for 30 seconds after settling.
+
+| Refresh | Dark samples | Dark runs | Ingress (M packets/s) |
+| --- | ---: | ---: | ---: |
+| 60 Hz | 6 / 855 | 1 | 2.142 |
+| 50 Hz | 55 / 825 | 2 | 1.785 |
+| 60 Hz repeat | 66 / 808 | 2 | 2.142 |
+
+The 50 Hz count falls between the two 60 Hz runs. Neither timing
+eliminated the fault. The repeats show why one short observation
+cannot establish an improvement.
+
+## Native timing repeats
+
+At 5120×2160 and 59.985 Hz, the camera found 699 dark samples out
+of 1,135 over 56.8 seconds. Among 23 complete dark runs, median time
+between onsets was 2.38 seconds (range 2.32–2.47), and median duration
+was 1.59 seconds. Sampled video ingress remained between 10.09 and
+10.40 million packets/s. AUX counter changes were far less frequent.
+
+At 29.995 Hz the equivalent observation saw 58 of 1,611 samples dark
+in two runs lasting about 1.6 seconds each. Both began more than 52
+seconds after camera start. Two additional samples met the possible
+line threshold. Ingress stayed between 5.17 and 5.34 million packets/s.
+Both runs had matching AUX counters at all 228 sampled intervals.
+Camera exposure and delivery times vary, so use host timestamps for
+duration estimates. The camera cannot rule out single-row artifacts.
+
+For the next comparison the timing table offers full-range 8-bit and
+10-bit RGB at the same native timings without compression. Holding
+timing, lane rate and lane count fixed while changing color depth
+would separate stream payload from pixel clock more directly.
