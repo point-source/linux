@@ -406,3 +406,35 @@ active. The three empty LG downstream ports had one bus each, with
 port warnings persisted. No memory window failed to allocate.
 The DART fault interrupt and all PCIe root error counters stayed at
 zero. This test covers the direct display only.
+
+### Direct reconnect on the same boot
+
+The display service released the route 3.70 seconds after detecting
+removal. The USB4 router disappeared and all seven PCI functions in
+its domain went away. On return the LG acquired a new router instance.
+All seven PCI functions returned. USB3, PCIe, video and both AUX paths
+activated automatically.
+
+The scoped quirk ran again. The USB3 tunnel estimate was 13,500 Mb/s
+in both directions, and the DP budget was 22,500 upstream and 25,920
+downstream. The kernel accounted for 25,920 Mb/s of downstream DP
+traffic and left 10,080 Mb/s available to USB3.
+
+| Event after the display service began setup | Seconds |
+| --- | ---: |
+| HPD asserted | 0.91 |
+| First external modeset, timing 60 and color 78 | 2.85 |
+| Service confirmed stable HBR3 | 5.64 |
+| GNOME confirmed BT.2100 at 72 Hz | 6.66 |
+
+The 15 receiver read timeouts ended before HPD assertion. The display
+controller logged one FIFO interrupt during removal and another with
+zero clocks before the new modeset. A clock diagnostic seen on the
+previous build also appeared. The display came up directly at
+5120×2160, 71.998 Hz, 10-bit RGB PQ without DSC. There was no second
+modeset, fallback HPD cycle or display service restart.
+
+The camera verified both pattern orders and the desktop. All 60
+one-second samples after recovery retained the bonded USB4 link
+and the same ready token. No DART faults or PCIe root errors were
+recorded.
