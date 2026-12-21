@@ -168,3 +168,18 @@ connection. Keep the display, cable, source clock sequence and mode order
 fixed. Check the write and readback separately and repeat the baseline
 to account for variation between connections. Do not change timing on
 a running link or derive a monitor-specific default from this comparison.
+
+## Direct disconnect and measurement checks
+
+On physical unplug the Thunderbolt domain and PCIe root disappeared
+and all nine controller and PHY power clients suspended. The display
+controller still exposed a connected, enabled output. Lowering HPD
+released it. The temporary display settings and authorization policy
+were restored without a reboot.
+
+For the next camera comparison, use a microsecond encoder time base
+with passthrough pacing. In a synthetic 60-frame sequence with uneven
+arrival times, frame-rate rounding caused 29 timestamp warnings. The
+finer time base removed all 29 and preserved all 58 frames with both
+neighbors available to the line detector. This tests the measurement
+tool only. The earlier camera observations retain their timing limits.
