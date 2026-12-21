@@ -130,6 +130,26 @@ def setup(rate):
         yield
 
 
+def retryable(events):
+    # A physical replug can report the old stream's FIFO interrupt
+    # before the first modeset with both clocks at zero. Reject all
+    # in-stream faults, repeats and incomplete setup histories.
+    if re.search('timed out|failed', events):
+        return False
+    if re.findall(r'setHPD\([^)]*\) -> [^\s]+', events) != ['setHPD(1) -> 0']:
+        return False
+    first = events.find('mode_set_gated')
+    if first <= events.index('setHPD(1)') or events.count('mode_set_gated') != 1:
+        return False
+    if events.count('IOAVVideoInterface terminated') != 1 or events.find('IOAVVideoInterface terminated') < first:
+        return False
+    faults = [line for line in events.splitlines() if 'FIFO error' in line]
+    return not faults or (len(faults) == 1 and
+                          events.index('setHPD(1)') < events.index('FIFO error') < first and
+                          'FIFO error interrupt COMMON_INT_STA_3=0x00000010 ' in faults[0] and
+                          re.search(r'\(PCLK=0 LCLK=0\)?\s*$', faults[0]) is not None)
+
+
 class Link:
     def __init__(self, ident):
         require(ident, "no front-left LG router")
@@ -181,6 +201,55 @@ class Link:
                 time.sleep(.1)
         raise RuntimeError('domain busy')
 
+    def resync(self):
+        # Lab workaround for a terminated first HBR3 stream on the LG.
+        # Pin both port files before checking the router one last time.
+        # No PLL, rate, TS packet interval or direction changes.
+        root = self.src.parent.parent
+        down, up = root / 'port1/regs', self.dst / 'port1/regs'
+        require(read(owner) == self.ident and read(xb) == route and
+                read(drm / 'dptx_bypass_phy') == 'Y' and not ready.exists(),
+                'not an owned first stream')
+        require(self.check() == 0xab402334 and self.traffic() < 60000,
+                'not an idle HBR3 stream')
+        require(registers(root / 'regs')[30] >> 16 == 0 and
+                registers(self.dst / 'regs')[30] >> 16 == 16,
+                'unexpected TMU packet intervals')
+        adapters = ((down, 9, 0x313, 0), (up, 10, 0x390, 0x100000))
+        for port, offset, cap, value in adapters:
+            data = registers(port)
+            require(data[offset] == cap and not data[offset + 3] & (1 << 29)
+                    and data[offset + 6] == value, 'unexpected TMU configuration')
+
+        with contextlib.ExitStack() as files:
+            fds = []
+            for port, offset, cap, value in adapters:
+                fd = os.open(port, os.O_WRONLY | os.O_CLOEXEC)
+                files.callback(os.close, fd)
+                fds.append((fd, port, offset + 6, value))
+
+            def set_dts(entry, disabled):
+                fd, port, offset, value = entry
+                target = value | (2 if disabled else 0)
+                data = f'{offset:#x} {target:#x}\n'.encode()
+                require(os.write(fd, data) == len(data), 'short TMU write')
+                require(registers(port)[offset] == target, 'TMU readback failed')
+
+            require(self.check() == 0xab402334, 'LG changed before TMU restart')
+            print('Restarting time synchronization on the stalled LG link')
+            touched = []
+            try:
+                for entry in fds:
+                    touched.append(entry)
+                    set_dts(entry, True)
+            finally:
+                # Restore even on a partial write or failed readback. Retain
+                # original file descriptors across a possible unplug.
+                with contextlib.ExitStack() as restore:
+                    for entry in reversed(touched):
+                        restore.callback(set_dts, entry, False)
+        require(self.check() == 0xab402334, 'LG changed during TMU restart')
+
     def retry(self, *, requested=False):
         require(read(xb) == route and read(drm / 'dptx_bypass_phy') == 'Y',
                 'route no longer owned')
@@ -219,15 +288,22 @@ class Link:
                 print('Stable HBR' + str(self.rate))
                 return
         if allow_retry and self.traffic() < 60000:
-            events = subprocess.check_output(['/usr/bin/journalctl', '-kb', '-o', 'cat',
-                '--no-pager', '--since', '@' + since, '-g', '3a2e00000.dcp:.*'
-                '(IOAVVideoInterface terminated|mode_set_gated|FIFO error|timed out|prepareLink.*failed)'],
-                text=True, timeout=5)
-            if (events.rfind('IOAVVideoInterface terminated') > events.rfind('mode_set_gated')
-                    and not re.search('FIFO error|timed out|failed', events)):
-                print('Initial stream terminated, cycling HPD once')
-                return self.retry()
+            return self.recover_first(since)
         raise RuntimeError('no stable video')
+
+    def recover_first(self, since):
+        events = subprocess.check_output(['/usr/bin/journalctl', '-kb', '-o', 'cat',
+            '--no-pager', '--since', '@' + since, '-g', '3a2e00000.dcp:.*'
+            '(IOAVVideoInterface terminated|mode_set_gated|FIFO error|timed out|'
+            'prepareLink.*failed|dptx_tunnel_test: setHPD)'], text=True, timeout=5)
+        require(retryable(events), 'no isolated first-stream teardown')
+        if self.rate == 3:
+            self.resync()
+            if self.stream():
+                print('Video resumed after time synchronization')
+                return
+        print('Initial stream terminated, cycling HPD once')
+        self.retry()
 
     def connect(self):
         require(state() == idle and read(xb) == free, 'display or route in use')
@@ -298,10 +374,14 @@ def resume(link):
             link.expose()
             return
         time.sleep(.5)
+    first = not ready.exists() and not saved.exists()
     ready.unlink(missing_ok=True)
     require(state() == active and link.traffic() < 60000, 'no safe HPD retry')
     with setup(link.rate):
-        link.retry()
+        if first:
+            link.recover_first(str(owner.stat().st_mtime))
+        else:
+            link.retry()
     link.expose()
 
 

@@ -28,6 +28,8 @@ class TestLink(unittest.TestCase):
             g[key] = root / key
 
         def registers(path):
+            if path in self.tmu:
+                return self.tmu[path]
             if 'port5' in str(path):
                 return {9: 0xc0090400, 14: 0xd40a034 | self.rate << 8, 16: self.common}
             return {0x39: 0xc009044f}
@@ -67,6 +69,23 @@ class TestLink(unittest.TestCase):
             (g['drm'] / name).write_text(value)
         self.link = g['Link'](self.token)
         self.link.count = count
+        host = self.link.src.parent.parent
+        self.down, self.up = host / 'port1/regs', self.link.dst / 'port1/regs'
+        self.tmu = {host / 'regs': {30: 0}, self.link.dst / 'regs': {30: 16 << 16},
+                    self.down: {9: 0x313, 12: 0, 15: 0},
+                    self.up: {10: 0x390, 13: 0, 16: 0x100000}}
+        for path in (self.down, self.up):
+            path.parent.mkdir(parents=True)
+            path.touch()
+        self.writes = []
+
+    def write_tmu(self, fd, data):
+        import os
+        path = Path(os.readlink(f'/proc/self/fd/{fd}'))
+        offset, value = (int(v, 0) for v in data.split())
+        self.tmu[path][offset] = value
+        self.writes.append((offset, value))
+        return len(data)
 
     def test_hotplug_and_release(self):
         self.link.connect()
@@ -139,11 +158,75 @@ class TestLink(unittest.TestCase):
     def test_recover_once(self):
         real = self.link.count
         self.link.count = lambda: real() if 'rearm' in self.order else 1
-        logs = ['IOAVVideoInterface terminated', ' in=' + '0' * 40]
-        with patch('subprocess.check_output', side_effect=logs):
+        logs = ['setHPD(1) -> 0\nmode_set_gated\nIOAVVideoInterface terminated', ' in=' + '0' * 40]
+        with patch('subprocess.check_output', side_effect=logs), patch('os.write', self.write_tmu):
             self.link.connect()
+        self.assertEqual(self.writes, [(15, 2), (16, 0x100002), (15, 0), (16, 0x100000)])
         self.assertEqual(self.order.count('hpd'), 2)
         self.assertEqual(self.order.count('clock'), 1)
+
+    def test_tmu_restore_on_partial_failure(self):
+        self.link.connect()
+        self.link.count = lambda: 0
+
+        def fail(fd, data):
+            n = self.write_tmu(fd, data)
+            if len(self.writes) == 2:
+                raise OSError('simulated failed write')
+            return n
+        with patch('os.write', fail), self.assertRaises(OSError):
+            self.link.resync()
+        self.assertEqual(self.tmu[self.down][15], 0)
+        self.assertEqual(self.tmu[self.up][16], 0x100000)
+
+    def test_skip_live_or_foreign_tmu(self):
+        self.link.connect()
+        with patch('os.write', self.write_tmu):
+            with self.assertRaises(RuntimeError):
+                self.link.resync()
+            self.link.count = lambda: 0
+            self.tmu[self.up][16] |= 2
+            with self.assertRaises(RuntimeError):
+                self.link.resync()
+        self.assertFalse(self.writes)
+
+    def test_pre_mode_fifo_only(self):
+        ok = self.g['retryable']
+        on = 'setHPD(1) -> 0\n'
+        fifo = 'FIFO error interrupt COMMON_INT_STA_3=0x00000010 M_VID_MON=0x8634 (PCLK=0 LCLK=0\n'
+        mode = 'mode_set_gated\n'
+        end = 'IOAVVideoInterface terminated\n'
+        self.assertTrue(ok(on + fifo + mode + end))
+        for event in (on + mode + fifo + end, on + fifo * 2 + mode + end,
+                      on + fifo.replace('LCLK=0', 'LCLK=1') + mode + end,
+                      on + mode + end + 'timed out', on + mode + end + on,
+                      on + end, on + end + mode, mode + end):
+            self.assertFalse(ok(event))
+
+    def test_resume_interrupted_first_setup(self):
+        self.link.connect()
+        real = self.link.count
+        self.link.count = lambda: real() if 'rearm' in self.order else 1
+        events = ('setHPD(1) -> 0\nFIFO error interrupt COMMON_INT_STA_3=0x00000010 '
+                  'M_VID_MON=0x00008634 (PCLK=0 LCLK=0\nmode_set_gated\n'
+                  'IOAVVideoInterface terminated')
+        with patch('subprocess.check_output', side_effect=[events, ' in=' + '0' * 40]), \
+                patch('os.write', self.write_tmu):
+            self.g['resume'](self.link)
+        self.assertTrue(self.g['ready'].exists())
+        self.assertEqual(len(self.writes), 4)
+        self.assertEqual(self.order.count('hpd'), 2)
+
+    def test_no_repeat_after_failed_retry(self):
+        self.link.connect()
+        self.link.count = lambda: 0
+        events = ('setHPD(1) -> 0\nmode_set_gated\nIOAVVideoInterface terminated\n'
+                  'setHPD(0) -> 0\nsetHPD(1) -> 0')
+        with patch('subprocess.check_output', return_value=events), \
+                patch('os.write', self.write_tmu), self.assertRaises(RuntimeError):
+            self.g['resume'](self.link)
+        self.assertEqual(self.order.count('hpd'), 1)
+        self.assertFalse(self.writes)
 
     def test_reject_fifo_fault(self):
         self.link.count = lambda: 0

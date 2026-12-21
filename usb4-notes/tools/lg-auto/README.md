@@ -1,11 +1,10 @@
 # For Humans — LG 40WP95C Thunderbolt lab automation
 
 This experiment targets the front-left USB4 port of a j614c with a direct LG
-40WP95C router, a 40 Gb/s link, and the internal panel as primary. The manual
-baseline was 5120×2160 at 71.998 Hz, RGB 10 bpc, BT.2020 PQ with the LG
-reporting HDR. On the first automation boot, the clock and host timing needed manual
-intervention. Once recovered, the service completed a display-only reconnect
-at 72 Hz HDR. The revised cold start and real suspend remain to be tested.
+40WP95C router, a 40 Gb/s link, and the internal panel as primary. A physical reconnect restored 5120×2160 at 71.998 Hz, RGB 10 bpc,
+BT.2020 PQ after one automatic retry. The laptop booted with the LG
+disconnected. Boot with the cable already attached and real suspend
+remain untested.
 The driver uses observed register values and a fixed port mapping. Keep
 other external display routes disconnected during testing.
 
@@ -43,6 +42,48 @@ machine.
   An owned, stalled link can get one HPD retry if DCP acknowledges link idle.
   If the router returns as a new device the service starts a fresh connection.
 
+### First-stream recovery on the revised lab kernel
+
+The new PLL acknowledgment wait passed on the first connection after
+reboot. Linux selected HiFi bidirectional mode and disabled the competing
+host packet source. Both DP adapters were enabled, the negotiated rate was
+HBR3 ×4, and the host and LG TMU intervals were 0 and 16. Nevertheless the
+first 30 Hz stream terminated after about a second. An automatic HPD retry
+alone produced the same result. A brief disable and re-enable of time
+synchronization at both ends followed by a later HPD retry recovered video.
+This does not isolate the effect of the delay from the timing restart.
+
+The lab service now checks the link identity, traffic, capability, TMU
+direction and packet intervals before pulsing the two DTS bits. It opens
+both adapter files before writing and restores the original values on
+the same file descriptors. This uses USB4 debugfs writes, which set the
+kernel's user taint flag. Treat it as an experiment specific to this
+hardware. A driver implementation could serialize the operation with
+the connection manager under the domain lock.
+
+On physical reconnect one FIFO interrupt occurred two milliseconds after
+HPD high, with PCLK and LCLK both zero, before the first modeset. This
+blocked the original recovery. Allow exactly one such interrupt before
+the first modeset, only with an otherwise isolated video termination.
+Reject repeated HPD transitions, timeouts, link preparation failures
+and in-stream FIFO errors. A service restart during a failed initial
+connection can check that history from the time it claimed the route.
+
+### Physical reconnect on build 25
+
+The first replug exposed the zero-clock interrupt and required a service
+update and restart. The next unplug and replug ran under the same service
+process from removal through HDR selection. The service released the route
+in 3.3 seconds. It detected the failed first stream, restarted time
+synchronization and toggled HPD once. From starting link setup to GNOME
+confirming BT.2100 took 32.2 seconds. DCP selected timing 60, color 78,
+10-bit full-range RGB with EOTF 2 and no DSC. DRM reported XR30 and an
+849250 kHz pixel clock. A camera detected a reversal of the color bars
+and return to the desktop. No manual setup or service restart occurred
+during this reconnect. All 60 one-second samples stayed at HBR3 ×4,
+averaging 12.13 million video packets per second. No further FIFO
+interrupt or teardown appeared during the measurement.
+
 ## Display-only reconnect
 
 For a controlled modeset test on an already streaming, service-owned LG, run
@@ -72,7 +113,7 @@ controller would also affect downstream network and storage devices.
   stopped at about 100,000 packets per second. After setting the host
   interval to zero with synchronization paused, an HPD cycle restored
   video. The follow-up driver disables the host source when selecting the
-  LG's bidirectional mode. Test the resulting initialization order on boot.
+  LG's bidirectional mode. The next boot confirmed that ordering.
 * A separate software cycle on the recovered link returned to 72 Hz PQ in
   roughly 12 seconds. Both router instances and network device identities
   persisted. Sixty one-second samples averaged 12.04 million video packets
@@ -134,7 +175,7 @@ All six display-only reconnects passed on the recovered link. From command
 start to a new ready generation and GNOME HDR confirmation took 11.88 to
 11.89 seconds with half-second polling. Each transition produced exactly
 one HPD low/high pair. The USB4 router and network device identities stayed
-unchanged. Fresh physical attachment and suspend are separate test cases.
+unchanged. The physical reconnect results above cover a separate test.
 
 ### Outbound USB storage traffic during HDR scanout
 
