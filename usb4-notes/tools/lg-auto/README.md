@@ -5,9 +5,10 @@ This experiment targets the front-left USB4 port of a j614c with a direct LG
 A physical reconnect restored 5120×2160 at 71.998 Hz, RGB 10 bpc,
 BT.2020 PQ after one automatic retry. The laptop booted with the LG
 disconnected. Boot with the cable already attached remains
-untested. With the LG alone, the updated service restored HDR on two
-successive wakes in 17 and 18 seconds. A separate suspend with the dock
-attached broke display detection and dock USB.
+untested. On build 26 with the LG alone, GNOME confirmed HDR 6 seconds
+after the wake that retained the tunnel and 18 seconds after the wake
+that rebuilt it. A separate suspend on build 25 with the dock attached
+broke display detection and dock USB.
 Keep the distribution's USB4 sleep inhibitor enabled.
 The driver uses observed register values and a fixed port mapping. Keep
 other external display routes disconnected during testing.
@@ -72,6 +73,28 @@ the first modeset, only with an otherwise isolated video termination.
 Reject repeated HPD transitions, timeouts, link preparation failures
 and in-stream FIFO errors. A service restart during a failed initial
 connection can check that history from the time it claimed the route.
+
+### Optional earlier retry during initial setup
+
+On builds 25 and 26 the first stream terminated about 3.1 seconds
+after HPD high. The service then waited another 13 seconds before
+restarting time synchronization. The default still uses that full
+observation window.
+
+For a direct LG lab trial, setting `LG_EARLY_RETRY=1` in the link
+service adds one checkpoint after ten polls on the first HPD only.
+It requires the negotiated HBR3 state, no downstream dock, no video
+packets for one second, an isolated termination in the journal and
+another quiet sample. The usual retry checks run again, including
+a fresh journal read before resynchronization. There is still only
+one retry. The checkpoint does not run on the retained route wake
+or on the HPD cycle that retrains an existing route.
+
+Offline tests cover slow starts, returning traffic, a dock appearing,
+a changed event history and a missing journal. The recorded startup
+events on both builds passed the event filter at six seconds. That
+check cannot establish how the monitor will respond to earlier
+retraining. Hardware results are pending.
 
 ### Physical reconnect on build 25
 

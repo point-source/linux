@@ -402,6 +402,77 @@ class TestLink(unittest.TestCase):
             self.link.expose()
         self.assertNotIn(72, self.order)
 
+    @patch.dict('os.environ', LG_EARLY_RETRY='1')
+    def test_early_retry_once(self):
+        real = self.link.count
+        self.link.count = lambda: real() if 'rearm' in self.order else 1
+        history = 'setHPD(1) -> 0\nmode_set_gated\nIOAVVideoInterface terminated'
+        logs = [history, history, ' in=' + '0' * 40]
+        with patch('subprocess.check_output', side_effect=logs), patch('os.write', self.write_tmu), \
+                patch.object(self.link, 'stream', wraps=self.link.stream) as stream:
+            self.link.connect()
+        self.assertEqual(stream.call_count, 10 + 1 + 4)
+        self.assertEqual(self.order.count('hpd'), 2)
+        self.assertEqual(self.order.count('nohpd'), 1)
+        self.assertEqual(self.order.count('rearm'), 1)
+        self.assertEqual(len(self.writes), 4)
+
+    @patch.dict('os.environ', LG_EARLY_RETRY='1')
+    def test_early_retry_history_changed(self):
+        self.link.count = lambda: 1
+        history = 'setHPD(1) -> 0\nmode_set_gated\nIOAVVideoInterface terminated'
+        with patch('subprocess.check_output', side_effect=[history, history + '\nFIFO error']), \
+                patch('os.write', self.write_tmu), self.assertRaisesRegex(RuntimeError, 'isolated'):
+            self.link.connect()
+        self.assertFalse(self.writes)
+        self.assertNotIn('nohpd', self.order)
+
+    def slow_start(self, *, enabled=True, initial=True, traffic=(0, 0), ended=True):
+        self.link.stream = Mock(side_effect=[False] * 10 + [True] * 4)
+        self.link.traffic = Mock(side_effect=traffic)
+        self.link.first_ended = Mock(return_value=ended)
+        self.link.recover_first = Mock()
+        with patch.dict('os.environ', LG_EARLY_RETRY='1' if enabled else '0'):
+            self.link.start(initial)
+        self.link.recover_first.assert_not_called()
+        self.assertEqual(self.link.stream.call_count, 14)
+        self.assertNotIn('nohpd', self.order)
+
+    def test_early_retry_disabled(self):
+        self.slow_start(enabled=False, traffic=())
+
+    def test_early_retry_no_second_attempt(self):
+        self.slow_start(initial=False, traffic=())
+
+    def test_early_retry_no_hbr2(self):
+        self.rate = 2
+        self.slow_start(traffic=())
+
+    def test_early_retry_dock_attached(self):
+        (self.g['tb'] / '4-301').mkdir()
+        self.slow_start(traffic=())
+
+    def test_early_retry_dock_arrives(self):
+        self.g['dock_instance'] = Mock(side_effect=[None, self.token])
+        self.slow_start()
+
+    def test_early_retry_incomplete_history(self):
+        self.slow_start(ended=False, traffic=(0,))
+
+    def test_early_retry_no_journal(self):
+        from subprocess import CalledProcessError
+        with patch('subprocess.check_output', side_effect=CalledProcessError(1, 'journalctl')):
+            self.assertFalse(self.link.early_candidate('10'))
+
+    def test_early_retry_any_traffic(self):
+        self.slow_start(traffic=(1,))
+        self.link.first_ended.assert_not_called()
+
+    def test_early_retry_traffic_returned(self):
+        self.slow_start(traffic=(0, 1))
+        self.link.first_ended.assert_called_once()
+
+    @patch.dict('os.environ', LG_EARLY_RETRY='0')
     def test_recover_once(self):
         real = self.link.count
         self.link.count = lambda: real() if 'rearm' in self.order else 1

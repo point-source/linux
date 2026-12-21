@@ -311,22 +311,44 @@ class Link:
         since = str(time.time())
         write(dcp, 'hpd')
         good = 0
-        for _ in range(22):
+        for poll in range(1, 23):
             time.sleep(.5)
             good = good + 1 if self.stream() else 0
             if good == 4:
                 print('Stable HBR' + str(self.rate))
                 return
+            # On the direct LG, the first 30 Hz stream can terminate
+            # about a second into scanout. Check once before the normal
+            # deadline. Leave slow starts and all subsequent HPDs alone.
+            if (poll == 10 and allow_retry and not good and self.rate == 3
+                    and os.environ.get('LG_EARLY_RETRY') == '1'
+                    and dock_instance(self.ident) is None
+                    and self.check() == 0xab402334 and self.traffic(1) == 0
+                    and self.early_candidate(since) and self.traffic() == 0
+                    and dock_instance(self.ident) is None):
+                print('Detected early termination of the first LG stream')
+                return self.recover_first(since)
         if allow_retry and self.traffic() < 60000:
             return self.recover_first(since)
         raise RuntimeError('no stable video')
 
-    def recover_first(self, since):
+    def early_candidate(self, since):
+        # Journal delivery may lag the kernel. Missing evidence at this
+        # checkpoint must not prevent a slow display from coming up.
+        try:
+            return self.first_ended(since)
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def first_ended(self, since):
         events = subprocess.check_output(['/usr/bin/journalctl', '-kb', '-o', 'cat',
             '--no-pager', '--since', '@' + since, '-g', '3a2e00000.dcp:.*'
             '(IOAVVideoInterface terminated|mode_set_gated|FIFO error|timed out|'
             'prepareLink.*failed|dptx_tunnel_test: setHPD)'], text=True, timeout=5)
-        require(retryable(events), 'no isolated first-stream teardown')
+        return retryable(events)
+
+    def recover_first(self, since):
+        require(self.first_ended(since), 'no isolated first-stream teardown')
         if self.rate == 3:
             self.resync()
             if self.stream():
