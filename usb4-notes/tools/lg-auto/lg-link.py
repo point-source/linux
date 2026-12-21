@@ -655,25 +655,34 @@ def wake_bridge():
         signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
-def dock_arrived(link, instance):
-    dock, _ = instance
+def authorized_owc(instance):
+    dock, inode = instance
+    try:
+        return (read(dock / 'vendor') == '0x5a' and read(dock / 'device') == '0xde16'
+                and read(dock / 'authorized') == '1' and dock.stat().st_ino == inode)
+    except OSError:
+        return False
+
+
+def dock_changed(link, instance):
     token = read(ready)
 
     def same_session():
         return (identify() == link.ident and dock_instance(link.ident) == instance
                 and read(owner) == link.ident and token.startswith(link.ident + ' ')
                 and read(ready) == token and not (run / 'wake').exists()
-                and read(dock / 'authorized') == '1'
+                and (instance is None or authorized_owc(instance))
                 and read(xb) == route and read(drm / 'dptx_bypass_phy') == 'Y')
 
-    # Allow normal PCIe hotplug to run first.
+    # Allow PCIe hotplug to settle and ignore brief disconnects.
     time.sleep(4)
-    if not same_session() or (read(dock / 'vendor'), read(dock / 'device')) != ('0x5a', '0xde16'):
+    if not same_session():
         return
     if link.check() != 0xab402334 or link.rate != 3:
         return
-    wake_bridge()
-    # A new downstream router can leave DRM active but halt video completely.
+    if instance is not None:
+        wake_bridge()
+    # Either edge can leave DRM active but halt video completely.
     # Do not cycle a slow stream, a changed layout, or an unowned override.
     for _ in range(3):
         if not same_session() or state() != active or link.traffic(1) != 0:
@@ -714,8 +723,13 @@ def watch():
             cleanup()
             attempted = None
         dock = dock_instance(ident)
-        arrived = dock is not None and dock != last_dock
-        last_dock = dock
+        # Track only a confirmed OWC. Authorization can lag discovery.
+        changed = dock != last_dock
+        if changed and dock is not None and not authorized_owc(dock):
+            changed = False
+            last_dock = None
+        else:
+            last_dock = dock
         waking = take_wake(wake)
         pending = run / 'cycle'
         if pending.exists():
@@ -732,9 +746,9 @@ def watch():
             attempted = None
             continue
         if attempted == ident and not waking:
-            if arrived and ready.exists():
+            if changed and ready.exists():
                 try:
-                    dock_arrived(Link(ident), dock)
+                    dock_changed(Link(ident), dock)
                 except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:
                     print('Stopped dock recovery', exc)
             continue

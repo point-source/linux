@@ -333,13 +333,72 @@ class TestLink(unittest.TestCase):
         self.setup_dock()
         g = self.g
         g['resume'] = Mock()
-        g['dock_arrived'] = Mock()
+        g['dock_changed'] = Mock()
         g['dock_instance'] = Mock(side_effect=[self.dock, self.dock, None,
                                                 self.dock, self.dock, self.dock, StopIteration])
         with self.assertRaises(StopIteration):
             g['watch']()
         g['resume'].assert_called_once()
-        g['dock_arrived'].assert_called_once()
+        self.assertEqual([call.args[1] for call in g['dock_changed'].call_args_list],
+                         [None, self.dock])
+
+    def test_watch_unknown_dock_departure(self):
+        self.setup_dock()
+        g = self.g
+        (self.dock[0] / 'device').write_text('0x1111')
+        g['resume'] = Mock()
+        g['dock_changed'] = Mock()
+        g['dock_instance'] = Mock(side_effect=[self.dock, None, StopIteration])
+        with self.assertRaises(StopIteration):
+            g['watch']()
+        g['dock_changed'].assert_not_called()
+
+    def test_watch_late_authorization(self):
+        self.setup_dock()
+        g = self.g
+        g['resume'] = Mock()
+        g['dock_changed'] = Mock()
+        g['authorized_owc'] = Mock(side_effect=[False, True])
+        g['dock_instance'] = Mock(side_effect=[self.dock] * 4 + [StopIteration])
+        with self.assertRaises(StopIteration):
+            g['watch']()
+        g['dock_changed'].assert_called_once()
+        self.assertEqual(g['dock_changed'].call_args.args[1], self.dock)
+
+    def test_departure_interrupted(self):
+        self.setup_dock()
+        g = self.g
+        dock = self.dock[0]
+        gone = dock.rename(g['tb'] / 'gone')
+        def returned(seconds):
+            gone.rename(dock)
+            return 0
+        self.link.traffic = Mock(side_effect=returned)
+        g['dock_changed'](self.link, None)
+        self.link.traffic.assert_called_once_with(1)
+        self.assertFalse(self.order)
+
+    def test_departure_stall(self):
+        self.setup_dock()
+        self.dock[0].rename(self.g['tb'] / 'gone')
+        self.g['wake_bridge'] = Mock()
+        with patch('subprocess.check_output', return_value=' in=' + '0' * 40):
+            self.g['dock_changed'](self.link, None)
+        self.g['wake_bridge'].assert_not_called()
+        self.assertEqual(self.order.count('nohpd'), 1)
+        self.assertEqual(self.order.count('hpd'), 1)
+        self.assertTrue(self.g['ready'].exists())
+
+    def test_departure_live_or_reappeared(self):
+        self.setup_dock()
+        self.g['wake_bridge'] = Mock()
+        self.g['dock_changed'](self.link, None)
+        self.dock[0].rename(self.g['tb'] / 'gone')
+        self.link.traffic = Mock(side_effect=[0, 0, 1])
+        self.g['dock_changed'](self.link, None)
+        self.assertEqual(self.link.traffic.call_count, 3)
+        self.g['wake_bridge'].assert_not_called()
+        self.assertFalse(self.order)
 
     def test_dock_stall(self):
         self.setup_dock()
@@ -350,7 +409,7 @@ class TestLink(unittest.TestCase):
                 (g['bridge'] / '0002:04:00.0').mkdir()
         g['time'].sleep = enumerate_dock
         with patch('subprocess.check_output', return_value=' in=' + '0' * 40):
-            g['dock_arrived'](self.link, self.dock)
+            g['dock_changed'](self.link, self.dock)
         self.assertTrue((g['bridge'] / '0002:04:00.0').exists())
         self.assertEqual(self.control.read_text(), 'auto\n')
         self.assertEqual([v for v in self.order if v in ('nohpd', 'hpd', 'clock', 'arm', 'rearm')],
@@ -370,7 +429,7 @@ class TestLink(unittest.TestCase):
         (self.g['bridge'] / '0002:04:00.0').mkdir()
         self.link.traffic = Mock(side_effect=[0, 0, 1])
         self.g['time'].sleep = Mock()
-        self.g['dock_arrived'](self.link, self.dock)
+        self.g['dock_changed'](self.link, self.dock)
         self.g['time'].sleep.assert_called_once_with(4)
         self.assertEqual(self.link.traffic.call_count, 3)
         self.assertFalse(self.order)
@@ -379,7 +438,7 @@ class TestLink(unittest.TestCase):
         self.setup_dock()
         self.dock[0].rename(self.g['tb'] / 'removed')
         self.dock[0].mkdir()
-        self.g['dock_arrived'](self.link, self.dock)
+        self.g['dock_changed'](self.link, self.dock)
         self.assertFalse(self.order)
 
     def test_dock_wrong_device_or_wake(self):
@@ -389,10 +448,10 @@ class TestLink(unittest.TestCase):
         for k, bad in [('device', '0x1'), ('authorized', '0'), ('vendor', '0x2')]:
             original = (dock / k).read_text()
             (dock / k).write_text(bad)
-            self.g['dock_arrived'](self.link, self.dock)
+            self.g['dock_changed'](self.link, self.dock)
             (dock / k).write_text(original)
         (self.g['run'] / 'wake').touch()
-        self.g['dock_arrived'](self.link, self.dock)
+        self.g['dock_changed'](self.link, self.dock)
         self.g['wake_bridge'].assert_not_called()
         self.assertFalse(self.order)
 
@@ -400,7 +459,7 @@ class TestLink(unittest.TestCase):
         self.setup_dock()
         (self.g['base'] / 'edid_override').write_bytes(b'other')
         with self.assertRaises(RuntimeError):
-            self.g['dock_arrived'](self.link, self.dock)
+            self.g['dock_changed'](self.link, self.dock)
         self.assertTrue(self.g['ready'].exists())
         self.assertNotIn('nohpd', self.order)
 

@@ -538,14 +538,17 @@ service triggered one HPD retry on the retained route. GNOME confirmed
 72 Hz PQ within 20 seconds. All 60 subsequent samples averaged 12.13
 million packets per second and the camera saw the bars reverse again.
 
-The service now watches for a new authorized OWC router behind the
-same ready LG. It waits four seconds for normal enumeration. Only the
-matched, empty, suspended bridge can receive a temporary runtime power
-request. It restores automatic power management through the original
-file descriptor. No PCI rescan, unbind or reset is requested. Three
-consecutive one-second samples with zero video packets on the same
+The service tracks the authorized OWC router behind the same ready LG.
+After attachment or removal, it waits four seconds for hotplug to settle.
+Only arrival can request a temporary wake of the matched, empty,
+suspended bridge. It restores automatic power management through
+the original file descriptor. It does not rescan, unbind or reset PCI.
+
+Three consecutive one-second samples with zero video packets on the same
 enabled HBR3 display allow one display-only retry. A changed session,
-foreign override or continuing video prevents that retry.
+foreign override, returning dock or continuing video prevents that retry.
+Removal recovery has only been tested offline. It targets the display
+stream and leaves stale PCI devices alone.
 
 A second physical test took a different path. The video stream stayed
 live and the service left HPD alone. Linux missed PCIe removal and kept
