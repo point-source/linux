@@ -876,11 +876,21 @@ consecutive disconnected readings. The direct USB4 link stayed at
 two 20 Gb/s lanes each way. The sampled PCIe AER counts and DART
 fault interrupt count stayed zero.
 
-The three-minute startup check never observed roughly ten consecutive
-seconds of enabled output. The camera delivered luminance samples,
-but the test pattern could not run. Visible video remains unverified.
+The initial three-minute check timed out without a stable stream.
+DCP terminated 31 attempts, each 1.002–1.004 s after the last
+authentication service announcement. Attempt 32 held, 210.324 s
+after the first assertion. All 32 selected the same timing and color
+mode. There was no second software HPD request or input preparation.
 
-A useful next comparison is the same read-only sequence on a fresh
-direct connection that passes the optical check. Compare the first
-nonzero mask and its timing against this failed startup before
-assigning a meaning to either bit.
+On the same physical connection, the camera then detected both
+orientations of the color pattern at native 29.995 Hz. Video ingress
+advanced in all 85 intervals across 17 s and averaged 5.250 million
+packets/s. All ten guarded reads during the optical check returned
+2. There was a sampling gap spanning recovery, so the mask at the
+instant of recovery is unknown.
+
+A pending value of 2 is compatible with visible video. Its presence
+alone cannot explain the repeated teardown. The next comparison
+should isolate what differs in the first second after service
+announcement on failed and sustained attempts. A short optical
+check cannot establish long-term stability.
