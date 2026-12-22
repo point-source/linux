@@ -690,7 +690,7 @@ static void tb_switch_tmu_off(struct tb_switch *sw)
  * This function is called when the previous TMU mode was
  * TB_SWITCH_TMU_MODE_OFF.
  */
-static int tb_switch_tmu_enable_bidirectional(struct tb_switch *sw)
+static int tb_switch_tmu_enable_bidirectional(struct tb_switch *sw, bool responder_first)
 {
 	struct tb_port *up, *down;
 	int ret;
@@ -699,8 +699,11 @@ static int tb_switch_tmu_enable_bidirectional(struct tb_switch *sw)
 	down = tb_switch_downstream_port(sw);
 
 	ret = tb_port_tmu_unidirectional_disable(up);
-	if (ret)
+	if (ret) {
+		if (responder_first)
+			goto out;
 		return ret;
+	}
 
 	ret = tb_port_tmu_unidirectional_disable(down);
 	if (ret)
@@ -710,17 +713,65 @@ static int tb_switch_tmu_enable_bidirectional(struct tb_switch *sw)
 	if (ret)
 		goto out;
 
-	ret = tb_port_tmu_time_sync_enable(up);
+	ret = tb_port_tmu_time_sync_enable(responder_first ? down : up);
 	if (ret)
 		goto out;
 
-	ret = tb_port_tmu_time_sync_enable(down);
+	ret = tb_port_tmu_time_sync_enable(responder_first ? up : down);
 	if (ret)
 		goto out;
 
 	return 0;
 
 out:
+	tb_switch_tmu_off(sw);
+	return ret;
+}
+
+/*
+ * Cold, bonded HiFi-Bi link only. Off describes the router interval,
+ * not the initial state of the two port gates. Keep requests inhibited
+ * across time posting and configuration, then enable the parent (DFP)
+ * before the child (UFP). See USB4 CM Guide 7.4.3.1 and 7.4.3.4.1.
+ */
+int tb_switch_tmu_start_bi(struct tb_switch *sw)
+{
+	struct tb_port *down = tb_switch_downstream_port(sw);
+	struct tb_port *up = tb_upstream_port(sw);
+	int ret, clear;
+
+	if (!down || !up || !down->cap_tmu || !up->cap_tmu ||
+	    !sw->tmu.cap || !sw->tb->root_switch->tmu.cap)
+		return -ENODEV;
+
+	ret = tb_port_tmu_time_sync_disable(down);
+	if (ret)
+		return ret;
+	ret = tb_port_tmu_time_sync_disable(up);
+	if (ret)
+		goto off;
+
+	ret = tb_switch_tmu_post_time(sw);
+	if (ret)
+		goto off;
+	ret = tb_switch_tmu_set_time_disruption(sw, true);
+	if (ret)
+		goto off;
+
+	ret = tb_switch_tmu_enable_bidirectional(sw, true);
+	clear = tb_switch_tmu_set_time_disruption(sw, false);
+	if (ret)
+		return ret;
+	if (clear) {
+		ret = clear;
+		goto off;
+	}
+
+	sw->tmu.mode = sw->tmu.mode_request;
+	tb_sw_info(sw, "TMU: configured initial HiFi-Bi responder first\n");
+	return 0;
+
+off:
 	tb_switch_tmu_off(sw);
 	return ret;
 }
@@ -1005,7 +1056,7 @@ int tb_switch_tmu_enable(struct tb_switch *sw)
 				break;
 
 			case TB_SWITCH_TMU_MODE_HIFI_BI:
-				ret = tb_switch_tmu_enable_bidirectional(sw);
+				ret = tb_switch_tmu_enable_bidirectional(sw, false);
 				break;
 			case TB_SWITCH_TMU_MODE_MEDRES_ENHANCED_UNI:
 				ret = tb_switch_tmu_enable_enhanced(sw);
