@@ -5,10 +5,9 @@
 1. **Check the first USB4 link's clock handshake before changing display policy.**
    After a failed direct startup, the host counted thousands of timing
    requests and zero responses sent. The device counted as many missed
-   replies as requests. A matched start on build 31 restored responses,
-   advancing clock corrections and visible output on one direct link.
-   See [the matched comparison](#matched-direct-start-on-build-31) for
-   the remaining controls.
+   replies as requests. On one direct path, the timing replies, clock
+   corrections and visible output all tracked the change in initialization
+   across [three starts on the same kernel](#same-boot-confirmation-with-the-new-sequence-restored).
 2. **Distinguish failure to start, failure to resume scanout, and loss of
    picture during active traffic.** The stable low rate after two startups
    agrees within 6 packets/s with a prediction from the DP idle pattern
@@ -867,3 +866,65 @@ Repeat with the experiment enabled to test reversibility. Attachment
 history and timing remain possible confounders. This test does not
 distinguish the effect of inhibiting both ports from the order in
 which they resume.
+
+## Same-boot confirmation with the new sequence restored
+
+The third fresh attachment restored the timing exchange and visible
+video. All three starts used the same boot, direct dual-lane USB4 path,
+HBR3 ×4 budget, controller timing and 10 bpc RGB SDR selection at
+5120 × 2160 and 30 Hz. The experiment changes initial synchronization
+on the first link. The display settings remained fixed.
+
+| Observation | New | Original | New again |
+| --- | ---: | ---: | ---: |
+| Seconds from tunnel activation to software HPD | 7.097 | 7.313 | 7.174 |
+| Host requests received before DP preparation | 605 | 604 | 600 |
+| Replies sent in that window | 605 | 0 | 600 |
+| Follow-ups sent in that window | 605 | 0 | 600 |
+| Peer correction timestamps populated | 24/24 | 0/24 | 24/24 |
+| First mode rate requests | 1 | 2 | 1 |
+| Guarded input samples with value 2 | 0/116 | 98/133 | 0/116 |
+| First mode result | Visible | Terminated | Visible |
+
+The last trace retained all 3,748 events. Both ports initially read
+DTS clear. Both read back inhibited after the manager set DTS. The
+manager submitted the host enable 152 µs before the peer enable.
+This measured gap is incidental. Avoid adding a fixed delay to the
+driver. The first timing difference precedes display setup. The
+later input event is an observation, with no attempt to replay it.
+
+On the final start the controller selected a mode once. The camera
+distinguished both color bar arrangements in sequence. During the
+following desktop observation, 600 counter reads over 119.79 s gave
+5,185,857 Main packets/s. All 600 input samples were zero. All 3,617
+post-warm-up camera frames decoded, with a maximum gap of 36.1 ms.
+The peer computation timestamp advanced in every one of the 23
+successive comparisons. No missed response, missed follow-up or bad
+time was reported during the initial capture. The cached connector
+still showed BAD even with visible output.
+
+This reversal supports a causal role for the initialization sequence
+on this path. It does not isolate initial inhibition from enable order,
+explain every display failure or establish that other routers, wake,
+higher refresh rates or HDR behave the same way. The measurements
+cannot exclude short visual defects.
+
+### Separate offline check of the HiFi-Bi parameters
+
+The USB4 Connection Manager Guide, Table 7-3 and §7.4.3.4.1, specifies
+a downstream measurement window of 800 and four averaging constants
+of 8 for HiFi-Bi. All 72 peer snapshots across these starts had those
+values, including the failed control. The settings do not explain
+the difference between the runs.
+
+The experimental start helper assumes those values are already
+present. In a host-side simulation using the compiled C helpers,
+failure at the first port enable led the cleanup path to apply Off
+parameters. A subsequent start with retained register contents
+returned success with a zero window and zero averages. A simulated
+LowRes initial state also kept its previous settings. An offline
+variant that applied the requested mode parameters before enabling
+the ports restored the expected values in both cases and propagated
+injected parameter access failures. Treat this as a recovery case
+for driver review. The hardware tests neither induced this failure
+nor exercised the variant.
