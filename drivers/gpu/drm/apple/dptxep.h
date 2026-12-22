@@ -46,7 +46,14 @@ enum dptx_link_rate {
 
 struct apple_epic_service;
 
+struct dptx_link {
+	u8 rate;
+	u8 lanes;
+};
+
 struct dptx_port {
+	/* Accepted SET callbacks, independent of GET_MAX replies. */
+	struct dptx_link active_link;
 	bool enabled, connected;
 	struct completion enable_completion;
 	struct completion linkcfg_completion;

@@ -156,8 +156,17 @@ int dptxport_connect(struct apple_epic_service *service, u8 core, u8 atc,
 	return 0;
 }
 
+static void dptxport_reset_link(struct apple_epic_service *service)
+{
+	struct dptx_port *dptx = service->cookie;
+
+	guard(spinlock_irqsave)(&service->ep->dcp->lg_hpd_lock);
+	dptx->active_link = (struct dptx_link){};
+}
+
 int dptxport_request_display(struct apple_epic_service *service)
 {
+	dptxport_reset_link(service);
 	return afk_service_call(service, 0, 6, NULL, 0, 16, NULL, 0, 16);
 }
 
@@ -165,6 +174,7 @@ int dptxport_release_display(struct apple_epic_service *service)
 {
 	u16 group = dcp_rs_dptx_release_group(service->ep->dcp->chip_profile);
 
+	dptxport_reset_link(service);
 	return afk_service_call(service, group, 7, NULL, 0, 16, NULL, 0, 16);
 }
 
@@ -357,10 +367,10 @@ static int dptxport_call_set_active_lane_count(struct apple_epic_service *servic
 	int ret = 0;
 	int retcode = 0;
 
-	if (reply_size < sizeof(*reply))
+	if (reply_size < sizeof(*reply) || data_size < sizeof(*request)) {
+		dptxport_reset_link(service);
 		return -1;
-	if (data_size < sizeof(*request))
-		return -1;
+	}
 
 	u64 lane_count = le64_to_cpu(request->lane_count);
 
@@ -409,6 +419,9 @@ static int dptxport_call_set_active_lane_count(struct apple_epic_service *servic
 	}
 
 reply:
+	scoped_guard(spinlock_irqsave, &dcp->lg_hpd_lock)
+		dptx->active_link.lanes = lane_count;
+
 	reply->retcode = cpu_to_le32(retcode);
 	reply->lane_count = cpu_to_le64(lane_count);
 
@@ -466,10 +479,10 @@ static int dptxport_call_set_link_rate(struct apple_epic_service *service,
 	bool phy_set_rate = false;
 	int ret;
 
-	if (reply_size < sizeof(*reply))
+	if (reply_size < sizeof(*reply) || data_size < sizeof(*request)) {
+		dptxport_reset_link(service);
 		return -EINVAL;
-	if (data_size < sizeof(*request))
-		return -EINVAL;
+	}
 
 	link_rate = le32_to_cpu(request->link_rate);
 	trace_dptxport_call_set_link_rate(dptx, link_rate);
@@ -514,6 +527,7 @@ static int dptxport_call_set_link_rate(struct apple_epic_service *service,
 				dev_warn(service->ep->dcp->dev,
 					 "DPTXPort: PHY link rate %u failed: %d\n",
 					 phy_link_rate, ret);
+				dptxport_reset_link(service);
 				reply->retcode = cpu_to_le32(link_rate ? 1 : 0);
 				reply->link_rate = cpu_to_le32(0);
 				if (!link_rate)
@@ -527,7 +541,9 @@ static int dptxport_call_set_link_rate(struct apple_epic_service *service,
 
 	}
 
-	//dptx->pending_link_rate = link_rate;
+	scoped_guard(spinlock_irqsave, &service->ep->dcp->lg_hpd_lock)
+		dptx->active_link.rate = link_rate;
+
 	reply->retcode = cpu_to_le32(0);
 	reply->link_rate = cpu_to_le32(link_rate);
 
@@ -598,6 +614,8 @@ dptxport_call_deactivate(struct apple_epic_service *service,
 		       void *reply, size_t reply_size)
 {
 	struct dptx_port *dptx = service->cookie;
+
+	dptxport_reset_link(service);
 
 	/* deactivate phy */
 	if (!dptx_bypass_phy && !dcp_typec_managed(service->ep->dcp))
@@ -887,7 +905,7 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 
 	mutex_lock(&dcp->hpd_mutex);
 	if (sysfs_streq(buf, "hpd") || sysfs_streq(buf, "nohpd")) {
-		bool was_uncompressed = READ_ONCE(dcp->tunnel_uncompressed);
+		struct dptx_port *old = READ_ONCE(dcp->tunnel_port);
 		bool on = sysfs_streq(buf, "hpd");
 
 		if (!on)
@@ -895,9 +913,12 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 
 		/* TimingElements may arrive before the HPD call returns. */
 		if (on)
-			WRITE_ONCE(dcp->tunnel_uncompressed, true);
+			WRITE_ONCE(dcp->tunnel_port, service->cookie);
 		ret = dptxport_set_hpd(service, on);
-		WRITE_ONCE(dcp->tunnel_uncompressed, ret ? was_uncompressed : on);
+		if (ret || !on) {
+			dptxport_reset_link(service);
+			WRITE_ONCE(dcp->tunnel_port, ret ? old : NULL);
+		}
 		if (!ret && on)
 			dptx_lg_set_hpd(dcp, true);
 		dev_info(dev, "dptx_tunnel_test: setHPD(%d) -> %d\n", on, ret);

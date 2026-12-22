@@ -94,11 +94,15 @@ struct dcp_display_mode {
 	struct dcp_color_mode sdr_rgb8;
 	struct dcp_color_mode sdr_444;
 	struct dcp_color_mode sdr;
+	struct dcp_color_mode sdr_min_bw;
+	struct dptx_port *tunnel_port;
 	struct dcp_color_mode best;
 	/* Virtual color element used to bootstrap the generic display pipe. */
 	struct dcp_color_mode bootstrap;
 	bool vrr;
 };
+
+unsigned int dcp_color_bpp(const struct dcp_color_mode *color);
 
 struct dimension {
 	s64 total, front_porch, sync_width, active;

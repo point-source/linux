@@ -435,6 +435,39 @@ static bool color_id_listed(const struct dcp_color_ids *ids, u32 id)
 	return false;
 }
 
+unsigned int dcp_color_bpp(const struct dcp_color_mode *color)
+{
+	if (color->score < 0 || (color->depth != 8 && color->depth != 10 && color->depth != 12))
+		return 0;
+
+	switch (color->format) {
+	case DCP_COLOR_FORMAT_RGB:
+	case DCP_COLOR_FORMAT_YCBCR444:
+		return color->depth * 3;
+	case DCP_COLOR_FORMAT_YCBCR422:
+	case DCP_COLOR_FORMAT_YCBCR422_DP:
+		return color->depth * 2;
+	default:
+		/* The connector does not enable 4:2:0 or proprietary encodings. */
+		return 0;
+	}
+}
+
+/* Ranking by score alone can discard every format that fits a slower link. */
+static void keep_min_bw_sdr(struct dcp_color_mode *best, struct color_mode *entry)
+{
+	struct dcp_color_mode color = { .score = -1 };
+	unsigned int bpp, min_bpp;
+
+	if (fill_color_mode(&color, entry))
+		return;
+
+	bpp = dcp_color_bpp(&color);
+	min_bpp = dcp_color_bpp(best);
+	if (bpp && (!min_bpp || bpp < min_bpp || (bpp == min_bpp && color.score > best->score)))
+		*best = color;
+}
+
 static int parse_color_modes(struct dcp_parse_ctx *handle,
 			     const struct dcp_color_ids *unsafe,
 			     const struct dcp_color_ids *dsc,
@@ -447,6 +480,7 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 	out->sdr_rgb.score = -1;
 	out->sdr_rgb8.score = -1;
 	out->sdr.score = -1;
+	out->sdr_min_bw.score = -1;
 	out->best.score = -1;
 	out->bootstrap.score = -1;
 
@@ -537,6 +571,8 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 				cmode.depth <= 10)
 				fill_color_mode(&out->sdr_444, &cmode);
 			fill_color_mode(&out->sdr, &cmode);
+			if (out->tunnel_port)
+				keep_min_bw_sdr(&out->sdr_min_bw, &cmode);
 		}
 		fill_color_mode(&out->best, &cmode);
 	}
@@ -567,7 +603,7 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 	struct dcp_color_ids *unsafe __free(kfree) = NULL;
 	struct dcp_color_ids *dsc __free(kfree) = NULL;
 	struct dcp_parse_ctx colors = {}, excluded = {}, compressed = {};
-	bool uncompressed = READ_ONCE(handle->dcp->tunnel_uncompressed);
+	struct dptx_port *port = READ_ONCE(handle->dcp->tunnel_port);
 	struct dimension horiz = { .sync_polarity = -1 };
 	struct dimension vert = { .sync_polarity = -1 };
 	bool interlaced = false;
@@ -599,7 +635,7 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 		} else if (!strcmp(key, "UnsafeColorElementIDs") && !dcp_has_panel(handle->dcp)) {
 			excluded = *it.handle;
 			ret = skip(it.handle);
-		} else if (uncompressed && !strcmp(key, "DSCRequiredColorElementIDs")) {
+		} else if (port && !strcmp(key, "DSCRequiredColorElementIDs")) {
 			compressed = *it.handle;
 			ret = skip(it.handle);
 		} else if (!strcmp(key, "ID"))
@@ -633,7 +669,7 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 		return ret;
 
 	/* The test tunnel has no negotiated compression support. */
-	if (uncompressed) {
+	if (port) {
 		if (!excluded.blob || !compressed.blob)
 			return -EINVAL;
 
@@ -642,6 +678,7 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 			return ret;
 	}
 
+	out->tunnel_port = port;
 	ret = parse_color_modes(&colors, unsafe, dsc, out);
 	if (ret)
 		return ret;
@@ -660,7 +697,7 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 		best_color_mode = out->sdr_444.id;
 	else if (out->sdr.score >= 0)
 		best_color_mode = out->sdr.id;
-	else if (!uncompressed && out->best.score >= 0)
+	else if (!port && out->best.score >= 0)
 		best_color_mode = out->best.id;
 
 	trace_iomfb_parse_mode_success(id, &horiz, &vert, best_color_mode,

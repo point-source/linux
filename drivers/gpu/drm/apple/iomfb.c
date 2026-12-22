@@ -25,6 +25,7 @@
 #include <linux/soc/apple/rtkit.h>
 #include <linux/unaligned.h>
 
+#include <drm/display/drm_dp_helper.h>
 #include <drm/drm_atomic.h>
 #include <linux/hdmi.h>
 #include <drm/drm_edid.h>
@@ -1173,18 +1174,60 @@ static bool dcp_vrr_requested(struct apple_dcp *dcp,
 	return mode && mode->vrr;
 }
 
-/*
- * Test knob: hide external modes above this refresh rate (0 = no limit).
- * The T6041 USB4 DP tunnel can be cut to HBR2 by the connection manager
- * while the DCP still offers modes that only fit HBR3.
- */
 static unsigned int max_refresh;
 module_param(max_refresh, uint, 0644);
-MODULE_PARM_DESC(max_refresh, "Hide external display modes above this refresh rate in Hz (0 = no limit)");
+MODULE_PARM_DESC(max_refresh, "Limit non-tunneled external refresh in Hz (0 = no limit)");
 
 static bool tunnel_rgb8;
 module_param(tunnel_rgb8, bool, 0644);
 MODULE_PARM_DESC(tunnel_rgb8, "Test 8-bit SDR RGB on the next lab DP tunnel modeset");
+
+/* Uncompressed SST, 8b/10b. The USB4 connection manager owns path allocation. */
+static bool dcp_link_fits(struct dptx_link link, const struct drm_display_mode *mode,
+			  const struct dcp_color_mode *color)
+{
+	unsigned int bpp = dcp_color_bpp(color);
+	int rate, capacity, overhead;
+
+	if (!link.rate || !link.lanes || !bpp || mode->clock <= 0 || !mode->hdisplay)
+		return false;
+
+	rate = drm_dp_bw_code_to_link_rate(link.rate);
+	capacity = drm_dp_max_dprx_data_rate(rate, link.lanes);
+	overhead = drm_dp_bw_overhead(link.lanes, mode->hdisplay, 0, bpp * 16,
+				      DRM_DP_BW_OVERHEAD_SSC_REF_CLK);
+
+	/* Compare kbit/s with the per-line alignment and clock margin in ppm. */
+	return (u64)mode->clock * bpp * overhead <= (u64)capacity * 8 * 1000000;
+}
+
+static struct dcp_color_mode *dcp_tunnel_color(struct apple_dcp *dcp,
+					       struct dcp_display_mode *mode, bool hdr)
+{
+	struct dcp_color_mode *sdr[] = {
+		&mode->sdr_rgb, &mode->sdr_rgb8, &mode->sdr_444,
+		&mode->sdr, &mode->sdr_min_bw,
+	};
+	struct dptx_link link;
+	unsigned int i;
+
+	/* Only tables parsed with the unsafe and DSC exclusions are eligible. */
+	if (!mode->tunnel_port || mode->tunnel_port != READ_ONCE(dcp->tunnel_port))
+		return NULL;
+
+	scoped_guard(spinlock_irqsave, &dcp->lg_hpd_lock)
+		link = mode->tunnel_port->active_link;
+
+	if (hdr)
+		return dcp_link_fits(link, &mode->mode, &mode->hdr10_rgb) ?
+			&mode->hdr10_rgb : NULL;
+
+	for (i = 0; i < ARRAY_SIZE(sdr); i++)
+		if (dcp_link_fits(link, &mode->mode, sdr[i]))
+			return sdr[i];
+
+	return NULL;
+}
 
 enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
 				    const struct drm_display_mode *mode)
@@ -1192,11 +1235,17 @@ enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
 	struct apple_connector *apple_connector = to_apple_connector(connector);
 	struct platform_device *pdev = apple_connector->dcp;
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
+	struct dcp_display_mode *match = lookup_mode(dcp, mode);
+
+	if (!match)
+		return MODE_BAD;
+	if (match->tunnel_port || READ_ONCE(dcp->tunnel_port))
+		return dcp_tunnel_color(dcp, match, false) ? MODE_OK : MODE_CLOCK_HIGH;
 
 	if (max_refresh && !dcp_has_panel(dcp) &&
 	    drm_mode_vrefresh(mode) > max_refresh)
 		return MODE_CLOCK_HIGH;
-	return lookup_mode(dcp, mode) ? MODE_OK : MODE_BAD;
+	return MODE_OK;
 }
 
 /*
@@ -1208,9 +1257,11 @@ int dcp_hdr10_atomic_check(struct drm_connector *connector,
 {
 	struct drm_connector_state *old, *new;
 	struct drm_crtc_state *cs;
-	struct apple_dcp *dcp;
+	struct apple_dcp *dcp = platform_get_drvdata(to_apple_connector(connector)->dcp);
+	struct dcp_display_mode *mode;
+	bool tunnel = READ_ONCE(dcp->tunnel_port);
 
-	if (!connector->colorspace_property)
+	if (!connector->colorspace_property && !tunnel)
 		return 0;
 
 	old = drm_atomic_get_old_connector_state(commit, connector);
@@ -1227,7 +1278,6 @@ int dcp_hdr10_atomic_check(struct drm_connector *connector,
 
 	if (new->hdr_output_metadata) {
 		const struct hdr_output_metadata *meta = new->hdr_output_metadata->data;
-		struct dcp_display_mode *mode;
 
 		if (new->hdr_output_metadata->length != sizeof(*meta) ||
 		    meta->metadata_type != HDMI_STATIC_METADATA_TYPE1 ||
@@ -1236,9 +1286,16 @@ int dcp_hdr10_atomic_check(struct drm_connector *connector,
 		    new->colorspace != DRM_MODE_COLORIMETRY_BT2020_RGB)
 			return -EINVAL;
 
-		dcp = platform_get_drvdata(to_apple_connector(connector)->dcp);
+		if (!connector->colorspace_property || !READ_ONCE(dcp->sink_hdr10))
+			return -EINVAL;
+	}
+
+	if (tunnel || new->hdr_output_metadata) {
 		mode = lookup_mode(dcp, &cs->mode);
-		if (!READ_ONCE(dcp->sink_hdr10) || !mode || mode->hdr10_rgb.score < 0)
+		if (!mode || (new->hdr_output_metadata && mode->hdr10_rgb.score < 0))
+			return -EINVAL;
+		if ((tunnel || mode->tunnel_port) &&
+		    !dcp_tunnel_color(dcp, mode, !!new->hdr_output_metadata))
 			return -EINVAL;
 	}
 
@@ -1289,7 +1346,14 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	}
 	if (hdr10 && (!READ_ONCE(dcp->sink_hdr10) || mode->hdr10_rgb.score < 0))
 		return -EINVAL;
-	color_id = hdr10 ? mode->hdr10_rgb.id : mode->color_mode_id;
+	if (mode->tunnel_port || READ_ONCE(dcp->tunnel_port)) {
+		cmode = dcp_tunnel_color(dcp, mode, hdr10);
+		if (!cmode)
+			return -EINVAL;
+		color_id = cmode->id;
+	} else {
+		color_id = hdr10 ? mode->hdr10_rgb.id : mode->color_mode_id;
+	}
 	if (!hdr10 && READ_ONCE(tunnel_rgb8) && dcp_lg_tunnel_active(dcp) &&
 	    mode->sdr_rgb8.score >= 0 && mode->sdr_rgb.score >= 0 &&
 	    color_id == mode->sdr_rgb.id && mode->sdr_rgb.depth == 10 &&
