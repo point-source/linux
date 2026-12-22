@@ -974,7 +974,16 @@ not be decoded. Regional mean luminance stayed between 87.71 and
 100 ms. The measurements cannot exclude short losses or line defects.
 
 The desktop requested PQ with zero mastering luminance, MaxCLL
-and MaxFALL fields. The camera verified changing pixels. Confirming
-sink recognition and transmission of specific mastering values
-requires separate evidence. A temporary capability override on a
-single direct path remains a lab method.
+and MaxFALL fields. The camera verified changing pixels. A temporary
+capability override on a single direct path remains a lab method.
+
+### Sink confirmation after cycling the external output
+
+On the same USB4 attachment, the desktop disabled only the external
+output for about four seconds and restored the 72 Hz BT.2100 layout.
+The internal panel stayed on. The controller selected the same
+849.250 MHz timing and 10 bpc RGB PQ mode with DSC off. The camera
+recorded the dark interval and the picture returning. The operator
+confirmed that the display itself reported HDR on. This establishes
+sink recognition. The transport of specific nonzero mastering values
+remains unverified.
