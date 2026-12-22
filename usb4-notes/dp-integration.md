@@ -549,3 +549,33 @@ first selection by 39.168 ms. There was no power-on error. The cached
 property remained BAD even while the camera verified the picture.
 On this path, the lack of a mode before initial selection is enough
 to trigger the report.
+
+### Testing physical removal on a direct USB4 connection
+
+Earlier unplug tests removed the Thunderbolt path while the test owner
+still held the display route. Cached DRM state remained connected and
+enabled with 384 bytes of EDID until the owner withdrew software HPD.
+This is separate from the initial link status issue.
+
+The software connection manager already emits a domain change with
+`TUNNEL_EVENT=deactivated` and a `TUNNEL_DETAILS` string naming both
+adapters. See `tb_tunnel_deactivate()` and `tb_tunnel_event()`. The
+direct test can use this signal without adding a kernel interface.
+
+The observer in `tools/dp_loss.py` waits for both the matching DP
+event and domain removal. Subscribe before validating the held
+attachment. Discard on suspend, replacement, overflow or timeout.
+The test owner must independently confirm physical detach, no active
+PCIe tree, suspended power domains and the same route under its lock.
+Drain pending events and recheck before each write. Withdraw the
+software HPD request first and wait for DRM to disable the connector
+before releasing the crossbar. Check that cached EDID is empty.
+
+This is a one-shot lab test with a coordinated unplug. Userspace
+cannot atomically exclude a replug between a check and a write.
+A persistent dock can lose a DP output while its domain stays live.
+That case needs ownership tied to the lifetime of the individual
+tunnel. Domain removal would be the wrong prerequisite there.
+
+Run `python3 -I tools/test_dp_loss.py` offline to exercise matching,
+loss in either order, replacement, timeout and queue errors.
