@@ -20,7 +20,9 @@ The first change applies the same bandwidth accounting patch as the
 standalone dp-link-budget topic. The second resolves the actual DP OUT
 from a host DP IN under the domain lock. KUnit covers direct and chained
 outputs, missing paths, the wait for receiver negotiation, an incorrect
-root or input, disconnection and removal.
+root or input, disconnection and removal. A two-display test checks
+that each input resolves its own output. Unplugging a router beyond
+the dock must leave the display on the dock itself reachable.
 
 The third change ports the opt-in lab clock to the standalone CIO4 PHY
 in WIP_170-atc. The NHI and PHY must both be built in. The dp_lab
@@ -91,7 +93,7 @@ qemu-system-aarch64 -nodefaults -m 1024 -machine virt -cpu max -accel tcg \
     -kernel "$out/arch/arm64/boot/Image.gz" -nographic -serial stdio \
     -append 'kunit.enable=1 console=ttyAMA0 kunit_shutdown=reboot' \
     -no-reboot | tee "$out/kunit.log"
-grep 'thunderbolt: pass:47 fail:0 skip:0 total:47' "$out/kunit.log"
+grep 'thunderbolt: pass:48 fail:0 skip:0 total:48' "$out/kunit.log"
 ```
 
 A second build checks the module configuration. The clock interface is
@@ -106,7 +108,7 @@ make ARCH=arm64 O="$mod" olddefconfig
 make ARCH=arm64 O="$mod" -j8 vmlinux modules
 ```
 
-All 47 tests passed with the virt machine and with two variants that
+All 48 tests passed with the virt machine and with two variants that
 added apple,j614c or apple,j614a to the root compatible list. These
 variants only change machine identification. QEMU does not model
 CIO4, the physical DP clock, Thunderbolt traffic or a monitor. A live
