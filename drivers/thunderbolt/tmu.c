@@ -665,7 +665,7 @@ static void tb_switch_tmu_off(struct tb_switch *sw)
  * This function is called when the previous TMU mode was
  * TB_SWITCH_TMU_MODE_OFF.
  */
-static int tb_switch_tmu_enable_bidirectional(struct tb_switch *sw)
+static int tb_switch_tmu_enable_bidirectional(struct tb_switch *sw, bool initial)
 {
 	struct tb_port *up, *down;
 	int ret;
@@ -673,9 +673,15 @@ static int tb_switch_tmu_enable_bidirectional(struct tb_switch *sw)
 	up = tb_upstream_port(sw);
 	down = tb_switch_downstream_port(sw);
 
+	if (initial) {
+		ret = tb_switch_set_tmu_mode_params(sw, TB_SWITCH_TMU_MODE_HIFI_BI);
+		if (ret)
+			goto out;
+	}
+
 	ret = tb_port_tmu_unidirectional_disable(up);
 	if (ret)
-		return ret;
+		goto out;
 
 	ret = tb_port_tmu_unidirectional_disable(down);
 	if (ret)
@@ -685,14 +691,68 @@ static int tb_switch_tmu_enable_bidirectional(struct tb_switch *sw)
 	if (ret)
 		goto out;
 
-	ret = tb_port_tmu_time_sync_enable(up);
+	ret = tb_port_tmu_time_sync_enable(initial ? down : up);
 	if (ret)
 		goto out;
 
-	ret = tb_port_tmu_time_sync_enable(down);
+	ret = tb_port_tmu_time_sync_enable(initial ? up : down);
 	if (ret)
 		goto out;
 
+	return 0;
+
+out:
+	tb_switch_tmu_off(sw);
+	return ret;
+}
+
+/**
+ * tb_switch_tmu_start_bi() - Start HiFi-Bi on a newly connected USB4 link
+ * @sw: Downstream router with the TMU off
+ *
+ * A zero packet interval does not mean that the ports have time sync
+ * disabled. Inhibit both ends before posting time, then enable the
+ * responder in the parent before the child can initiate a handshake.
+ * See USB4 Connection Manager Guide 7.4.3.1 and 7.4.3.4.1.
+ *
+ * Return: %0 on success, negative errno on failure.
+ */
+int tb_switch_tmu_start_bi(struct tb_switch *sw)
+{
+	struct tb_port *down = tb_switch_downstream_port(sw);
+	struct tb_port *up = tb_upstream_port(sw);
+	int ret, err;
+
+	if (!down->cap_tmu || !up->cap_tmu || !sw->tmu.cap ||
+	    !sw->tb->root_switch->tmu.cap)
+		return -ENODEV;
+
+	ret = tb_port_tmu_time_sync_disable(down);
+	if (ret)
+		return ret;
+
+	ret = tb_port_tmu_time_sync_disable(up);
+	if (ret)
+		goto out;
+
+	ret = tb_switch_tmu_post_time(sw);
+	if (ret)
+		goto out;
+
+	ret = tb_switch_tmu_set_time_disruption(sw, true);
+	if (ret)
+		goto out;
+
+	ret = tb_switch_tmu_enable_bidirectional(sw, true);
+	err = tb_switch_tmu_set_time_disruption(sw, false);
+	if (ret)
+		return ret;
+	if (err) {
+		ret = err;
+		goto out;
+	}
+
+	sw->tmu.mode = sw->tmu.mode_request;
 	return 0;
 
 out:
@@ -980,7 +1040,7 @@ int tb_switch_tmu_enable(struct tb_switch *sw)
 				break;
 
 			case TB_SWITCH_TMU_MODE_HIFI_BI:
-				ret = tb_switch_tmu_enable_bidirectional(sw);
+				ret = tb_switch_tmu_enable_bidirectional(sw, false);
 				break;
 			case TB_SWITCH_TMU_MODE_MEDRES_ENHANCED_UNI:
 				ret = tb_switch_tmu_enable_enhanced(sw);
