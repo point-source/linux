@@ -928,3 +928,53 @@ the ports restored the expected values in both cases and propagated
 injected parameter access failures. Treat this as a recovery case
 for driver review. The hardware tests neither induced this failure
 nor exercised the variant.
+
+## 72 Hz HDR10 on the restored first hop
+
+The direct connection stayed in place for the transition from the
+30 Hz SDR control. The lab driver had no native EDID blob. The test
+used a temporary, serial-free DRM override built from the controller's
+reported display capabilities. The controller supplied the actual
+timing list. Raising the temporary refresh filter and notifying the
+desktop let GNOME select the existing HDR layout automatically. No
+saved profile change or new display tunnel was needed.
+
+| Layer | Observed result |
+| --- | --- |
+| Desktop | 5120 × 2160 at 71.998 Hz, BT.2100 |
+| DRM | XR30 scanout, BT.2020 RGB, Type 1 metadata with ST 2084 |
+| Display controller | 849.250 MHz, totals 5280 × 2234, full-range RGB 10 bpc, PQ, DSC off |
+| USB4 | Two 20 Gb/s lanes per direction, HBR3 ×4 common capability |
+| Camera | Both color bar arrangements detected in the requested order |
+
+The pixel clock times 30 bits per pixel gives a nominal 25,477.5 Mb/s
+including blanking, 442.5 Mb/s below the HBR3 ×4 payload ceiling.
+This calculation differs from the active pixel payload and from
+measured USB4 packet counts. It does not determine FEC or SSC state.
+The controller's whole-Hz log prints 71. Dividing the pixel clock by
+both totals gives 71.998 Hz when rounded to three decimal places.
+
+During a two-minute desktop observation, 600 Main counter reads
+spanning 119.79 s averaged 12,136,196 packets/s. The recorded low
+word increased without wrapping. Even with the widest read bounds,
+all 599 interval averages exceeded 11.89 million packets/s. The
+active pixel payload alone would require at least 11.66 million
+packets/s at 256 bytes per packet. All 600 guarded input samples
+returned zero.
+
+All 24 subsequent peer snapshots contained nonzero time and frequency
+corrections. The computation timestamp advanced on every comparison.
+There was no further mode selection, interface teardown, FIFO error
+or flip timeout in the capture. The cached DRM link status still
+reported BAD, just as in the working SDR mode.
+
+The camera produced 3,613 usable frames after warm-up. Four could
+not be decoded. Regional mean luminance stayed between 87.71 and
+88.86 on a 0–255 scale, with a maximum usable sample gap of about
+100 ms. The measurements cannot exclude short losses or line defects.
+
+The desktop requested PQ with zero mastering luminance, MaxCLL
+and MaxFALL fields. The camera verified changing pixels. Confirming
+sink recognition and transmission of specific mastering values
+requires separate evidence. A temporary capability override on a
+single direct path remains a lab method.
