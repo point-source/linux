@@ -1048,7 +1048,7 @@ static bool dcp_mode_requires_420(struct drm_connector *connector,
 	return false;
 }
 
-/* Only the DRM override can supply EDID on the 26.6 test path. */
+/* Allow a lab override only when there is no service EDID. */
 static int dcp_no_ddc(void *data, u8 *buf, unsigned int block, size_t len)
 {
 	return -ENODATA;
@@ -1065,11 +1065,19 @@ int dcp_get_modes(struct drm_connector *connector)
 
 	drm_connector_set_vrr_capable_property(connector, dcp_vrr_capable(dcp));
 
-	if (dcp->nr_modes && dcp->dcpavserv.enabled &&
+	if (apple_connector->drm_edid &&
+	    apple_connector->edid_generation != READ_ONCE(dcp->dcpavserv.generation)) {
+		drm_edid_free(apple_connector->drm_edid);
+		apple_connector->drm_edid = NULL;
+		drm_edid_connector_update(connector, NULL);
+	}
+
+	if (dcp->nr_modes && READ_ONCE(dcp->dcpavserv.enabled) &&
 	    !apple_connector->drm_edid) {
 		const struct drm_edid *edid;
 
-		edid = dcpavserv_copy_edid(dcp->dcpavserv.service);
+		edid = dcpavserv_copy_edid(&dcp->dcpavserv,
+					   &apple_connector->edid_generation);
 		if (IS_ERR_OR_NULL(edid)) {
 			dev_info(dcp->dev, "copy_edid failed: %pe\n", edid);
 		} else {
