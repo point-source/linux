@@ -635,3 +635,65 @@ responder ever transitions to enabled, and when the peer interval
 becomes nonzero. Compare the measured ordering with the guide before
 testing any change to initialization. A working optical control is
 still missing.
+
+## First-hop initialization trace and a controlled experiment
+
+A fresh direct USB4 attach reproduced the failure. A temporary Linux
+trace instance observed existing Thunderbolt read and write transactions
+through enumeration. The trace reported 3,868 events buffered and
+3,868 written. Retain only decoded timing fields. Identify both TMU
+capabilities independently on each router. Match returned reads by
+route, space, adapter where applicable, offset, length and sequence.
+Write timestamps below are submissions. They do not prove hardware
+completion.
+
+| Relative time | Manager operation |
+| ---: | --- |
+| −3.302 s | Set host router interval from zero to 1,000 µs |
+| −3.110 ms | Return host interval to zero |
+| −0.243 to −0.118 ms | Select bidirectional mode at child and host. Both already reported unidirectional mode off |
+| 0 | Set child interval from zero to 16 µs |
+| +46 to +86 µs | Read child port DTS as zero |
+| +93 µs | Write child DTS zero |
+| +139 to +188 µs | Read host port DTS as zero |
+| +194 µs | Write host DTS zero |
+
+There was **no observed write inhibiting either port** before starting
+the requester. Neither enable write changed the recorded DTS bit.
+The host interval did change. Setting that interval to zero stops the
+host as an initiator, a different operation from enabling the port
+responder. The prior direct reference capture shows host then child
+inhibition and host then child enable. That capture used another
+display and lacks response counters. The guide is the basis for
+testing initial configuration with both ports inhibited.
+
+Before the DP input was armed the host recorded 512 requests and zero
+responses sent. The peer sent 510 requests, received zero responses
+and counted 511 misses in a slightly different window. Over 24.41 s
+the host received at least 1,376,491 requests and sent zero ordered
+sets or follow-ups. The first completed mode interval averaged
+5.187 million Main packets/s. The interface terminated 1.003 s after
+the second authentication service announcement, with no fresh
+modeset after the next assertion. Main returned to about 99,354
+packets/s and a flip timed out. Camera brightness during the first
+mode was comparable to pre-HPD brightness. No live desktop was verified.
+
+The lab-only apple_tmu_init experiment defaults off. On an eligible
+new bonded native first hop it holds the two ports inhibited while
+posting time and configuring rates, then enables the upstream
+router's responder before the downstream requester. It excludes
+discovery of existing tunnels, resume, mode changes and the older
+pulse experiment. It does not change display settings or replay an
+event on a running link. Reversing two writes of zero in isolation
+would still leave both gates open.
+
+A local host test compiled the changed C functions against simulated
+configuration operations. It checked 256 manager combinations, six
+original helper paths, four initial gate combinations, four missing
+capabilities and ten single-operation faults. Only the eligible
+combination selected the new path. These tests model control flow,
+not hardware. The next comparison must first verify actual initial
+ordering and transmitted responses, then follow-ups, bounded misses
+and optical output. If the responses remain absent, investigate host
+controller initialization. If replies return while video still fails,
+separate the clock result from the display failure.
