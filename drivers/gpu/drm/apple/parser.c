@@ -307,6 +307,8 @@ static int parse_dimension(struct dcp_parse_ctx *handle, struct dimension *dim)
 			ret = parse_int(it.handle, &dim->front_porch);
 		else if (!strcmp(key, "SyncWidth"))
 			ret = parse_int(it.handle, &dim->sync_width);
+		else if (!strcmp(key, "SyncPolarity") && !dcp_has_panel(handle->dcp))
+			ret = parse_int(it.handle, &dim->sync_polarity);
 		else if (!strcmp(key, "PreciseSyncRate"))
 			ret = parse_int(it.handle, &dim->precise_sync_rate);
 		else
@@ -465,7 +467,9 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 {
 	int ret = 0;
 	struct iterator it;
-	struct dimension horiz, vert;
+	struct dimension horiz = { .sync_polarity = -1 };
+	struct dimension vert = { .sync_polarity = -1 };
+	bool interlaced = false;
 	s64 min_vrr = 0, max_vrr = 0;
 	s64 id = -1;
 	s64 best_color_mode = -1;
@@ -494,6 +498,8 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 			ret = parse_int(it.handle, &id);
 		else if (!strcmp(key, "IsVirtual"))
 			ret = parse_bool(it.handle, &is_virtual);
+		else if (!strcmp(key, "IsInterlaced") && !dcp_has_panel(handle->dcp))
+			ret = parse_bool(it.handle, &interlaced);
 		else if (!strcmp(key, "IsPreferred"))
 			ret = parse_bool(it.handle, &is_preferred);
 		else if (!strcmp(key, "Score"))
@@ -564,6 +570,10 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 	vert.active -= notch_height;
 	vert.sync_width += notch_height;
 
+	/* Field timings cannot be advertised as progressive modes. */
+	if (interlaced)
+		return -EINVAL;
+
 	/* From here we must succeed. Start filling out the mode. */
 	*mode = (struct drm_display_mode) {
 		.type = DRM_MODE_TYPE_DRIVER,
@@ -583,6 +593,17 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 		.width_mm = width_mm,
 		.height_mm = height_mm,
 	};
+
+	if (!dcp_has_panel(handle->dcp)) {
+		if (horiz.sync_polarity == 1)
+			mode->flags |= DRM_MODE_FLAG_PHSYNC;
+		else if (!horiz.sync_polarity)
+			mode->flags |= DRM_MODE_FLAG_NHSYNC;
+		if (vert.sync_polarity == 1)
+			mode->flags |= DRM_MODE_FLAG_PVSYNC;
+		else if (!vert.sync_polarity)
+			mode->flags |= DRM_MODE_FLAG_NVSYNC;
+	}
 
 	drm_mode_set_name(mode);
 

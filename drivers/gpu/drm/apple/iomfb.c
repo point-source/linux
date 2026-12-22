@@ -1065,13 +1065,20 @@ static struct dcp_display_mode *lookup_mode(struct apple_dcp *dcp,
 					    const struct drm_display_mode *mode)
 {
 	struct dcp_display_mode *match = NULL;
+	u32 flags = DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NHSYNC |
+		    DRM_MODE_FLAG_PVSYNC | DRM_MODE_FLAG_NVSYNC |
+		    DRM_MODE_FLAG_INTERLACE;
 	bool ambiguous = false;
 	int i;
+
+	if (dcp_has_panel(dcp))
+		flags = 0;
 
 	for (i = 0; i < dcp->nr_modes; ++i) {
 		struct dcp_display_mode *candidate = &dcp->modes[i];
 
 		if (candidate->mode.status != MODE_OK ||
+		    ((mode->flags ^ candidate->mode.flags) & flags) ||
 		    !drm_mode_match(mode, &candidate->mode,
 				    DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_CLOCK))
 			continue;

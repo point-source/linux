@@ -101,6 +101,7 @@ struct dcp_display_mode {
 struct dimension {
 	s64 total, front_porch, sync_width, active;
 	s64 precise_sync_rate;
+	s64 sync_polarity;
 };
 
 int parse(struct apple_dcp *dcp, const void *blob, size_t size,
