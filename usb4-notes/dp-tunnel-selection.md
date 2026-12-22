@@ -894,3 +894,45 @@ alone cannot explain the repeated teardown. The next comparison
 should isolate what differs in the first second after service
 announcement on failed and sustained attempts. A short optical
 check cannot establish long-term stability.
+
+## What a live dropout rules out
+
+After the successful pattern reversal on build 30, the operator
+reported continued picture loss and return, plus thin horizontal
+lines. The controller still reported the original mode. Treat
+startup retries, live dropouts and row defects as separate outcomes.
+A single successful reversal establishes only brief picture delivery.
+
+To check whether a full dropout requires an AUX transaction or a
+sustained interruption in packet delivery, revisit the three direct
+59.985 Hz gray fields with optical controls on build 29. Use the
+same 56.8 s windows. Require camera luma above 60 at both ends and
+at least 0.5 s continuously sampled below 25 between them. Discard
+mixed runs. Extend each interval by 250 ms on both sides and round
+outward to the surrounding counter samples.
+
+| RGB depth | Qualifying dark episodes | No change in any of the four AUX counters |
+| --- | ---: | ---: |
+| 10 | 10 | 5 |
+| 8 | 16 | 11 |
+| 10 repeat | 3 | 1 |
+
+In the first field, 58 consecutive dark samples spanned 3.55 s.
+All 18 enclosing video counter intervals at the downstream router
+measured 10.234–10.249 million packets/s. None of the sampled AUX
+counters changed, including through return of the picture. The
+controller logged no HPD loss during these fields.
+
+This rules out a seconds-long stoppage of arriving video packets
+as a requirement for darkness. It also shows that some recoveries
+need no change in the observed tunneled AUX counters. It cannot
+verify pixel contents, exclude brief disruptions, or show whether
+the output adapter reconstructed a stream the receiver could use.
+The lab driver's swap completion path reports a constant zero for
+the DRM frame CRC, so this value cannot verify the source pixels.
+
+The next useful measurement is receiver synchronization during a
+confirmed dropout, with a lit reference on the same link. Compare
+lane lock and alignment with stream synchronization. Record unknown
+when the receiver provides no observation. Avoid inferring either
+from packet counts or a pending input bit.
