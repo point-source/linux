@@ -195,7 +195,22 @@ PQ, Type 1 and BT.2020 RGB. There was no logged DCP hotplug disconnect
 at that point. The test harness was still holding software HPD high
 with automatic routing disabled.
 
-This separates transport removal from display notification. It does
-not establish an EDID cache bug. Check for a DCP disconnect and an
-empty DRM EDID after withdrawing software HPD. On a later attachment,
-verify a fresh AV service read before interpreting the returned modes.
+### Withdrawing software HPD on the same attachment
+
+The final sample before release still showed 384 cached bytes 187 s
+after physical removal. The harness then withdrew software HPD once.
+DCP logged HPD removal, AV service teardown and a disconnect callback,
+in that order. About 73 ms after the HPD removal log, a 10 ms polling
+loop first observed a disconnected connector and zero cached EDID bytes.
+It still reported enabled. The first disabled sample followed about
+3.2 s later. These intervals describe observations on one desktop.
+
+No forced connector detection or EDID override was used. The route
+was released, the temporary PHY bypass was disabled and the original
+refresh cap and service state were restored. The display profiles
+were unchanged.
+
+This separates transport removal from display notification. Once DCP
+received the disconnect, DRM cleared its EDID. Automatic tunnel removal
+still needs to notify the display path. A separate reconnect test should
+check for a fresh AV service read before interpreting the returned modes.
