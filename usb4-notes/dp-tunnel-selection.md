@@ -1123,3 +1123,83 @@ the advertised parameters fixed did not prevent it. These observations
 cannot exclude short interrupts, corrupt source pixels, clock recovery
 problems or a receiver losing sync. One attachment starting on the
 first attempt does not establish a startup improvement.
+
+## Measuring relative router time on the same direct path
+
+The host and downstream router local time counters changed relative to
+each other during active video. Treat this as a testable synchronization
+lead. The observations do not show that the reconstructed DP clock is
+wrong or that the router time difference caused a blackout.
+
+### How to reduce the timing uncertainty
+
+The old measurement timed a complete debugfs router read. In this
+experiment the downstream read typically took about 110 ms, while
+the particular configuration transaction containing the clock took
+about 76 microseconds.
+
+Each observation reads the host, then the downstream router, then
+the host again. Use the existing Thunderbolt control-channel transmit
+and receive tracepoints with a common monotonic clock. Match the
+router, TMU capability offset, 26-word length and sequence. Require
+a non-dropped reply and match the TMU header and three time words
+to the values returned to the reader. Reject ambiguous transactions.
+The transaction timestamps are widened by one microsecond on both
+ends for trace output rounding. No time posting or other clock writes
+are involved.
+
+Decode the integer nanoseconds using the same bit fields as
+`tb_switch_tmu_post_time()`. Interpolate host time at the peer read
+using the bracketing host observations. Subtract peer time. For the
+lower bound, place both host samples at their latest possible times
+and the peer sample at its earliest. Reverse those choices for the
+upper bound. This assumes that each local counter is sampled within
+the matching transaction and that host time is locally linear within
+each triplet. It does not require a fixed delay to the peer.
+
+### Result
+
+Two batches of 25 and 52 accepted observations spanned 247.589 s.
+One ambiguous transaction after the first batch was discarded. A
+larger private trace buffer was used for the second batch. The
+median complete downstream read took 109.695 ms. The median time
+bracket for the downstream clock transaction was 76 microseconds.
+For the host reads it was 287 and 294 microseconds respectively.
+
+| Quantity | Result |
+| --- | ---: |
+| Host minus peer, first midpoint estimate | 89.273 ms |
+| Host minus peer, last midpoint estimate | 88.685 ms |
+| Peer gain over the host, midpoint estimate | 588 µs |
+| Peer gain using earliest and latest allowed sample times | 209–967 µs |
+| Median pairwise slope, peer relative to host | +2.378 ppm |
+| Constant slope compatible with all brackets | +0.885 to +3.856 ppm |
+
+No constant offset fits all the brackets. For the slope range,
+intersect the allowed slopes for every pair of observations using
+the transaction midpoints as the time coordinate. This is a timing
+bound under the model above, not a statistical confidence interval.
+The [offline calculation](tools/router-clock-bounds.py) uses host
+minus peer, so positive peer gain appears as a negative slope.
+
+The two batches separately gave midpoint estimates of +2.422 and
++2.373 ppm. Excluding one unusually long host transaction changed
+the overall estimate to +2.377 ppm. As a cross-check, compare
+elapsed router counter time divided by elapsed monotonic time over
+the first and last observations. Using only the leading host reads
+gave +2.364 ppm, and using only the trailing host reads gave +2.380
+ppm for peer gain.
+
+The camera overlapped part of the observation and saw three dark
+intervals of 136, 3,620 and 1,536 ms on the desktop. Only the two
+longer intervals contained a peer clock sample. Three-second spacing
+and a gap between batches preclude a reliable onset correlation.
+There was no independent receiver lock measurement.
+
+The host interval field was 1000 and the downstream interval was 16.
+No sampled router marked time disruption. The direct macOS reference
+includes a downstream time initialization sequence but lacks a series
+of comparable timestamps during sustained video. A useful control is
+to measure a known-good route with the same method and compare its
+relative drift. Distinguish local counter behavior from output pixel
+timing. Do not restart synchronization on a live route.
