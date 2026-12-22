@@ -804,3 +804,33 @@ The module unloaded and the temporary mapping and handler were gone.
 The out-of-tree taint remained as expected. The next experiment needs
 to identify the pending event at its source on a powered route before
 choosing an acknowledgment or forwarding policy.
+
+## Guarded event sampling on the lab kernel
+
+The operator confirmed the black screen during the direct input
+interrupt trial. Disconnect shut down the tunnel and controller cleanly.
+
+Build 30 adds the root-readable `dp_events` attribute beside
+`dp_prepare` on the opt-in lab controller. It reports a decimal mask
+from 0 through 3. Keep bit 0 and bit 1 distinct. Their relationship
+to hotplug level and receiver interrupts needs hardware evidence.
+
+The read takes the domain lock and follows the connection manager's
+active route. It checks the adapter enables, video path, negotiated
+rate, power domains and clock. A busy lock means a missed observation.
+An unsupported event bit, invalid clock or changed route invalidates
+the sample. No sample acknowledges an event or changes the link.
+
+Sample after clock preparation, after routing, immediately before
+software HPD and during startup. Compare each change with the
+controller log. The sample time is an interval around the read.
+A bit already set at baseline cannot date a subsequent event.
+An unchanged bit can hide repeated assertions. This experiment
+does not require loading the separate first-interrupt observer.
+
+Offline tests exercised the C paths with simulated bus and input
+state. All 48 read cases passed on both source trees, including
+HBR2 and HBR3, incomplete negotiation, missing route, disabled
+adapters, read errors, stale clocks and unknown event bits. The
+simulated reads issued no writes. The original arm, clock and
+rearm controls passed separate checks.
