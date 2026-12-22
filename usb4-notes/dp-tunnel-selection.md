@@ -936,3 +936,53 @@ confirmed dropout, with a lit reference on the same link. Compare
 lane lock and alignment with stream synchronization. Record unknown
 when the receiver provides no observation. Avoid inferring either
 from packet counts or a pending input bit.
+
+## Live brightness and traffic on build 30 after the startup loop
+
+The owner reported another dropout and recovery. A subsequent passive
+three-minute observation used the unchanged direct path at native
+29.995 Hz, 10-bit RGB, HBR3 ×4. The connection stayed up. No new
+modeset, hotplug or controller fault appeared in the filtered journal.
+The observation did not change the mode, show a pattern, rearm an
+input or acknowledge or forward an event.
+
+The camera saw eight dark intervals bracketed by light. Six spanned
+1.417–1.528 s between the first and last dark arrivals. All eight
+had advancing video ingress at the downstream router. Seven had no
+change in the one observed downstream AUX counter. The framebuffer
+ID on the external plane did not change across 925 route samples.
+All 185 guarded input samples returned 2.
+
+| Start (s) | Dark span (s) | Dark samples | Counter intervals | Ingress range (M packets/s) | AUX delta |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 28.469 | 0.244 | 6 | 6 | 5.242–5.258 | 0 |
+| 66.089 | 1.436 | 43 | 11 | 5.246–5.253 | 0 |
+| 108.734 | 1.486 | 44 | 12 | 5.243–5.258 | 0 |
+| 122.725 | 1.507 | 45 | 11 | 5.245–5.254 | 0 |
+| 125.49 | 1.417 | 42 | 12 | 5.245–5.254 | 0 |
+| 137.931 | 0.162 | 4 | 5 | 5.229–5.271 | 0 |
+| 147.437 | 1.507 | 45 | 12 | 5.245–5.254 | 0 |
+| 152.847 | 1.528 | 45 | 12 | 5.246–5.254 | 2 |
+
+Times start at first camera delivery. Excluding the first two seconds
+left 5,305 brightness samples. The largest gap was 89 ms. Camera
+processing reduced each frame to 9 × 5 grayscale and retained only the
+minimum, mean and maximum across the central 7 × 3 cells. No images
+were saved. Require at least three arrivals with maximum below 30 and
+a maximum above 60 within one second on either side. Thresholds 20,
+25, 35 and 40 gave the same count of eight, including six over a second.
+
+The [offline analysis](tools/review-live.py) pairs those light samples
+with the enclosing link samples, padding each side by at least 250 ms.
+Use the midpoint of each counter read on the host monotonic clock and
+unsigned 32-bit differences. The link sampling target was 5 Hz. Input
+events were read once per second. The route sampling window extended
+slightly beyond camera delivery.
+
+Camera latency, exposure and desktop content are uncontrolled. A dark
+sample is an optical observation. It cannot identify what the source
+sent. Unchanged framebuffer IDs cannot exclude writes to the same
+buffer, brief transitions or a failure in scanout. Averages cannot
+show transient packet loss. This test provides no direct measurement
+of receiver lock and cannot resolve one-row defects. The time spans
+are observations to explain, not a basis for setting a driver timer.
