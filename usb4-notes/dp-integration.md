@@ -77,3 +77,17 @@ behavior all need a hardware test.
    combined result. Verify loss of HDR on an SDR-only sink and absence
    of stale EDID. The earlier Dell line artifacts and blackouts remain
    unverified on the new code.
+
+## Detach after the HDR control
+
+On the experimental kernel, the host logged control channel shutdown
+485 ms after logging router removal. The filtered kernel log contained
+no controller, PCIe or IOMMU faults for the session. The router and
+tunneled PCIe devices disappeared and all nine monitored power domains
+reached suspended state.
+
+After confirming physical removal, the test harness cleared its matching
+EDID override and released the display route. The connector then reported
+disconnected and disabled. The timing experiment and PHY bypass were off
+and the desktop profiles were unchanged. This was a coordinated teardown.
+Automatic hot removal and native EDID remain to be tested on the candidate.
