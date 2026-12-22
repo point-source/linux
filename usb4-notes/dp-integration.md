@@ -341,3 +341,61 @@ The two timings round to the same refresh rate. A general driver needs
 to consider the chosen color format, the actual link and the available
 tunnel bandwidth. The table is arithmetic on the cached modes. No
 HBR2 link was exercised in this run.
+
+## For Humans — uncompressed SST link limits, offline validation
+
+The experimental tunnel now uses the rate and lane count accepted by
+the transmitter callbacks. A maximum lane count query can return four
+while the active configuration uses two. The driver records those
+values separately. Until both settings are available, it rejects the
+tunneled mode. The external refresh limit remains a diagnostic control
+for other paths.
+
+For 8b/10b SST, compare the firmware pixel clock times the selected
+bits per pixel against the DP payload. The DRM helpers include line
+symbol rounding and 6000 ppm for SSC and reference clock variation.
+The static USB4 connection manager can reduce the capabilities copied
+to the adapter. This check relies on the transmitter honoring those
+limits. It cannot verify an independent USB4 allocation, resize one or
+coordinate competing streams. The lab PHY bypass also means a callback
+alone cannot prove physical link training.
+
+### Results with a cached timing table
+
+| Timing | Clock | HBR2 ×4 SDR | HBR2 ×4 PQ | HBR3 ×4 PQ |
+| --- | ---: | --- | --- | --- |
+| 3440×1440 at 72 Hz | 388.80 MHz | RGB10 | RGB10 | RGB10 |
+| 5120×2160 at 50 Hz | 574.86 MHz | RGB8 | Rejected | RGB10 |
+| 5120×2160 at 72 Hz | 849.25 MHz | YCbCr 4:2:2, 8 bpc | Rejected | RGB10 |
+
+At 574.86 MHz, 30 bpp uses 17.246 Gb/s before margin and 17.349 Gb/s
+with margin. The HBR2 ×4 payload is 17.280 Gb/s. The 849.25 MHz PQ
+mode requires 25.630 Gb/s with margin, within HBR3 ×4 at 25.920 Gb/s.
+The fallback depends on the safe, uncompressed SDR colors offered for
+each timing. A PQ request never falls back to SDR. The connector still
+excludes 4:2:0.
+
+An offline C harness compiled the parser, transmitter callbacks, DRM
+bandwidth functions and connector checks with mocked I/O and locking.
+Address and undefined behavior sanitizers covered the following cases.
+
+- 12 cached timings, four link rates, three lane counts and two color
+  requests gave 288 decisions.
+- 1,008 combinations of width, rate, lane count, encoding and depth
+  accepted the maximum integer kHz clock and rejected one kHz above
+  it. The expected limit came from rounding each scanline to an
+  integral number of symbols per lane.
+- A separate parser replay checked 30 directed cases and 1,024
+  combinations of unsafe and compression exclusions. A further 4,096
+  connector states checked existing non-tunnel HDR behavior.
+- Mocked callbacks covered a zero lane count, invalid settings,
+  short messages, PHY failures, a maximum query and teardown.
+
+### Next hardware checks
+
+Keep the diagnostic limit at 30 Hz. On a fresh attachment compare
+the accepted transmitter settings against the negotiated DP adapter
+values, then verify the first firmware selection, desktop HDR state,
+traffic and camera. A separate constrained route is needed to test
+fallback on hardware. The earlier direct start used the temporary
+72 Hz limit. The new checks have only run offline.
