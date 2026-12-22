@@ -444,3 +444,55 @@ output on stderr, an empty capture and reordered writes.
 
 This establishes the boot and capture baseline. The first hardware
 selection and negotiated link still need separate verification.
+
+## For Humans — first attachment with the link budget check
+
+**72 Hz passed. Automatic HDR on the first selection failed.** The
+diagnostic limit stayed at 30 Hz throughout. A temporary color-only
+request subsequently reached PQ at the original timing.
+
+The initial capture retained all 3,922 entries and passed the timing
+order check. Before the single HPD assertion, DPTX accepted rate code
+30 and four active lanes after an initial zero. DP IN reported the
+completed HBR3 ×4 negotiation. This agreement checks the direct static
+route only. USB4 ran at two 20 Gb/s lanes each way.
+
+The AV service read the native EDID before mode selection. All three
+blocks passed checksum checks, and the EDID advertised BT.2020 RGB,
+PQ and static metadata type 1. No override or forced rescan was used.
+
+| Event | Time from software HPD request |
+| --- | ---: |
+| HPD assertion | 1,602 ms |
+| EDID service call | 1,688 ms |
+| First mode selection | 1,735 ms |
+| First completed mode report | 1,948 ms |
+
+The first mode was uncompressed 5120×2160 at 71.998 Hz, 849.25 MHz,
+full-range RGB10 SDR. GNOME exposed HDR but selected SDR. The cached
+connector had default colorspace and no HDR metadata. The saved system
+HDR entry differed from the current monitor identity in the serial
+field. The user entry also differed in vendor and product. This is a
+candidate explanation for the first selection. A previous reconnect
+in a session where HDR had already been requested used PQ immediately.
+
+Mutter accepted a verify-only request followed by one temporary
+change to the external color mode. The same timing completed in PQ
+296 ms after the second selection. DCP reported full-range RGB10
+without DSC and DRM exposed BT.2020 RGB with type 1 PQ metadata.
+Both saved layouts remained byte-identical. The display responded to
+two successive test patterns in the expected order.
+
+The subsequent 120 s observation covered 600 traffic reads and 600
+input-event samples. Main traffic averaged 12.136 million packets/s.
+All sampled input values were zero. After warm-up the camera returned
+3,617 usable frames with no sequence gaps and a maximum interval of
+36.1 ms. Sampling cannot exclude shorter dropouts. There were no
+logged FIFO, AER or DART faults during the test. All 24 subsequent
+peer timing samples had advancing timestamps and nonzero corrections.
+
+The cached DRM link status remained BAD in both modes. The hotplug
+worker logged a connected display with no valid mode before the first
+selection, a condition that sets BAD in the current driver. This
+status needs separate investigation. The run does not establish
+fallback on a constrained link or explain the other display's faults.
