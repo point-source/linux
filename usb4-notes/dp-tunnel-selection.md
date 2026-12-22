@@ -682,3 +682,79 @@ and existing receiver status reports. Check lane lock and alignment
 separately from downstream stream synchronization. Neither the
 available logs nor packet counts establish the sink's sync state.
 Keep a physical reconnect available when software recovery fails.
+
+## Direct comparison with optical controls after a physical reconnect
+
+The Dell came up on the first hotplug assertion. A transmitter FIFO
+message with both clocks at zero appeared about 2 ms after the software
+hotplug request, more than five seconds before the first firmware
+mode configuration. There were no FIFO or hotplug events during the
+three gray fields. The camera detected both orientations of a reversing
+color pattern at native 30 Hz before and after the comparison.
+
+Each 59.985 Hz selection started from native 29.995 Hz. Firmware
+confirmed 5120 × 2160, a 703.75 MHz pixel clock, 5280 × 2222 totals,
+full-range SDR RGB, no DSC and no VRR. The timing ID remained 85.
+The color IDs were 95, 89 and 95. Only the middle selection used
+the temporary 8-bit override.
+
+| Bits per component | Dark samples | Seconds dark out of 56.8 | Mean ingress (M packets/s) |
+| --- | ---: | ---: | ---: |
+| 10 | 476 / 875 | 29.955 | 10.240 |
+| 8 | 686 / 997 | 40.310 | 8.297 |
+| 10 repeat | 820 / 869 | 54.155 | 10.240 |
+
+Use the time estimates because camera sampling varied with brightness.
+The estimates use midpoints between samples. Changing the luma threshold
+from 30 to 25 or 35 shifted each estimate by less than 0.1 s. As in
+the first usable native 60 Hz trial, the two 10-bit results bracket
+the 8-bit result. The 19% reduction in video traffic did not produce
+a repeatable improvement.
+
+All 684 quarter-second intervals had advancing video ingress and
+matching AUX counter pairs. In the first 10-bit run, the median rate
+was 10.240 million packets/s during both dark and lit intervals. At
+8 bits the corresponding rates were 8.297 and 8.298 million packets/s.
+For this check, classify an interval only when all camera samples
+within it and 100 ms on either side were below 25 or above 60, with
+at least five samples. Only two intervals in the final run qualified
+as lit. The ingress counts cannot establish delivery at the panel.
+
+### Follow-up at native 29.995 Hz
+
+On the same link the next 56.8 s window had zero dark samples among
+829 and a mean ingress rate of 5.250 million packets/s. This measures
+brightness only. Although the reversal immediately after the RGB series
+succeeded, three later pattern checks failed to show a reversal. On
+the third check the external DRM plane changed framebuffer at pattern
+onset, reversal and exit, while the camera color samples stayed similar.
+Framebuffer changes do not prove the panel updated. Exclude this
+follow-up from claims of stable moving video.
+
+## DP input interrupts on the lab board
+
+The board description assigns ATC1 DP inputs 0 and 1 interrupt
+numbers 1834 and 1835. Neither appears in the running lab device
+tree's SoC interrupt properties. The NHI has interrupts 1810–1833
+for its ring pairs. The lab clock helper examines input events during
+setup, but that does not service subsequent receiver interrupts.
+
+Do not append these two interrupts to the NHI ring list.
+`apple_nhi_probe_irqs()` divides the total interrupt count by two
+and looks up matching RX and TX ring names. Two extra entries would
+create a fictitious thirteenth pair. Describe DP input resources
+separately and map the active input to its display controller.
+
+The working docked trace showed two writes of bit 1 to the input
+event register about 30 ms apart. The host sent group 8 command 9
+to the controller 9 ms after the second write. A reply followed
+5 ms later. The direct trace captured three calls, respectively
+2,128, 15 and 14 ms after the corresponding timing selection messages.
+It did not capture the input registers. These traces establish an
+ordering in one configuration. The cause of blackouts remains open.
+
+An initial kernel test should count real input interrupts while
+the route is active and powered. Correlate those counts with mode
+changes, sink status and camera transitions. Keep any notification
+work out of hard interrupt context, and cancel pending work before
+power loss or route reuse. Avoid scheduling notifications by delay.
