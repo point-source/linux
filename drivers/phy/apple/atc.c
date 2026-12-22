@@ -3938,11 +3938,17 @@ static int dp_in_prepare(void __iomem *in, void __iomem *core, void __iomem *pow
 		return dp_clock(core, power, hbr3);
 	}
 
-	/* Retry after HPD low. Never retune an existing clock here. */
+	/* Inspection and rearm both require a running clock at the expected rate. */
 	if (readl(core + 0x3000) != 0x10010000 || !(readl(core + 0x7034) & BIT(3)) ||
 	    readl(core + 0x3208) != (hbr3 ? 0x10001 : 0x20001))
 		return -EIO;
 	events = readl(in + 4);
+	if (step == APPLE_DP_EVENTS)
+		return events & ~GENMASK(1, 0) ? -EIO : (int)events;
+
+	/* Only a retry after HPD low may acknowledge pending events here. */
+	if (step != APPLE_DP_REARM)
+		return -EINVAL;
 	if (events & BIT(0)) {
 		status = readl(in);
 		if ((events & ~3) || (status != 5 && status != 7))

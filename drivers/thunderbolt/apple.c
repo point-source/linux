@@ -687,6 +687,7 @@ static int apple_dp_port(struct tb_port *port)
 
 static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step)
 {
+	const u32 mask = DP_COMMON_CAP_RATE_MASK | DP_COMMON_CAP_LANES_MASK;
 	struct dev_pm_domain_list *pds = anhi->acio->pd_list;
 	struct tb_switch *root = anhi->tb->root_switch;
 	struct tb_port *in, *out;
@@ -717,22 +718,49 @@ static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step)
 	ret = tb_port_read(in, &cap, TB_CFG_PORT, in->cap_adap + DP_REMOTE_CAP, 1);
 	if (ret)
 		return ret;
-	cap &= DP_COMMON_CAP_RATE_MASK | DP_COMMON_CAP_LANES_MASK;
+	cap &= mask;
 	if (cap != 0x2300 && cap != 0x2200)
 		return -ERANGE;
 	ret = tb_port_read(in, &common, TB_CFG_PORT, in->cap_adap + DP_COMMON_CAP, 1);
 	if (ret)
 		return ret;
-	if (step != APPLE_DP_REARM && (common & DP_COMMON_CAP_DPRX_DONE))
-		return -EALREADY;
+	if (common & DP_COMMON_CAP_DPRX_DONE) {
+		if (step != APPLE_DP_REARM && step != APPLE_DP_EVENTS)
+			return -EALREADY;
+		if (step == APPLE_DP_EVENTS && (common & mask) != cap)
+			return -ENOLINK;
+	}
 
 	return apple_dp_prepare(step, cap == 0x2300);
 }
 
+static int apple_dp_run(struct device *dev, enum apple_dp_step step)
+{
+	struct apple_nhi *anhi = dev_get_drvdata(dev);
+	int ret;
+
+	/* dev_groups is removed before NHI teardown and ACIO power-off. */
+	if (!mutex_trylock(&anhi->tb->lock))
+		return -EBUSY;
+	ret = apple_dp_link(anhi, step);
+	mutex_unlock(&anhi->tb->lock);
+	return ret;
+}
+
+static ssize_t dp_events_show(struct device *dev, struct device_attribute *attr,
+			      char *buf)
+{
+	int ret = apple_dp_run(dev, APPLE_DP_EVENTS);
+
+	if (ret < 0)
+		return ret;
+	return sysfs_emit(buf, "%d\n", ret);
+}
+static DEVICE_ATTR_ADMIN_RO(dp_events);
+
 static ssize_t dp_prepare_store(struct device *dev, struct device_attribute *attr,
 				const char *buf, size_t count)
 {
-	struct apple_nhi *anhi = dev_get_drvdata(dev);
 	enum apple_dp_step step;
 	int ret;
 
@@ -745,11 +773,7 @@ static ssize_t dp_prepare_store(struct device *dev, struct device_attribute *att
 	else
 		return -EINVAL;
 
-	/* dev_groups is removed before NHI teardown and ACIO power-off. */
-	if (!mutex_trylock(&anhi->tb->lock))
-		return -EBUSY;
-	ret = apple_dp_link(anhi, step);
-	mutex_unlock(&anhi->tb->lock);
+	ret = apple_dp_run(dev, step);
 	if (ret)
 		return ret;
 	return count;
@@ -762,7 +786,9 @@ static umode_t apple_dp_visible(struct kobject *kobj, struct attribute *attr, in
 }
 
 static struct attribute *apple_dp_attrs[] = {
-	&dev_attr_dp_prepare.attr, NULL
+	&dev_attr_dp_prepare.attr,
+	&dev_attr_dp_events.attr,
+	NULL
 };
 
 static const struct attribute_group apple_dp_group = {
