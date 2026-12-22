@@ -731,6 +731,12 @@ onset, reversal and exit, while the camera color samples stayed similar.
 Framebuffer changes do not prove the panel updated. Exclude this
 follow-up from claims of stable moving video.
 
+The operator subsequently confirmed a live desktop at 29.995 Hz with
+occasional loss and return of the picture. The unchanging camera colors
+cannot establish a persistent freeze or measure the dropout rate.
+The two successful optical controls immediately bracketing the 60 Hz
+series are separate from these later checks.
+
 ## DP input interrupts on the lab board
 
 The board description assigns ATC1 DP inputs 0 and 1 interrupt
