@@ -419,3 +419,10 @@ This distinguishes teardown errors from errors during streaming. A
 future automatic route owner should retire the display on tunnel loss
 and check that the cached connector state clears without a forced
 detect. The log alone cannot establish the cause of the FIFO messages.
+
+After physical removal, the explicit software HPD deassertion produced
+an AV service termination and HPD removal. The cached connector then
+reported disconnected and disabled with zero EDID bytes. The route
+was idle and all nine power domains remained suspended. This confirms
+that explicit teardown cleared the stale display state in this run.
+Automatic teardown on tunnel loss still needs implementation.
