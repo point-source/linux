@@ -834,3 +834,53 @@ HBR2 and HBR3, incomplete negotiation, missing route, disabled
 adapters, read errors, stale clocks and unknown event bits. The
 simulated reads issued no writes. The original arm, clock and
 rearm controls passed separate checks.
+
+## Pending DP input bits during a direct HBR3 startup loop
+
+On one direct Dell connection with build 30, the kernel prepared the
+input once. Userspace requested HPD once. The guarded reader returned
+zero after clock preparation, after routing and immediately before
+that request. Only bit 1 appeared in subsequent nonzero samples.
+
+| Observation | ms relative to the software HPD request |
+| --- | ---: |
+| Start of last read returning 0 | 4,551.015 |
+| End of first read returning 2 | 4,601.257 |
+| First DCP hotplug assertion log | 4,617.211 |
+| First DCP mode configuration log | 4,960.886 |
+
+The transition preceded the first assertion log by approximately
+16–66 ms. The earlier interrupt measurement on a separate connection
+falls in this interval. Timing alone cannot identify the interrupt
+source. Firmware logging adds latency. No interrupt observer ran here,
+and the test neither acknowledged nor forwarded events. A persistent
+bit cannot count repeat assertions or distinguish a level change from
+a request to read sink status.
+
+Across 423 reads, 95 returned zero and the remaining 328 returned
+2. The last sample came 173.65 s after the request. This window
+included 25 DCP hotplug assertions and 25 interface terminations.
+Each attempt selected 5120 × 2160 at 29.995 Hz, full-range 10-bit
+RGB without DSC or VRR. The interface terminated 1.002–1.004 s
+after the last authentication service announcement in each attempt.
+The next assertion followed termination by 5.27–5.29 s.
+
+The same two service announcements, clock lookup warning and PMU
+read error also occurred on an earlier direct connection that passed
+the optical pattern check. Their presence alone does not explain
+the startup loop.
+
+In a 27 s sample, median video ingress was 5.248 million packets/s
+between consecutive connected readings and 0.099 million between
+consecutive disconnected readings. The direct USB4 link stayed at
+two 20 Gb/s lanes each way. The sampled PCIe AER counts and DART
+fault interrupt count stayed zero.
+
+The three-minute startup check never observed roughly ten consecutive
+seconds of enabled output. The camera delivered luminance samples,
+but the test pattern could not run. Visible video remains unverified.
+
+A useful next comparison is the same read-only sequence on a fresh
+direct connection that passes the optical check. Compare the first
+nonzero mask and its timing against this failed startup before
+assigning a meaning to either bit.
