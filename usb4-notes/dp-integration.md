@@ -496,3 +496,18 @@ worker logged a connected display with no valid mode before the first
 selection, a condition that sets BAD in the current driver. This
 status needs separate investigation. The run does not establish
 fallback on a constrained link or explain the other display's faults.
+
+### Physical removal on the link budget kernel
+
+The last PQ mode report preceded the switch unplug by 1,246 s. No
+FIFO messages appeared during that interval. The USB4 control channel
+stopped 480 ms after unplug. The first of 66 FIFO messages followed
+at 482 ms and the last at 4.348 s. The previous kernel also logged
+66 messages after removal, with different timing.
+
+Before the explicit release the connector still reported enabled and
+retained 384 cached EDID bytes. The software HPD removal at 18.259 s
+cleared the connection. The subsequent check found the connector
+disabled, zero cached EDID bytes, the route idle and all nine power
+domains suspended. The elapsed time includes waiting for the manual
+test procedure. It does not measure the cost of the release itself.
