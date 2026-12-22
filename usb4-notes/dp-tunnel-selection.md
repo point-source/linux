@@ -1367,3 +1367,112 @@ All 55 bracketed clock observations were on an idle path. Exclude them
 from comparisons of active video. Future attempts should distinguish
 advertised capability, negotiated bandwidth and the requested PHY
 clock, and record the delay between tunnel activation and hotplug.
+
+## Direct USB4 replay after a fresh attach on build 30
+
+Hotplug was requested 7.33 s after the manager activated the display
+tunnel, compared with 286.56 s on the preceding attachment. The output
+adapter now reported a different initial status. The new attempt reached
+25,920 Mb/s (HBR3 ×4) in 49 ms and DCP selected 5120 × 2160 at
+30.000 Hz, full-range 10-bit SDR RGB. Changing the time from plug to
+request did not isolate a cause. The cable cycle also reset the path.
+
+### A connected desktop can have no working scanout
+
+The first mode completed. The video interface terminated 1.002 s after
+the second authentication service announcement. Firmware asserted
+hotplug again 2.226 s after termination, but no new mode completed.
+The input reader returned 0 on 34 reads, 2 on eight reads and busy once
+during setup. These reads ended before the first termination.
+
+The downstream video counter fell from about 5.19 million packets/s
+to about 99,350 packets/s. The initial test accepted 15 s of connected
+and enabled DRM state during this low-traffic interval. A flip timeout
+followed. The output adapter disappeared 34.06 s after the request and
+the manager rebuilt the tunnel. The router stayed attached. After the
+rebuild, the video counter stayed at zero and a later guarded input
+read returned 3. No input event was cleared or forwarded after arming.
+
+The camera saw neither order of the color bars. A temporary desktop
+disable encountered flip and commit timeouts. A later desktop enable
+accepted the same mode and receiver negotiation again reported 25,920
+Mb/s. The controller then reported prepareLink failure, followed by a
+second output adapter disappearance. The camera stayed dark. There is
+no verified stable LG picture in this run. Neither the bandwidth reading
+nor the earlier connected flag is sufficient to accept a comparison.
+
+### Startup across archived sessions
+
+The [offline parser](tools/dp-startup.py) uses one ordered kernel log
+per boot, scoped to the same external controller. The following counts
+come from 18 boot logs. Attempts on one connection are correlated.
+These counts describe the recorded attempts.
+
+Use the first selected mode that completes with link up within two
+seconds of a firmware hotplug assertion. For the callback comparison,
+require a nonzero rate request in the preceding 400 ms and one group 1
+command 4 reply between selection and completion. Count an additional
+nonzero group 0 command 9 request after that reply and before completion.
+A partial trace lacks at least one prerequisite.
+
+| Observed sequence | Early termination | Session survived five seconds |
+| --- | ---: | ---: |
+| Additional rate request | 34 | 0 |
+| No additional request seen | 0 | 47 |
+| Partial callback coverage | 84 | 15 |
+
+Early termination means 950–1,050 ms after the second authentication
+service appeared, with both announcements in the first 500 ms after
+the mode completed. Survival means no observed termination or loss
+boundary for five seconds. It does not imply a working picture. The
+command 4 response field at byte 16 was zero in all 81 paired cases.
+The extra request could be a response to an earlier failure.
+
+The selection-to-completion interval in the paired cases was 284–294 ms
+with an extra request and 209–214 ms without one. In the partial traces,
+all 84 early terminations took over 250 ms, but **eight of the 15 surviving
+sessions also took over 250 ms**. Do not gate recovery on elapsed time
+alone. The startup association says nothing about later intermittent
+blackouts or line defects.
+
+For new trials, run the parser with `--require-mode` on the current
+attachment log before the optical test. It requires a mode on the
+current hotplug assertion and rejects a subsequent tunnel rebuild,
+flip timeout or loss of the output. Check live traffic and confirm a
+changing pattern on camera separately. Offline replay tests are in
+[test-startup.py](tools/test-startup.py).
+
+### Read traffic while the display was idle
+
+The rebuilt tunnel was waiting indefinitely for receiver negotiation.
+A ten-second trace of existing host configuration read requests contained
+15,684 reads, all to the same DP IN common capability register. The trace
+reported no overwritten entries. Splitting at gaps above 10 ms and
+excluding the edge batches gave 129 complete bursts. The median burst
+contained 120 reads spanning 24.92 ms, with a 51.10 ms median gap.
+The worker holds the domain mutex across the read loop and its sleeps.
+The spans measure elapsed time. CPU usage was not measured.
+
+[Gravity experiment 54cba40166](https://github.com/point-source/linux/commit/54cba40166d577ce8cbbc1d0dc2e0d34d4c4723a)
+keeps finite deadlines and the first 12 s of indefinite waits. After
+that it performs one read per delayed work invocation. It continues
+retrying. The same zero-timeout helper now returns immediately after
+an unsuccessful single check during bandwidth accounting.
+
+The arm64 built-in and module configurations built. All 48 Thunderbolt
+KUnit tests passed on QEMU virt with the default root compatible list
+and with j614a and j614c added separately. Those tests have no physical
+display or clock. A separate local simulation compiled the before and
+after worker functions with synthetic reads and scheduler time. All 330
+finite-deadline cases matched. The indefinite-wait checks covered the
+12 s boundary, late readiness, a read error, cancellation and reference
+balance.
+
+With 90 µs reads, 125 µs sleeps and exact 50 ms scheduling, the first
+ten seconds after the initial polling period required 15,678 reads in
+the original model and 200 in the new one. Across 10,000 simulated
+readiness times at 100 µs intervals after the transition, mean detection
+latency increased from 16.43 ms to 25.08 ms. Both maxima were below
+51 ms. This models an idle-path trade-off. The patch has yet to be
+installed or measured on this machine. It does not repair the failed
+display startup.
