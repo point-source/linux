@@ -232,21 +232,29 @@ static const struct apple_epic_service_ops dpavservep_ops[] = {
 	{},
 };
 
-int dpavservep_init(struct apple_dcp *dcp)
+int dpavservep_init(struct apple_dcp *dcp, u32 endpoint)
 {
 	int ret;
 
 	init_completion(&dcp->dcpavserv.enable_completion);
 
-	dcp->dcpavservep = afk_init(dcp, DPAVSERV_ENDPOINT, dpavservep_ops);
-	if (IS_ERR(dcp->dcpavservep))
-		return PTR_ERR(dcp->dcpavservep);
+	dcp->dcpavservep = afk_init(dcp, endpoint, dpavservep_ops);
+	if (IS_ERR(dcp->dcpavservep)) {
+		ret = PTR_ERR(dcp->dcpavservep);
+		dcp->dcpavservep = NULL;
+		return ret;
+	}
 
 	dcp->dcpavservep->match_epic_name = true;
+	dcp->dcpavservep->compact_teardown = endpoint == DPTX_ENDPOINT;
 
 	ret = afk_start(dcp->dcpavservep);
 	if (ret)
 		return ret;
+
+	/* The external service is published on attachment. */
+	if (endpoint == DPTX_ENDPOINT)
+		return 0;
 
 	ret = wait_for_completion_timeout(&dcp->dcpavserv.enable_completion,
 					  msecs_to_jiffies(1000));

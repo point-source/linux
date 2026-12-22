@@ -313,10 +313,14 @@ static void dcp_recv_msg(void *cookie, u8 endpoint, u64 message)
 			afk_receive_message(dcp->hdcpep, message);
 		return;
 	case DPAVSERV_ENDPOINT:
-		afk_receive_message(dcp->dcpavservep, message);
-		return;
 	case DPTX_ENDPOINT:
-		afk_receive_message(dcp->dptxep, message);
+		/* External firmware can use the old DPTX slot for DPAVSERV. */
+		if (!IS_ERR_OR_NULL(dcp->dcpavservep) &&
+		    dcp->dcpavservep->endpoint == endpoint)
+			afk_receive_message(dcp->dcpavservep, message);
+		else if (!IS_ERR_OR_NULL(dcp->dptxep) &&
+			 dcp->dptxep->endpoint == endpoint)
+			afk_receive_message(dcp->dptxep, message);
 		return;
 	default:
 		WARN(endpoint, "unknown DCP endpoint %hhu\n", endpoint);
@@ -1951,7 +1955,7 @@ int dcp_start(struct platform_device *pdev)
 	}
 
 	if (!v26_6 && unstable_edid && !dcp_has_panel(dcp)) {
-		ret = dpavservep_init(dcp);
+		ret = dpavservep_init(dcp, DPAVSERV_ENDPOINT);
 		if (ret)
 			dev_warn(dcp->dev, "Failed to start DPAVSERV endpoint: %d",
 				 ret);
@@ -1975,7 +1979,14 @@ int dcp_start(struct platform_device *pdev)
 			}
 
 			if (unstable_edid && !dcp_has_panel(dcp)) {
-				ret = dpavservep_init(dcp);
+				u32 ep = DPAVSERV_ENDPOINT;
+
+				/* The transmitter has moved to 0x2c on this layout. */
+				if (dcp_t6041_ep_layout(dcp) &&
+				    apple_rtkit_has_endpoint(dcp->rtk, DPTX_ENDPOINT))
+					ep = DPTX_ENDPOINT;
+
+				ret = dpavservep_init(dcp, ep);
 				if (ret)
 					return dev_err_probe(dcp->dev, ret,
 							     "Failed to start DPAVSERV endpoint\n");
