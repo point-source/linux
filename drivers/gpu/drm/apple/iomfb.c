@@ -1062,19 +1062,31 @@ int dcp_get_modes(struct drm_connector *connector)
 }
 
 static struct dcp_display_mode *lookup_mode(struct apple_dcp *dcp,
-				     const struct drm_display_mode *mode)
+					    const struct drm_display_mode *mode)
 {
+	struct dcp_display_mode *match = NULL;
+	bool ambiguous = false;
 	int i;
 
 	for (i = 0; i < dcp->nr_modes; ++i) {
-		if (dcp->modes[i].mode.status == MODE_OK &&
-		    drm_mode_match(mode, &dcp->modes[i].mode,
-				   DRM_MODE_MATCH_TIMINGS |
-					   DRM_MODE_MATCH_CLOCK))
-			return &dcp->modes[i];
+		struct dcp_display_mode *candidate = &dcp->modes[i];
+
+		if (candidate->mode.status != MODE_OK ||
+		    !drm_mode_match(mode, &candidate->mode,
+				    DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_CLOCK))
+			continue;
+
+		/* Different kHz clocks can have the same period in picoseconds. */
+		if (mode->clock == candidate->mode.clock)
+			return candidate;
+
+		if (!match)
+			match = candidate;
+		else if (match->mode.clock != candidate->mode.clock)
+			ambiguous = true;
 	}
 
-	return NULL;
+	return ambiguous ? NULL : match;
 }
 
 static bool dcp_vrr_requested(struct apple_dcp *dcp,
