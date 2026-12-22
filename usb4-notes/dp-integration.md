@@ -181,3 +181,21 @@ active mode. Test both paths and retain the recovery notification for
 a genuine failure. Also check EDID removal on disconnect, reacquisition
 on reconnect and capability changes with a different sink. This direct
 test does not validate a dock, automatic routing or other displays.
+
+## Physical removal with the software display route still asserted
+
+The USB4 log recorded the start of DP tunnel deactivation 0.777 ms
+after router removal and control channel shutdown 483 ms after removal.
+The external router and the associated PCIe root disappeared. All nine
+monitored power domains reached suspended state.
+
+At a sample 38.69 s after removal DRM still reported connected and
+enabled. Its cached EDID still contained three valid blocks advertising
+PQ, Type 1 and BT.2020 RGB. There was no logged DCP hotplug disconnect
+at that point. The test harness was still holding software HPD high
+with automatic routing disabled.
+
+This separates transport removal from display notification. It does
+not establish an EDID cache bug. Check for a DCP disconnect and an
+empty DRM EDID after withdrawing software HPD. On a later attachment,
+verify a fresh AV service read before interpreting the returned modes.
