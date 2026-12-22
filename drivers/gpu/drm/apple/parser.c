@@ -173,6 +173,8 @@ static char *parse_string(struct dcp_parse_ctx *handle)
 		return (void *)in;
 
 	out = kmalloc(tag->size + 1, GFP_KERNEL);
+	if (!out)
+		return ERR_PTR(-ENOMEM);
 
 	memcpy(out, in, tag->size);
 	out[tag->size] = '\0';
@@ -362,7 +364,61 @@ static int fill_color_mode(struct dcp_color_mode *color,
 	return 0;
 }
 
+struct dcp_color_ids {
+	unsigned int count;
+	u32 ids[];
+};
+
+static int parse_color_ids(struct dcp_parse_ctx *ctx, struct dcp_color_ids **out)
+{
+	struct dcp_color_ids *ids;
+	struct iterator it;
+	int ret;
+
+	if (!ctx->blob)
+		return 0;
+
+	ret = iterator_begin(ctx, &it, false);
+	if (ret || !it.len)
+		return ret;
+
+	if (it.len > (ctx->len - ctx->pos) / (sizeof(struct dcp_parse_tag) + sizeof(s64)))
+		return -EINVAL;
+
+	ids = kmalloc(struct_size(ids, ids, it.len), GFP_KERNEL);
+	if (!ids)
+		return -ENOMEM;
+
+	*out = ids;
+	ids->count = it.len;
+	for (; it.idx < it.len; it.idx++) {
+		s64 id;
+
+		ret = parse_int_bound(ctx, &id, 0, U32_MAX);
+		if (ret)
+			return ret;
+		ids->ids[it.idx] = id;
+	}
+
+	return 0;
+}
+
+static bool color_id_listed(const struct dcp_color_ids *ids, u32 id)
+{
+	unsigned int i;
+
+	if (!ids)
+		return false;
+
+	for (i = 0; i < ids->count; i++)
+		if (ids->ids[i] == id)
+			return true;
+
+	return false;
+}
+
 static int parse_color_modes(struct dcp_parse_ctx *handle,
+			     const struct dcp_color_ids *unsafe,
 			     struct dcp_display_mode *out)
 {
 	struct iterator outer_it;
@@ -419,7 +475,7 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 
 		/* Skip partial entries.  26.6 uses a virtual color element to
 		 * bootstrap the generic pipe before selecting a real color mode. */
-		if (cmode.score < 0 || cmode.id < 0)
+		if (cmode.score < 0 || cmode.id < 0 || cmode.id > U32_MAX)
 			continue;
 
 		trace_iomfb_color_mode(handle->dcp, cmode.id, cmode.score,
@@ -431,6 +487,9 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 			fill_color_mode(&out->bootstrap, &cmode);
 			continue;
 		}
+
+		if (color_id_listed(unsafe, cmode.id))
+			continue;
 
 		if (cmode.eotf == DCP_EOTF_SDR_GAMMA) {
 			if (cmode.pixel_encoding == DCP_COLOR_FORMAT_RGB &&
@@ -467,6 +526,8 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 {
 	int ret = 0;
 	struct iterator it;
+	struct dcp_color_ids *unsafe __free(kfree) = NULL;
+	struct dcp_parse_ctx colors = {}, excluded = {};
 	struct dimension horiz = { .sync_polarity = -1 };
 	struct dimension vert = { .sync_polarity = -1 };
 	bool interlaced = false;
@@ -492,9 +553,13 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 			ret = parse_int_bound(it.handle, &min_vrr, 0, U32_MAX);
 		else if (!strcmp(key, "MaximumVariableRefreshRate"))
 			ret = parse_int_bound(it.handle, &max_vrr, 0, U32_MAX);
-		else if (!strcmp(key, "ColorModes"))
-			ret = parse_color_modes(it.handle, out);
-		else if (!strcmp(key, "ID"))
+		else if (!strcmp(key, "ColorModes")) {
+			colors = *it.handle;
+			ret = skip(it.handle);
+		} else if (!strcmp(key, "UnsafeColorElementIDs") && !dcp_has_panel(handle->dcp)) {
+			excluded = *it.handle;
+			ret = skip(it.handle);
+		} else if (!strcmp(key, "ID"))
 			ret = parse_int(it.handle, &id);
 		else if (!strcmp(key, "IsVirtual"))
 			ret = parse_bool(it.handle, &is_virtual);
@@ -515,6 +580,18 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 			return ret;
 		}
 	}
+
+	/* The per-timing exclusion list can follow ColorModes. */
+	if (is_virtual || !colors.blob)
+		return -EINVAL;
+
+	ret = parse_color_ids(&excluded, &unsafe);
+	if (ret)
+		return ret;
+
+	ret = parse_color_modes(&colors, unsafe, out);
+	if (ret)
+		return ret;
 
 	/* Preserve the qualified T8132 HDMI/panel ranking. The new external
 	 * DisplayPort path can use the firmware's preferred timing.
@@ -540,14 +617,6 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 	 * Reject modes without valid color mode.
 	 */
 	if (best_color_mode < 0)
-		return -EINVAL;
-
-	/*
-	 * We need to skip virtual modes. In some cases, virtual modes are "too
-	 * big" for the monitor and can cause breakage. It is unclear why the
-	 * DCP reports these modes at all. Treat as a recoverable error.
-	 */
-	if (is_virtual)
 		return -EINVAL;
 
 	/*
