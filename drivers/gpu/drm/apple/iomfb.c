@@ -31,6 +31,7 @@
 #include <drm/drm_edid.h>
 #include <drm/drm_framebuffer.h>
 #include <drm/drm_modes.h>
+#include <drm/drm_modeset_lock.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_vblank.h>
 
@@ -969,10 +970,12 @@ void dcp_host_log_rpc_err(void *dcp_ptr, u32 kind, u32 ctx, s32 tag, u32 a, u32 
 void dcp_hotplug(struct work_struct *work)
 {
 	struct apple_connector *connector;
+	struct drm_connector *base;
 	struct apple_dcp *dcp;
 
 	connector = container_of(work, struct apple_connector, hotplug_wq);
 
+	base = &connector->base;
 	dcp = platform_get_drvdata(connector->dcp);
 	dev_info(dcp->dev, "%s() connected:%d valid_mode:%d nr_modes:%u\n",
 		 __func__, connector->connected, dcp->valid_mode, dcp->nr_modes);
@@ -980,13 +983,20 @@ void dcp_hotplug(struct work_struct *work)
 	if (!connector->connected) {
 		drm_edid_free(connector->drm_edid);
 		connector->drm_edid = NULL;
+	} else {
+		/*
+		 * HPD clears valid_mode even on first connect. Only a connector
+		 * already assigned to a CRTC has a mode to recover. Check the
+		 * assignment and update link_status under the same lock as
+		 * drm_connector_set_link_status_property().
+		 */
+		drm_modeset_lock(&base->dev->mode_config.connection_mutex, NULL);
+		if (base->state && base->state->crtc && !READ_ONCE(dcp->valid_mode))
+			base->state->link_status = DRM_LINK_STATUS_BAD;
+		drm_modeset_unlock(&base->dev->mode_config.connection_mutex);
 	}
 
-	if (connector->base.state && !dcp->valid_mode && connector->connected)
-		drm_connector_set_link_status_property(&connector->base,
-						       DRM_MODE_LINK_STATUS_BAD);
-
-	drm_kms_helper_connector_hotplug_event(&connector->base);
+	drm_kms_helper_connector_hotplug_event(base);
 }
 
 static bool dcp_vrr_capable(struct apple_dcp *dcp)
