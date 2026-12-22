@@ -1203,3 +1203,21 @@ of comparable timestamps during sustained video. A useful control is
 to measure a known-good route with the same method and compare its
 relative drift. Distinguish local counter behavior from output pixel
 timing. Do not restart synchronization on a live route.
+
+## End of the direct trial and next comparison
+
+After physical removal, the control channel stopped about 479 ms
+after the router unplug log. The display controller still reported
+an enabled connector until the lab route was released. The internal
+display stayed active. The test restored the original capability
+answers, PHY bypass setting, trace setting and authorization service
+state. All nine checked controller and PHY power clients suspended.
+
+For the next comparison, independently verify the picture on another
+direct display. Use the same host input, rate and lane count where
+supported. Record the actual adapter, router generation, timing and
+time configuration. Use a gray field and an optical pattern reversal
+alongside at least four minutes of bracketed clock reads. If similar
+drift accompanies stable video, drift alone cannot explain the Dell
+failures. A difference would still leave router and display differences
+as confounding factors.
