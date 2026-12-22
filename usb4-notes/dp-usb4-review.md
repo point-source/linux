@@ -5,8 +5,10 @@
 1. **Check the first USB4 link's clock handshake before changing display policy.**
    After a failed direct startup, the host counted thousands of timing
    requests and zero responses sent. The device counted as many missed
-   replies as requests. This is independently actionable. Its relationship
-   to visible failures needs a measurement during working video.
+   replies as requests. A matched start on build 31 restored responses,
+   advancing clock corrections and visible output on one direct link.
+   See [the matched comparison](#matched-direct-start-on-build-31) for
+   the remaining controls.
 2. **Distinguish failure to start, failure to resume scanout, and loss of
    picture during active traffic.** The stable low rate after two startups
    agrees within 6 packets/s with a prediction from the DP idle pattern
@@ -746,3 +748,69 @@ counts before display preparation, common versus advertised limits,
 controller requests, mode selection and optical output separately.
 Do not infer a trained rate from the path ceiling or force a specific
 rate on a sink that negotiates a lower limit.
+
+## Matched direct start on build 31
+
+This working optical control used the same 5120 × 2160 timing,
+341.8 MHz pixel clock, RGB 10 bpc SDR and HBR3 ×4 path as the last
+build 30 comparison. Both were fresh direct, bonded USB4 attachments.
+The lab setup requested HPD 7.097 s after tunnel activation on build 31
+and 7.162 s on build 30. Extending the observer's wait for the cable
+kept the delay after attachment essentially unchanged.
+
+The trace retained 4,152 of 4,152 events. Both port DTS fields initially
+read zero. The manager submitted writes to inhibit first the host and
+then the peer. The peer interval was set to 16 µs. Each port read back
+as inhibited before its enable write. The host enable submission preceded
+the peer's by 151 µs. Subsequent reads found both enabled. These are
+configuration transactions, with no measurement of the precise times at
+which the hardware applied the writes.
+
+| Observation | Build 30 | Build 31 |
+| --- | ---: | ---: |
+| Pre-arm host requests received / replies sent / follow-ups sent | 512 / 0 / 0 | 605 / 605 / 605 |
+| Pre-arm peer requests sent / replies received / misses | 510 / 0 / 511 | 602 / 602 / 0 |
+| First controller rate requests | 0x1e twice | 0x1e once |
+| First controller lane requests | 0, 4, 0, 4 | 0, 4 |
+| First mode outcome | Interface terminated | Active through capture |
+
+The short windows differ in duration. Endpoints and individual fields
+have separate sampling instants. After the first mode report, complete
+windows on build 31 included 945,571 requests received by the host, 945,571 replies
+and 945,570 follow-ups. The peer recorded 945,590 requests, replies
+and follow-ups each. No missed response, missed follow-up or bad time
+was reported. A saturated long wait earlier in preparation is excluded.
+The display controller reported one HPD assertion and one mode selection.
+The camera distinguished the two successive color bar arrangements on
+the external screen. This verifies that the output could change.
+
+A subsequent passive two-minute observation on the normal desktop
+gave 600 Main counter reads spanning 119.79 s and averaging 5,185,882
+packets/s. All 600 guarded input samples returned zero. Each of the
+599 intervals averaged above 5.04 million packets/s even using the
+widest read bounds. After warm-up the camera yielded 3,611 usable
+frames with regional mean luminance from 80.33 to 82.52 on a 0–255
+scale. Three frames could not be decoded. The longest gap between
+usable samples was about 100 ms. Neither interval averages nor these
+brightness statistics exclude brief dropouts or single-line artifacts.
+
+In 24 subsequent host–peer–host triplets, the peer's computation
+timestamp advanced at every step. Time and frequency offsets were
+nonzero in all 24 samples. The frequency offset ranged from −2.864
+to −2.800 ppm. On the earlier failed build 30 run all three fields
+stayed zero in 85 triplets. These measurements show an active
+correction process. They cannot certify clock accuracy.
+
+The cached connector still reported BAD and had no EDID blob during
+working video. In the Apple driver, `dcp_hotplug()` sets BAD when a
+connected display has no valid mode yet. The log shows exactly this
+state before the first selection. Check the flag's lifetime separately
+from transport health. Using it alone to restart the link risks
+interrupting a working display.
+
+This single matched start supports the initialization hypothesis. It
+does not isolate which part of the sequence mattered or establish
+reliability on other sinks. Repeat the same start with the experiment
+disabled and then enabled on the same kernel. Keep topology, setup
+timing and display policy fixed. Track the timing exchange and optical
+output independently in both runs.
