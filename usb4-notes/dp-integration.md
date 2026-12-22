@@ -91,3 +91,17 @@ EDID override and released the display route. The connector then reported
 disconnected and disabled. The timing experiment and PHY bypass were off
 and the desktop profiles were unchanged. This was a coordinated teardown.
 Automatic hot removal and native EDID remain to be tested on the candidate.
+
+## First detached boot of the native EDID candidate
+
+The running kernel notes matched the private build containing the
+endpoint and EDID cache changes. Installed files and rollback checks
+passed. The external controller announced both transmitter ports on
+0x2c. The external output was disconnected and disabled, the display
+route was free, and the PHY bypass was off. Both firmware and connector
+EDID overrides were empty. No external router was enumerated.
+
+The display profiles matched the pre-reboot copies. The initial cap was
+30 Hz. All six offline harness checks passed. The camera preflight
+decoded 62 frames in two seconds and restored its prior settings.
+The AV service on 0x2a and the EDID contents require an actual attachment.
