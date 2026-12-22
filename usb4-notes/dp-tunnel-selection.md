@@ -1331,3 +1331,39 @@ Compare against stable output with matched timing where available.
 For the next same-display experiment prioritize an independent stream
 or receiver status observation over further changes to capability
 answers.
+
+## Direct USB4 control, first attempt on build 30
+
+After resume the front-left controller opened a DP tunnel from
+input 5 to output 13 on the LG. The link had two 20 Gb/s lanes in
+each direction. Both DP adapters were enabled. The input advertised
+HBR3 ×4 for the remote adapter. PCIe authorization remained off.
+
+The software hotplug request came 286.56 seconds after tunnel
+activation. The kernel prepared the clock from the advertised
+capability before the receiver negotiation finished.
+
+| Time from request | Observation |
+| ---: | --- |
+| 1 ms | One FIFO interrupt before any mode was selected |
+| 34 ms | Receiver capability read completed, 17,280 Mb/s downstream reported |
+| About 50 ms | The guarded input-event read returned ENOLINK |
+| 2.178 s | The router reported DP OUT unavailable and the manager stopped the tunnel |
+| 4.937 s | The manager activated a new DP tunnel on the same router |
+
+The 17,280 Mb/s result is consistent with HBR2 ×4. The guarded reader
+can reject a completed negotiation whose rate or lane count differs
+from the advertised limit. It also checks tunnel ownership and active
+adapters. ENOLINK alone cannot identify which check failed. The trace
+stopped at that refusal, before a link-rate callback could be verified.
+No mode was selected. This is a setup failure, distinct from the
+Dell blackouts during sustained video.
+
+The rebuilt tunnel had zero video packets across three observations
+and one subsequent guarded event read returned 1. The experiment did
+not acknowledge or forward that event. The USB4 router remained present
+with no AER or DART counts. No time synchronization restart was made.
+All 55 bracketed clock observations were on an idle path. Exclude them
+from comparisons of active video. Future attempts should distinguish
+advertised capability, negotiated bandwidth and the requested PHY
+clock, and record the delay between tunnel activation and hotplug.
