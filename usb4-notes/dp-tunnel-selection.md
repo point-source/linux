@@ -606,3 +606,36 @@ The direct validation and connection requests also differed from the
 docked reference. Both retained the same target. One capture cannot
 show which differences are meaningful. Keep the original Linux setup
 for the depth comparison and investigate startup separately.
+
+## Fresh direct Linux attachment after run 51
+
+With the original lab settings, the guarded arm and clock steps each
+ran once. The display controller asserted hotplug seven times over
+40.661 s. The first six interfaces terminated 1.002–1.003 s after the
+last authentication service announcement. Each subsequent assertion
+arrived 5.27–5.29 s after teardown. The DP tunnel stayed active through
+the retries. The repeatable delay warrants checking the interface
+lifecycle separately from any loss of video after startup.
+
+Each transition started at native 29.995 Hz. The controller selected
+5120 × 2160 at 59.985 Hz with 5280 × 2222 totals and a 703.75 MHz
+clock in all three runs. Only RGB depth varied. Range stayed full,
+transfer stayed SDR, and DSC and VRR remained disabled.
+
+| RGB bits per component | DCP timing / color IDs | Mean video ingress (M packets/s) |
+| --- | --- | ---: |
+| 10 | 85 / 95 | 10.240 |
+| 8 | 85 / 89 | 8.297 |
+| 10 repeat | 85 / 95 | 10.240 |
+
+Ingress advanced in all 684 quarter-second intervals. Sampled AUX
+counter pairs agreed. No controller hotplug, FIFO error, AER or DART
+fault appeared in the measurement windows. The link remained HBR3 ×4
+with two 20 Gb/s lanes in each Thunderbolt direction. The controller
+returned to 29.995 Hz at 10 bits per component.
+
+Exclude these three runs from optical comparisons. The camera crop
+read zero for every steady gray sample and failed to detect either
+orientation of a color pattern at 29.995 Hz afterward. This leaves
+picture delivery unresolved. Require a successful optical check before
+and after the next comparison.
