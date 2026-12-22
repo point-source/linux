@@ -1064,3 +1064,62 @@ the actual command 7 replies, requested rates, lane transitions and
 AUX activity across the failed and sustained attempts. Separate this
 test from the proposed rate comparison. No input event acknowledgment
 after arming, interrupt forwarding or live time changes are needed.
+
+## Fresh direct connection with the capability overrides held
+
+On the same build 30 boot, physical disconnect removed the router and
+stopped its control channel. The DRM connector still reported enabled
+until software released the old route. All nine power clients suspended.
+The next direct attachment held on the first hotplug assertion. The
+camera saw both orientations of the test pattern. The first mode again
+used native 5120 × 2160 at 29.995 Hz, full-range 10-bit RGB, DSC and
+VRR off. The direct path remained HBR3 ×4. One zero-clock FIFO message
+appeared about 2 ms after the software request, before the first
+assertion, with no repeat during the observation.
+
+The maximum-rate and HPD-support parameters stayed at 0x82 and 1.
+Compact tracing still stopped at the first connected sample because
+the trial returned early. The captured window included two 0x82 replies
+and one 0x1e rate request. No claim about later replies is possible.
+No startup retry occurred, so this connection cannot provide a paired
+failed and sustained trace. The corrected offline harness waits for
+15 s of continuous enablement, bounded by a six-minute observation
+window. Simulations covered immediate success, retries, late success,
+timeout and route loss and reproduced the early return in the old code.
+
+### Blackouts with a clear input mask
+
+All 278 reads across startup and initial follow-up returned zero.
+The previous attachment showed 2 after its first transition. Initial
+arming writes back pending bits on both attachments. Neither trial
+acknowledged or forwarded events after arming.
+
+During a separate 150 s camera observation, all 780 concurrent
+input reads (about 5 Hz) also returned zero. The camera delivered
+58.1 fps after warmup, with five undecodable frames and a 36 ms
+maximum gap between usable timestamps. Two short dark spans of
+120 and 112 ms occurred on the desktop.
+
+A uniform gray field was shown for 60 s without changing the mode.
+Excluding 3.2 s at entry and 1 s at exit left 3,251 usable frames.
+The camera saw three complete dark spans inside that window.
+
+| Span (ms) | Consecutive dark frames | Input samples inside span | Video ingress (M packets/s) |
+| ---: | ---: | ---: | ---: |
+| 104 | 7 | 0 | 5.242–5.259 |
+| 84 | 6 | 0 | 5.244–5.258 |
+| 3,604 | 211 | 18 | 5.241–5.259 |
+
+For each span every central cell had luma below 30. Packet ranges
+cover the surrounding lit samples with 250 ms padding on each side.
+The sampled downstream AUX counter did not change across any of
+these three windows. During the longest one the sampled external
+framebuffer ID was constant and 199 camera frames had central peak
+luma zero. The mode and logical hotplug state held. The two shorter
+spans fell between input reads.
+
+A continuously pending bit is unnecessary for this symptom. Keeping
+the advertised parameters fixed did not prevent it. These observations
+cannot exclude short interrupts, corrupt source pixels, clock recovery
+problems or a receiver losing sync. One attachment starting on the
+first attempt does not establish a startup improvement.
