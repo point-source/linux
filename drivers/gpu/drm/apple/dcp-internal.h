@@ -210,6 +210,8 @@ struct apple_dcp {
 	bool during_modeset;
 	bool valid_mode;
 	bool hdr10_active;
+	bool sink_hdr10;
+	bool tunnel_uncompressed;
 	/*
 	 * Diagnostic 26.6 external-hotplug path: the link can disappear while
 	 * IOMFB remains powered.  Remember that atomic_disable deliberately

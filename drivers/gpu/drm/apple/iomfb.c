@@ -547,6 +547,9 @@ u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
 		return 0;
 	}
 
+	if (!strcmp(key, "DisplayAttributes"))
+		WRITE_ONCE(dcp->sink_hdr10, false);
+
 	ret = parse(dcp, dcp->chunks.data, dcp->chunks.length, &ctx);
 	if (ret) {
 		dev_warn(dcp->dev, "bad header on dcpav props\n");
@@ -738,6 +741,8 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 		 connected, dcp->valid_mode);
 
 	if (!connected) {
+		WRITE_ONCE(dcp->sink_hdr10, false);
+		dcp->hdr10_active = false;
 		dcp->valid_mode = false;
 		schedule_work(&dcp->vblank_wq);
 	}
@@ -1079,7 +1084,7 @@ int dcp_get_modes(struct drm_connector *connector)
 
 		/* Use override metadata only. DCP owns the full timing list. */
 		for (i = 0; i < dcp->nr_modes; i++) {
-			if (dcp->modes[i].hdr10_rgb.score >= 0) {
+			if (READ_ONCE(dcp->sink_hdr10) && dcp->modes[i].hdr10_rgb.score >= 0) {
 				edid = drm_edid_read_custom(connector, dcp_no_ddc, NULL);
 				break;
 			}
@@ -1113,19 +1118,38 @@ int dcp_get_modes(struct drm_connector *connector)
 }
 
 static struct dcp_display_mode *lookup_mode(struct apple_dcp *dcp,
-				     const struct drm_display_mode *mode)
+					    const struct drm_display_mode *mode)
 {
+	struct dcp_display_mode *match = NULL;
+	u32 flags = DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NHSYNC |
+		    DRM_MODE_FLAG_PVSYNC | DRM_MODE_FLAG_NVSYNC |
+		    DRM_MODE_FLAG_INTERLACE;
+	bool ambiguous = false;
 	int i;
 
+	if (dcp_has_panel(dcp))
+		flags = 0;
+
 	for (i = 0; i < dcp->nr_modes; ++i) {
-		if (dcp->modes[i].mode.status == MODE_OK &&
-		    drm_mode_match(mode, &dcp->modes[i].mode,
-				   DRM_MODE_MATCH_TIMINGS |
-					   DRM_MODE_MATCH_CLOCK))
-			return &dcp->modes[i];
+		struct dcp_display_mode *candidate = &dcp->modes[i];
+
+		if (candidate->mode.status != MODE_OK ||
+		    ((mode->flags ^ candidate->mode.flags) & flags) ||
+		    !drm_mode_match(mode, &candidate->mode,
+				    DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_CLOCK))
+			continue;
+
+		/* Different kHz clocks can have the same period in picoseconds. */
+		if (mode->clock == candidate->mode.clock)
+			return candidate;
+
+		if (!match)
+			match = candidate;
+		else if (match->mode.clock != candidate->mode.clock)
+			ambiguous = true;
 	}
 
-	return NULL;
+	return ambiguous ? NULL : match;
 }
 
 static bool dcp_vrr_requested(struct apple_dcp *dcp,
@@ -1190,6 +1214,9 @@ int dcp_hdr10_atomic_check(struct drm_connector *connector,
 	if (!cs)
 		return -EINVAL;
 
+	if (!new->hdr_output_metadata && new->colorspace != DRM_MODE_COLORIMETRY_DEFAULT)
+		return -EINVAL;
+
 	if (new->hdr_output_metadata) {
 		const struct hdr_output_metadata *meta = new->hdr_output_metadata->data;
 		struct dcp_display_mode *mode;
@@ -1203,7 +1230,7 @@ int dcp_hdr10_atomic_check(struct drm_connector *connector,
 
 		dcp = platform_get_drvdata(to_apple_connector(connector)->dcp);
 		mode = lookup_mode(dcp, &cs->mode);
-		if (!mode || mode->hdr10_rgb.score < 0)
+		if (!READ_ONCE(dcp->sink_hdr10) || !mode || mode->hdr10_rgb.score < 0)
 			return -EINVAL;
 	}
 
@@ -1252,7 +1279,7 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 		conn_state = drm_atomic_get_new_connector_state(commit, &dcp->connector->base);
 		hdr10 = conn_state ? !!conn_state->hdr_output_metadata : dcp->hdr10_active;
 	}
-	if (hdr10 && mode->hdr10_rgb.score < 0)
+	if (hdr10 && (!READ_ONCE(dcp->sink_hdr10) || mode->hdr10_rgb.score < 0))
 		return -EINVAL;
 	color_id = hdr10 ? mode->hdr10_rgb.id : mode->color_mode_id;
 	if (!hdr10 && READ_ONCE(tunnel_rgb8) && dcp_lg_tunnel_active(dcp) &&

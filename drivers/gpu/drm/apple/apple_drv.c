@@ -465,7 +465,7 @@ static const struct drm_connector_funcs apple_connector_funcs = {
 
 static bool hdr10_test;
 module_param(hdr10_test, bool, 0444);
-MODULE_PARM_DESC(hdr10_test, "Test HDR10 on the j614c external DCP (default off)");
+MODULE_PARM_DESC(hdr10_test, "Test firmware HDR10 modes on external displays (default off)");
 
 static const struct drm_connector_helper_funcs apple_connector_helper_funcs = {
 	.atomic_check		= dcp_hdr10_atomic_check,
@@ -599,8 +599,10 @@ static int apple_probe_per_dcp(struct device *dev,
 	if (ret)
 		return ret;
 
-	if (hdr10_test && of_machine_is_compatible("apple,j614c") &&
-	    !strcmp(dev_name(&dcp->dev), "3a2e00000.dcp")) {
+	if (hdr10_test &&
+	    (connector->base.connector_type == DRM_MODE_CONNECTOR_DisplayPort ||
+	     connector->base.connector_type == DRM_MODE_CONNECTOR_USB ||
+	     connector->base.connector_type == DRM_MODE_CONNECTOR_HDMIA)) {
 		ret = drm_mode_create_dp_colorspace_property(&connector->base,
 					BIT(DRM_MODE_COLORIMETRY_BT2020_RGB));
 		if (ret)

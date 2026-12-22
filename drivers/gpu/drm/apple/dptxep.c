@@ -887,11 +887,17 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 
 	mutex_lock(&dcp->hpd_mutex);
 	if (sysfs_streq(buf, "hpd") || sysfs_streq(buf, "nohpd")) {
+		bool was_uncompressed = READ_ONCE(dcp->tunnel_uncompressed);
 		bool on = sysfs_streq(buf, "hpd");
 
 		if (!on)
 			dptx_lg_set_hpd(dcp, false);
+
+		/* TimingElements may arrive before the HPD call returns. */
+		if (on)
+			WRITE_ONCE(dcp->tunnel_uncompressed, true);
 		ret = dptxport_set_hpd(service, on);
+		WRITE_ONCE(dcp->tunnel_uncompressed, ret ? was_uncompressed : on);
 		if (!ret && on)
 			dptx_lg_set_hpd(dcp, true);
 		dev_info(dev, "dptx_tunnel_test: setHPD(%d) -> %d\n", on, ret);
