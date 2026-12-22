@@ -639,3 +639,46 @@ read zero for every steady gray sample and failed to detect either
 orientation of a color pattern at 29.995 Hz afterward. This leaves
 picture delivery unresolved. Require a successful optical check before
 and after the next comparison.
+
+## Direct display remains dark despite controller recovery
+
+The operator confirmed that the panel was black with native 30 Hz
+active after the comparison. This corroborates the final dark check
+but cannot establish what happened in every earlier window.
+
+A temporary 1920 × 1080 mode at 60 Hz with 10-bit RGB, 148.5 MHz
+pixel clock and no compression also failed the camera pattern check.
+Mean video ingress was 2.142 million packets/s. Returning to native
+30 Hz did not restore the pattern.
+
+One software hotplug cycle on the held tunnel stopped the stream.
+The controller acknowledged a zero rate. Traffic dropped below 250 packets
+per 200 ms before hotplug was reasserted. There was no new tunnel
+activation or clock setup. Seventeen automatic attempts terminated
+1.002–1.004 s after the last authentication service announcement.
+The eighteenth assertion held, 115.263 s after the first. Linux
+reported native 30 Hz again. The camera still saw black. A successful
+modeset or a short interval of active scanout is insufficient as an
+end-to-end recovery test.
+
+### Interrupt delivery and receiver status
+
+The working direct macOS trace contains three group 8 command 9
+notifications to the display controller. The first followed the first
+mode configuration log by 1.660 s. The other two followed the timing
+selection logs by 15 and 14 ms, before mode configuration completed.
+The direct trace does not identify the interrupt source. These offsets
+are observations and should not be used as timers.
+
+On Linux one diagnostic software notification on the settled dark
+stream returned success. No change in the sampled AUX counters appeared
+until about 3.3 s later. Video ingress averaged 5.249 million packets/s
+across 96 quarter-second intervals. The camera remained dark. This
+late notification cannot test timely handling of a real receiver event.
+
+For the next trace, distinguish a change in hotplug level from a short
+interrupt. Correlate real interrupts with controller notifications
+and existing receiver status reports. Check lane lock and alignment
+separately from downstream stream synchronization. Neither the
+available logs nor packet counts establish the sink's sync state.
+Keep a physical reconnect available when software recovery fails.
