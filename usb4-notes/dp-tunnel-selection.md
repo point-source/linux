@@ -564,3 +564,45 @@ appeared during the three steady measurement windows. The ingress
 counter advanced in all 684 sampled intervals and each pair of AUX
 counters agreed. Both directions remained bonded at two 20 Gb/s
 lanes and the DP link remained at HBR3 ×4.
+
+## Direct macOS reference on the same Dell
+
+Run 51 used the same front-left cable and a single Thunderbolt 3
+router. The video path went from host DP IN 5 to first-router DP OUT
+10. The display controller selected full-range 10-bit RGB at native
+60, 30 and 60 Hz with DSC and VRR off. Clock and totals agreed with
+the Linux measurements at both timings.
+
+| Gray field | Seconds | Camera samples | Mean luma below 30 |
+| --- | ---: | ---: | ---: |
+| 59.985 Hz | 66.5 | 1,957 | 0 |
+| 29.995 Hz | 69.5 | 2,046 | 0 |
+| 59.985 Hz return | 69.5 | 2,044 | 0 |
+
+Recounting the aggregate samples confirmed no dark frames in these
+windows. No HPD loss appeared in the display log. The two systems used
+different camera crops and auto-exposure. The check cannot exclude
+single-row defects. macOS also established a PCIe tunnel, whereas Linux
+withheld PCIe authorization during the direct comparison.
+
+### Same final settings, different initialization
+
+The Dell initially reported interval 16, frequency window 800 and
+averaging fields of 8. Despite that initial state, macOS reconfigured
+the downstream time management unit before activating the video path.
+It temporarily changed the interval, synchronization state, window and
+averaging parameters. The host interval read zero. Combining the host
+time fields and discarding the fractional part yielded exactly the
+64-bit value written to the Dell's post-local-time registers.
+
+The next two post-time words were zero. The capture contains write
+acknowledgments but no subsequent completion poll of those words.
+Clock convergence remains unverified. The Linux
+USB4 time-posting helper skips Thunderbolt 3 routers and uses a
+different trigger and completion sequence on USB4. The observed
+timestamp is specific to the instant of the read. Never replay it.
+
+The direct validation and connection requests also differed from the
+docked reference. Both retained the same target. One capture cannot
+show which differences are meaningful. Keep the original Linux setup
+for the depth comparison and investigate startup separately.
