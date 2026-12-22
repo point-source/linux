@@ -764,3 +764,43 @@ the route is active and powered. Correlate those counts with mode
 changes, sink status and camera transitions. Keep any notification
 work out of hard interrupt context, and cancel pending work before
 power loss or route reuse. Avoid scheduling notifications by delay.
+
+## First interrupt delivery on the front-left input
+
+The one-shot [DP input observer](tools/dpin-watch/) received an
+interrupt on input 0 (AIC 1834) on a fresh direct Dell connection.
+The kernel arm and clock steps each ran once. No DP register access
+or controller notification was added by the observer.
+
+| Event | ms since arming |
+| --- | ---: |
+| Software HPD request, just before the call | 58.89 |
+| First interrupt handler timestamp | 4,650.76 |
+| First DCP hotplug assertion log | 4,678.62 |
+| First firmware mode configuration log | 5,090.94 |
+| Seventh firmware mode configuration log | 45,763.01 |
+
+The handler ran about 28 ms before the hotplug assertion log and
+440 ms before the first mode configuration log. These are host-side
+timestamps. Firmware logging and message transport can introduce
+latency. The experiment confirms delivery on this line. It cannot
+distinguish a change in HPD level from an interrupt requesting a
+status check, or tell whether more events followed. Do not translate
+every delivery to group 8 command 9.
+
+The controller terminated the first six attempts 1.002–1.003 s after
+the last authentication service announcement in each attempt. All seven
+selected native 29.995 Hz, 10-bit full-range RGB without DSC or VRR.
+One zero-clock FIFO message preceded the first interrupt.
+
+The seventh attempt remained enabled. Two camera checks saw black
+through both pattern orientations. During a 17 s sample encompassing
+the second check, video ingress advanced in all 85 intervals and
+averaged 5.250 million packets/s. The link stayed at HBR3 ×4 on two
+20 Gb/s lanes in each direction. PCIe AER counts and the DART fault
+interrupt count remained zero.
+
+The module unloaded and the temporary mapping and handler were gone.
+The out-of-tree taint remained as expected. The next experiment needs
+to identify the pending event at its source on a powered route before
+choosing an acknowledgment or forwarding policy.
