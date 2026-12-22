@@ -25,7 +25,7 @@ review. Neither review branch by itself brings up the entire display.
 The earlier same-boot comparison and monitor HDR confirmation are documented
 in [the DP and USB4 review](dp-usb4-review.md). They used the experimental
 sequence, manual routing and a temporary EDID override. Hardware validation
-of the integrated changes is pending.
+of the integrated changes on a direct link is described below.
 
 The lab now reprograms the downstream HiFi parameters on initial setup,
 including after error recovery has cleared them. It removes the timing
@@ -47,8 +47,8 @@ The new candidate checks the external firmware layout and RTKit endpoint
 availability. It dispatches incoming messages to the endpoint owner and
 tracks compact service replacement so an old read cannot populate the
 new service's cache. The existing compact request size limit remains.
-Service startup, actual returned length and contents, and reconnect
-behavior all need a hardware test.
+Service startup and EDID contents were checked on the first attachment.
+Reconnect behavior still needs verification.
 
 ## Offline validation
 
@@ -90,7 +90,7 @@ After confirming physical removal, the test harness cleared its matching
 EDID override and released the display route. The connector then reported
 disconnected and disabled. The timing experiment and PHY bypass were off
 and the desktop profiles were unchanged. This was a coordinated teardown.
-Automatic hot removal and native EDID remain to be tested on the candidate.
+That control did not test automatic hot removal or native EDID.
 
 ## First detached boot of the native EDID candidate
 
@@ -104,4 +104,67 @@ EDID overrides were empty. No external router was enumerated.
 The display profiles matched the pre-reboot copies. The initial cap was
 30 Hz. All six offline harness checks passed. The camera preflight
 decoded 62 frames in two seconds and restored its prior settings.
-The AV service on 0x2a and the EDID contents require an actual attachment.
+The following attachment tested AV service discovery and EDID contents.
+
+## Native EDID on the first direct USB4 attachment
+
+The external DCP announced the compact AV service on endpoint 0x2a.
+The connector supplied three EDID blocks with valid checksums, including
+CTA flags for PQ, static metadata Type 1 and BT.2020 RGB. Firmware and
+debug overrides were empty. The cached EDID was byte-identical across
+the mode list refresh. This tests one monitor on one firmware layout.
+
+The trace retained all 4,034 events. The host and peer disabled sync in
+that order. The peer interval was set to 16 before sync reopened on the
+host and then the peer. Readback showed intervals of 0 and 16, with sync
+enabled and disruption clear at both ends. The first short sample saw
+655 host requests and 655 replies. Four later peer timestamp samples advanced
+and all four samples had nonzero offset and frequency corrections.
+
+The test harness had to create its missing runtime lock directory after
+enumeration. It rechecked the same idle tunnel before the only display
+activation. The delay rules out using this run to estimate time from
+insertion to picture. Relative to the software HPD request, DCP reported
+the first completed mode at 1.94 s. The 30 Hz control used 5120x2160
+RGB10 SDR over HBR3 x4 without DSC. Main traffic averaged 5.186 million
+packets/s over the initial steady interval. Two camera frames failed
+decoding during startup. A separate optical test saw both patterns in
+order at 30 Hz.
+
+### Raising the refresh cap on the same connection
+
+After raising the cap from 30 to 72 Hz the desktop stayed at 30 Hz.
+One temporary desktop configuration selected 5120x2160 at 71.998 Hz
+in BT.2100. The controller selected full-range RGB10 PQ without DSC.
+At a pixel clock of 849.25 MHz the nominal stream rate including
+blanking is 25.4775 Gb/s. The external scanout used XR30. KMS held a
+Type 1 PQ blob with zero luminance and content light level fields.
+This does not establish what metadata reached the sink on the wire.
+
+Across 600 reads spanning 119.79 s, the Main counter averaged 12.136
+million packets/s. All 600 sampled input event values were zero. The
+camera returned 3,614 usable frames after warm-up, including 3,596
+within the traffic window. The longest gap was 36.1 ms. These checks
+cannot exclude sub-frame artifacts or transients between samples.
+
+The camera also saw both test patterns in order at 72 Hz. All 24
+follow-up timing samples had nonzero corrections and advancing peer
+timestamps. The log showed one HPD assertion and two completed modes.
+There was no interface termination, display timeout, PCIe AER error
+or monitored IOMMU fault during the test.
+
+### Why the cached link status needs separate review
+
+DRM reported BAD at both refresh rates. The first hotplug worker ran
+with a connected connector, 12 modes and no valid mode, about 39 ms
+before the first mode selection. In this driver, the hotplug callback
+clears valid_mode on a connection change. The worker sets BAD whenever
+a connector with state is connected and lacks a valid mode. This path
+can flag a new connection before any attempt to drive it. No power-on
+failure was logged. No test forced the property back to GOOD.
+
+A follow-up should distinguish first detection from the loss of an
+active mode. Test both paths and retain the recovery notification for
+a genuine failure. Also check EDID removal on disconnect, reacquisition
+on reconnect and capability changes with a different sink. This direct
+test does not validate a dock, automatic routing or other displays.
