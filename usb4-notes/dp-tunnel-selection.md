@@ -1476,3 +1476,48 @@ latency increased from 16.43 ms to 25.08 ms. Both maxima were below
 51 ms. This models an idle-path trade-off. The patch has yet to be
 installed or measured on this machine. It does not repair the failed
 display startup.
+
+### Where the recorded callback paths diverge
+
+All 81 starts with paired callbacks followed the same command order from
+the last nonzero link-rate request before HPD through the first group 1
+command 4 reply after selection. In group.command notation this was
+`0.9 0.6 0.12 1.3 0.2 1.3 0.2 0.7 0.13 0.7 1.4`. Each call had a
+matching reply with return code zero. The status field matched within
+each pair and advanced by 0x100 modulo 0x10000 between calls.
+
+All 47 surviving starts reached mode completion
+without another compact callback on this endpoint. On all 34 early
+terminations the controller began a second configuration sequence
+1.918–3.463 ms after that last reply. It requested group 0 commands
+15, 5, 12 and 9, in that order. The same four commands had appeared
+during initial setup. Command 12 requested zero active lanes and
+command 9 repeated the original rate request byte for byte. This
+places a new configuration request before the termination and
+shows no rate fallback in that request. The physical lane state
+cannot be inferred from an acknowledged callback in bypass mode.
+
+Two same-boot LG comparisons had matching 5120 × 2160 timings at
+30 Hz, 10-bit RGB color selection, HBR3 requests and all 11 recorded
+reply payloads. Each comparison included one early termination and
+one surviving session. Matching includes the interface, group, command,
+length, return code and up to 64 logged bytes, excluding timestamps
+and the varying status tag. Some messages were 80 bytes long.
+The incoming requests differed in the first word of group 1 command 3
+and in one comparison also at byte 16 of group 1 command 4.
+
+One comparison spanned a tunnel rebuild. In the other, the manager
+had reported 25,920 Mb/s before both attempts, with no intervening
+tunnel deactivation or new allocation logged. There was an intervening
+software HPD cycle. Both starts reused live framebuffer state.
+These observations narrow the next measurement to the state leading
+into the second configuration sequence. They cannot determine what
+the receiver saw or why the controller requested it.
+
+On the latest LG attach, the last guarded zero and first value of 2
+bracketed the input change between 49.36 ms before and 0.93 ms after
+the firmware HPD assertion log. The first 2 was already present over
+390 ms before the repeated configuration began. The last read ended
+before the group 1 command 4 reply. Future captures should continue
+guarded reads through mode completion and the first seconds of scanout.
+An already pending bit can hide another event.
