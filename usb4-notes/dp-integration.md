@@ -426,3 +426,21 @@ reported disconnected and disabled with zero EDID bytes. The route
 was idle and all nine power domains remained suspended. This confirms
 that explicit teardown cleared the stale display state in this run.
 Automatic teardown on tunnel loss still needs implementation.
+
+## For Humans — link budget kernel boot and test setup
+
+The private lab kernel with the new DP link checks booted and matched
+the built kernel notes. The previous kernel and its modules passed the
+rollback checks. The DRM display helper and CEC core are now built in.
+
+Before attachment, the route was idle, the external connector was
+disabled, and there was no cached EDID or EDID override. The saved
+desktop and greeter profiles matched the previous test. The diagnostic
+refresh limit remained at 30 Hz. The observer enabled transmit and
+receive tracing before the cable request. It waits for the capture
+process to exit before validating the initial timing configuration.
+Offline tests rejected a partial log, a late writer failure, diagnostic
+output on stderr, an empty capture and reordered writes.
+
+This establishes the boot and capture baseline. The first hardware
+selection and negotiated link still need separate verification.
