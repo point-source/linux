@@ -1077,8 +1077,10 @@ static void tb_dp_post_deactivate(struct tb_tunnel *tunnel)
 
 static ktime_t dprx_timeout_to_ktime(int timeout_msec)
 {
-	return timeout_msec >= 0 ?
-		ktime_add_ms(ktime_get(), timeout_msec) : KTIME_MAX;
+	if (timeout_msec < 0)
+		timeout_msec = TB_DPRX_TIMEOUT;
+
+	return ktime_add_ms(ktime_get(), timeout_msec);
 }
 
 static int tb_dp_wait_dprx(struct tb_tunnel *tunnel, int timeout_msec)
@@ -1101,6 +1103,8 @@ static int tb_dp_wait_dprx(struct tb_tunnel *tunnel, int timeout_msec)
 
 		if (val & DP_COMMON_CAP_DPRX_DONE)
 			return 0;
+		if (!timeout_msec)
+			return -ETIMEDOUT;
 
 		usleep_range(100, 150);
 	} while (ktime_before(ktime_get(), timeout));
@@ -1122,9 +1126,19 @@ static void tb_dp_dprx_work(struct work_struct *work)
 	 */
 	mutex_lock(&tb->lock);
 	if (!tunnel->dprx_canceled) {
-		if (tb_dp_is_usb4(tunnel->src_port->sw) &&
-		    tb_dp_wait_dprx(tunnel, TB_DPRX_WAIT_TIMEOUT)) {
-			if (ktime_before(ktime_get(), tunnel->dprx_timeout)) {
+		int wait = TB_DPRX_WAIT_TIMEOUT;
+
+		/*
+		 * An indefinite wait can outlive the display source. Once
+		 * the normal negotiation window has passed, sample once
+		 * per work item instead of holding the domain lock for
+		 * another 25 ms on every retry.
+		 */
+		if (dprx_timeout < 0 && !ktime_before(ktime_get(), tunnel->dprx_timeout))
+			wait = 0;
+
+		if (tb_dp_is_usb4(tunnel->src_port->sw) && tb_dp_wait_dprx(tunnel, wait)) {
+			if (dprx_timeout < 0 || ktime_before(ktime_get(), tunnel->dprx_timeout)) {
 				queue_delayed_work(tb->wq, &tunnel->dprx_work,
 						   msecs_to_jiffies(TB_DPRX_POLL_DELAY));
 				mutex_unlock(&tb->lock);
