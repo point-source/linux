@@ -1521,3 +1521,10 @@ the firmware HPD assertion log. The first 2 was already present over
 before the group 1 command 4 reply. Future captures should continue
 guarded reads through mode completion and the first seconds of scanout.
 An already pending bit can hide another event.
+
+## Standards review and new measurements
+
+The [DP and USB4 review](dp-usb4-review.md) covers first-hop time
+synchronization, the predicted idle packet rate, mode and color
+selection, and the order of DP teardown. It includes the next tests
+and links to offline counter tools.
