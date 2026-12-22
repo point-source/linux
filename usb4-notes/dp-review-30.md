@@ -75,8 +75,14 @@ in the final section of the measurements before drawing conclusions.
 - On build 30 the pending mask first changed from 0 to 2 about 16–66 ms
   before the first DCP assertion log. It also read 2 during verified
   picture delivery. A latched bit can hide later events. The first-IRQ
-  timestamp is from another boot. No event was acknowledged or forwarded
-  in this experiment. Do not infer the meaning of bit 1 from timing.
+  timestamp is from another boot. Initial arming writes back pending
+  bits. No events were acknowledged or forwarded after arming. Do
+  not infer the meaning of bit 1 from timing.
+- The first connected sample triggered restoration of the advertised
+  rate and HPD support overrides and disabled compact tracing before
+  the first teardown. Later retries lack equivalent callback coverage.
+  See the independent review follow-up in the measurements for the
+  direct reference, cadence comparison and faster camera test.
 - The Apple DRM frame CRC callback in this lab source reports constant
   zero. The host exposes no standard DRM AUX device for this path.
   DCP shutdown status messages and DPRX capability completion do not

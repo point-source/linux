@@ -42,7 +42,8 @@ for dark, rows in groupby(frames, lambda row: row[1] < 30):
         continue
     pre = [t for t, v in frames if start - 1 <= t < start and v > 60]
     post = [t for t, v in frames if stop < t <= stop + 1 and v > 60]
-    if not pre or not post or link[-1][0] < post[0] + .25:
+    if (not pre or not post or link[0][0] > pre[-1] - .25 or
+            link[-1][0] < post[0] + .25):
         print("Unbracketed", len(run), round(start-t0, 3))
         continue
     i = max(k for k, row in enumerate(link) if row[0] <= pre[-1] - .25)
@@ -50,5 +51,5 @@ for dark, rows in groupby(frames, lambda row: row[1] < 30):
     seq = link[i:j+1]
     r = rates(seq)
     print(round(start-t0, 3), round(stop-start, 3), len(run), len(r),
-          round(min(r), 3), round(max(r), 3), seq[-1][1]-seq[0][1],
+          round(min(r), 3), round(max(r), 3), (seq[-1][1]-seq[0][1]) % 2**32,
           sum(x[3] != y[3] for x, y in pairwise(seq)))

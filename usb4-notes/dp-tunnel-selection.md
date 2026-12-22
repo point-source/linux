@@ -853,7 +853,8 @@ The transition preceded the first assertion log by approximately
 16–66 ms. The earlier interrupt measurement on a separate connection
 falls in this interval. Timing alone cannot identify the interrupt
 source. Firmware logging adds latency. No interrupt observer ran here,
-and the test neither acknowledged nor forwarded events. A persistent
+and no events were acknowledged or forwarded after initial arming.
+Arming writes back pending bits before software HPD. A persistent
 bit cannot count repeat assertions or distinguish a level change from
 a request to read sink status.
 
@@ -986,3 +987,80 @@ buffer, brief transitions or a failure in scanout. Averages cannot
 show transient packet loss. This test provides no direct measurement
 of receiver lock and cannot resolve one-row defects. The time spans
 are observations to explain, not a basis for setting a driver timer.
+
+## Independent review follow-up
+
+### Callback coverage and test controls
+
+The original Linux script restored three module parameters at the
+first connected and enabled sample, roughly five seconds after the
+software hotplug request. The first interface terminated later. The
+script had already disabled compact tracing and removed the overrides
+for maximum link rate and HPD support. The remaining 31 attempts
+lack the same callback coverage. Do not assume that the same reply
+was sent throughout. The initial arm also writes back pending bits
+before software HPD. The reader itself never clears bits.
+
+The direct macOS reference has 14 group 0 command 7 replies, all
+returning 0x82. The first four captured on Linux build 30 also
+returned 0x82. Linux then logged a second configuration sequence
+after the first group 1 command 4. Both captured Linux link-rate
+requests selected 0x1e. The direct reference has one such rate request.
+These commands describe different operations. An advertised limit
+cannot verify the clock during a later training attempt.
+
+The lab bypass updates software state while skipping physical changes
+in the callbacks. Check whether a later request needs the tunnel
+equivalent of the omitted operation. The separate Gravity lookup
+handles two outputs, but the hardware glue still assumes a particular
+host input. HopID 9 is an endpoint value used by the Linux DP path
+allocator at both ends. Its presence alone does not prove a collision
+between different ports.
+
+### Timing across runs
+
+Using the original steady windows, find contiguous periods at or
+above luma 30. Bound transitions by the midpoint between consecutive
+camera arrivals and exclude partial periods at the window edges.
+
+| Direct native 59.985 Hz sample | Complete lit periods | Minimum / median / maximum seconds |
+| --- | ---: | --- |
+| Earlier five-buffer experiment, 10-bit | 23 | 0.722 / 0.817 / 0.898 |
+| Later optical series, 10-bit | 10 | 0.274 / 0.423 / 10.767 |
+| Same series, 8-bit | 16 | 0.441 / 0.594 / 3.868 |
+| Same series, 10-bit repeat | 7 | 0.064 / 0.445 / 0.586 |
+
+The tight cadence in one run does not generalize across runs. The
+connections and buffer configurations differed. Several other short
+mode windows yielded at most one complete lit interval. These data
+cannot distinguish a clock slip from a transient link or source
+fault. Even perfectly steady counter deltas over 200 ms cannot set
+a millisecond stall bound without a model of buffering and catch-up.
+
+### Short blackout coverage
+
+A separate 100 s observation on the held build 30 desktop used BRIO
+720p MJPEG at a requested 60 fps. Variable frame rate was disabled
+temporarily and restored. Unlike the earlier desktop capture, each
+frame carried a V4L2 buffer sequence and monotonic timestamp. After
+two seconds of warmup, 5,674 buffers arrived at 57.9 fps with no
+sequence gaps. Two failed JPEG decoding and were excluded. The
+maximum gap between valid timestamps was 36 ms and the 99th percentile
+was 20 ms. No images were kept.
+
+One interval had 89 consecutive dark observations over 1.520 s.
+All central 7 × 3 cells of a 9 × 5 grayscale reduction were below
+30. This is a different capture from the eight intervals above.
+There was no simultaneous packet capture for this one. The test
+cannot establish the cause of a blackout or reliably capture a
+one-row artifact. A brief flash can occur between valid frames.
+
+### Next control
+
+Keep the two capability answers constant across retries on a fresh
+direct attachment. Bound the duration of diagnostic logging because
+it includes raw callback payloads and can perturb timing. Compare
+the actual command 7 replies, requested rates, lane transitions and
+AUX activity across the failed and sustained attempts. Separate this
+test from the proposed rate comparison. No input event acknowledgment
+after arming, interrupt forwarding or live time changes are needed.
