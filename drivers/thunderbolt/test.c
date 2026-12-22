@@ -1759,6 +1759,72 @@ static void tb_test_dp_tunnel_output(struct kunit *test)
 	}
 }
 
+static void tb_test_dp_tunnel_isolation(struct kunit *test)
+{
+	struct tb_switch *host, *dock, *display;
+	struct tb_tunnel *local, *chained;
+	struct tb_port *in1, *in2, *out1, *out2;
+	struct list_head *tunnels;
+	struct tb *tb;
+	int i;
+
+	host = alloc_host(test);
+	dock = alloc_dev_default(test, host, 0x1, true);
+	display = alloc_dev_default(test, dock, 0x701, true);
+	tb = tb_test_alloc_domain(test, host, &tunnels);
+	KUNIT_ASSERT_NOT_NULL(test, tb);
+
+	in1 = &host->ports[5];
+	in2 = &host->ports[6];
+	out1 = &dock->ports[13];
+	out2 = &display->ports[14];
+
+	local = tb_tunnel_alloc_dp(NULL, in1, out1, 1, 0, 0,
+				   tb_test_dp_tunnel_active);
+	KUNIT_ASSERT_NOT_NULL(test, local);
+	chained = tb_tunnel_alloc_dp(NULL, in2, out2, 1, 0, 0,
+				     tb_test_dp_tunnel_active);
+	if (!chained) {
+		tb_tunnel_put(local);
+		KUNIT_FAIL(test, "Failed to allocate the second DP tunnel");
+		return;
+	}
+
+	mutex_lock(&tb->lock);
+	list_add_tail(&local->list, tunnels);
+	list_add_tail(&chained->list, tunnels);
+	local->state = TB_TUNNEL_ACTIVE;
+	for (i = 0; i < local->npaths; i++)
+		local->paths[i]->activated = true;
+
+	/* A second input must never fall back to the first active output. */
+	KUNIT_EXPECT_NULL(test, tb_dp_tunnel_output(tb, in2));
+	chained->state = TB_TUNNEL_ACTIVE;
+	for (i = 0; i < chained->npaths; i++)
+		chained->paths[i]->activated = true;
+	KUNIT_EXPECT_PTR_EQ(test, tb_dp_tunnel_output(tb, in1), out1);
+	KUNIT_EXPECT_PTR_EQ(test, tb_dp_tunnel_output(tb, in2), out2);
+
+	/* Removing the downstream router leaves the dock output intact. */
+	display->is_unplugged = true;
+	KUNIT_EXPECT_NULL(test, tb_dp_tunnel_output(tb, in2));
+	KUNIT_EXPECT_PTR_EQ(test, tb_dp_tunnel_output(tb, in1), out1);
+	list_del_init(&chained->list);
+	KUNIT_EXPECT_NULL(test, tb_dp_tunnel_output(tb, in2));
+	KUNIT_EXPECT_PTR_EQ(test, tb_dp_tunnel_output(tb, in1), out1);
+	list_del_init(&local->list);
+	mutex_unlock(&tb->lock);
+
+	chained->state = TB_TUNNEL_INACTIVE;
+	for (i = 0; i < chained->npaths; i++)
+		chained->paths[i]->activated = false;
+	local->state = TB_TUNNEL_INACTIVE;
+	for (i = 0; i < local->npaths; i++)
+		local->paths[i]->activated = false;
+	tb_tunnel_put(chained);
+	tb_tunnel_put(local);
+}
+
 static void tb_test_dp_usb3_budget(struct kunit *test)
 {
 	struct tb_switch *host, *dock, *display;
@@ -3254,6 +3320,7 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_tunnel_3dp),
 	KUNIT_CASE(tb_test_tunnel_port_on_path),
 	KUNIT_CASE(tb_test_dp_tunnel_output),
+	KUNIT_CASE(tb_test_dp_tunnel_isolation),
 	KUNIT_CASE(tb_test_dp_usb3_budget),
 	KUNIT_CASE(tb_test_tunnel_usb3),
 	KUNIT_CASE(tb_test_tunnel_dma),
