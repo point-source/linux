@@ -274,3 +274,70 @@ values. The latter message preceded selection of the new 341.80 MHz
 mode. Retained state from the previous stream is one hypothesis. The
 samples do not establish the cause of the interrupt or explain visible
 artifacts on a different sink.
+
+## Starting directly in the high refresh HDR mode
+
+After the previous removal, DRM again cleared the EDID after software
+HPD was withdrawn. The next attachment started from an empty cache and
+the same saved profiles. This time the harness raised the temporary
+refresh limit before asserting HPD, after checking that the common
+capability was HBR3 x4. A capability check alone cannot guarantee the
+negotiated rate. Readback after startup confirmed HBR3 x4.
+
+The desktop selected 5120x2160 at 71.998 Hz in BT.2100 on its own.
+DCP reported a single mode selection and completion, full-range RGB10
+PQ at 849.25 MHz without DSC. There was no intermediate 30 Hz mode,
+layout submission or forced rescan. The monitor showed its HDR badge.
+The AV service read preceded mode selection and the native three-block
+EDID passed validation with both overrides empty.
+
+| Milestone after the software HPD request | Elapsed time |
+| --- | ---: |
+| DCP reported HPD asserted | 1601 ms |
+| AV service call to read the EDID | 1715 ms |
+| First mode selection | 1753 ms |
+| Completed mode | 1965 ms |
+| Sustained increase in camera brightness | 5007 ms |
+
+The brightness marker used six consecutive samples over the midpoint
+between the pre-request and settled levels. Four early frames failed
+to decode after warm-up. A separate optical check saw both test
+patterns in order. This run demonstrates a single modeset on one
+reconnection in an existing desktop session. It does not measure time
+from cable insertion or establish cold boot behavior.
+
+The timing trace retained all 3,888 filtered events. The harness read
+the event count before the writer had finished listing the operations
+and stopped before attempting activation. After the writer exited, the
+complete log passed the order check. The same idle tunnel passed the
+live checks and was activated once. A revised launcher waits for the
+writer to exit successfully before validating its output.
+
+The zero-clock FIFO error recurred 2.3 ms after the software request.
+The reported M_VID_MON was 0x8634 after a prior 849.25 MHz mode. This
+time the new stream also used 849.25 MHz. The message occurred before
+the new AV service announcement. DRM still reported BAD.
+
+In the follow-up interval, 600 reads spanning 119.79 s showed 12.136
+million Main packets/s on average. All 600 sampled input event values
+were zero. All 24 peer timestamps advanced across the follow-up series
+and had nonzero corrections. After warm-up, the camera returned 3,614
+valid frames. Four frames failed decoding in two pairs, leaving gaps
+up to 100 ms between usable observations. The camera cannot exclude
+brief interruptions.
+
+### Why a refresh limit is insufficient
+
+Two cached RGB10 PQ timings on this connection illustrate the difference
+between a test limit and a bandwidth check. These are nominal pixel
+clock times bits per pixel, including blanking.
+
+| Timing | Nominal stream rate | Within nominal HBR2 x4 payload |
+| --- | ---: | --- |
+| 3440x1440 at 72.000 Hz | 11.664 Gb/s | Yes |
+| 5120x2160 at 71.998 Hz | 25.478 Gb/s | No |
+
+The two timings round to the same refresh rate. A general driver needs
+to consider the chosen color format, the actual link and the available
+tunnel bandwidth. The table is arithmetic on the cached modes. No
+HBR2 link was exercised in this run.
