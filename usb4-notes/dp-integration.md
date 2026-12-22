@@ -579,3 +579,30 @@ tunnel. Domain removal would be the wrong prerequisite there.
 
 Run `python3 -I tools/test_dp_loss.py` offline to exercise matching,
 loss in either order, replacement, timeout and queue errors.
+
+### Direct removal result with a one-shot owner
+
+Two removals on the same boot followed a working 5120×2160 72 Hz
+RGB10 PQ session. Times start at the kernel switch-unplug message.
+FIFO counts use the first 15 seconds after each unplug.
+
+| Milestone | Manual release | Event-driven release |
+| --- | ---: | ---: |
+| Control channel stopped | 480 ms | 475 ms |
+| DCP disconnect worker | 18.317 s | 596 ms |
+| Software HPD withdrawal returned | 18.327 s | 605 ms |
+| Display power-off path reached | 21.580 s | 4.295 s |
+| Crossbar deselected | 21.632 s | 4.312 s |
+| Logged FIFO error interrupts | 66 | 0 |
+
+The manual interval included waiting for operator confirmation.
+The event-driven owner saw both notifications and a cached 384-byte
+EDID. It waited for connector disable before releasing the route.
+The final connector was disconnected and disabled with an empty EDID.
+All nine monitored domains suspended and the service state was restored.
+
+This one comparison suggests prompt withdrawal can avoid the FIFO
+burst. It does not establish a safe delay threshold. Most remaining
+time was between software HPD completion and display power-off.
+Separate compositor response from kernel commit time before trying
+to shorten that interval. No kernel changes separated these runs.
