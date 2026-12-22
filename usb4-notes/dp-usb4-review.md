@@ -697,3 +697,52 @@ ordering and transmitted responses, then follow-ups, bounded misses
 and optical output. If the responses remain absent, investigate host
 controller initialization. If replies return while video still fails,
 separate the clock result from the display failure.
+
+## Initial synchronization results on build 31
+
+The direct link bonded at 20 Gb/s per lane in both directions. The
+kernel logged the new initialization path once. The configuration
+observer had expired before attachment and recorded zero transactions.
+The initial write order remains unverified. The measurements below
+cover an already enumerated link before display setup.
+
+After priming each side, 160 independent intervals per endpoint covered
+about 2.01 s. No timing counter saturated in this sample.
+
+| Endpoint | TSNOS received | TSNOS sent | Follow-ups received | Follow-ups sent |
+| --- | ---: | ---: | ---: | ---: |
+| Host DFP | 125,811 | 125,811 | 0 | 125,811 |
+| Peer UFP | 125,793 | 125,793 | 125,793 | 0 |
+
+All missed response, missed follow-up and bad time counters were zero.
+A second sample of 160 intervals again showed about 62,500 exchanges/s
+and zero misses. The windows on the two ends are offset. The counts
+show a working exchange without establishing phase lock or pairing
+individual events. A later long setup interval saturated the counters
+and is excluded from the rates. The prior build showed zero replies
+on freshly initialized links. The different sampling ages prevent
+attributing the change to the patch from this run alone.
+
+### Display setup stopped at a different link rate
+
+Both adapters advertised HBR3 ×4. The software HPD request came
+483.47 s after tunnel activation. About 43 ms later receiver discovery
+completed and the manager accounted for 17,280 Mb/s. The guarded
+event reader returned ENOLINK about 50 ms after the request and
+sampling stopped. Controller callbacks subsequently requested rate
+0x14 and four lanes, consistent with HBR2 ×4. These observations
+describe a request and a budget. Successful training was never
+established. The DP OUT adapter withdrew about 2.19 s after HPD.
+The manager started another DP tunnel about 2.77 s later on the same
+USB4 attachment. No mode was selected. Camera luminance stayed low
+across 723 frames. No display retry was issued.
+
+The previous build also had a delayed start at 286.56 s with the
+same budget and DP teardown at 2.18 s. Its four subsequent direct
+starts at 7.16 to 7.38 s reported 25,920 Mb/s. The comparison is
+observational. Repeat at the original attach-relative time with the
+observer present before enumeration. Compare gate writes, responder
+counts before display preparation, common versus advertised limits,
+controller requests, mode selection and optical output separately.
+Do not infer a trained rate from the path ceiling or force a specific
+rate on a sink that negotiates a lower limit.
