@@ -399,3 +399,23 @@ values, then verify the first firmware selection, desktop HDR state,
 traffic and camera. A separate constrained route is needed to test
 fallback on hardware. The earlier direct start used the temporary
 72 Hz limit. The new checks have only run offline.
+
+### Physical removal after the direct start on the previous kernel
+
+The earlier single 72 Hz HDR selection ran with the temporary refresh
+limit. The switch unplug report followed the mode report by 1,339.43 s.
+The log contained one FIFO message before mode selection and none from
+selection to physical removal. The USB4 control channel stopped 481 ms
+after the unplug report.
+
+With the lab route still held, 66 FIFO messages appeared between 3.073
+and 3.575 s after the unplug report. No display HPD removal appeared
+during this observation. The front-left partner, USB4 devices and PCI
+domain were gone and all nine power domains were suspended. DRM still
+reported the connector as connected and enabled with 384 cached EDID
+bytes. These observations precede the explicit software release.
+
+This distinguishes teardown errors from errors during streaming. A
+future automatic route owner should retire the display on tunnel loss
+and check that the cached connector state clears without a forced
+detect. The log alone cannot establish the cause of the FIFO messages.
