@@ -26,11 +26,6 @@ bool tb_apple_dp;
 module_param_named(apple_dp, tb_apple_dp, bool, 0444);
 MODULE_PARM_DESC(apple_dp, "Enable j614c front-left DP tunnel lab support");
 
-/* Sample once at enumeration. Changing this never reconfigures a live link. */
-static bool apple_tmu_init;
-module_param(apple_tmu_init, bool, 0600);
-MODULE_PARM_DESC(apple_tmu_init, "Test initial CIO4 bidirectional time synchronization");
-
 #define TB_TIMEOUT		100	/* ms */
 #define TB_RELEASE_BW_TIMEOUT	10000	/* ms */
 
@@ -415,17 +410,17 @@ static int tb_enable_tmu(struct tb_switch *sw, bool new_link)
 		ret = tb_switch_tmu_disable(sw->tb->root_switch);
 		if (ret)
 			return ret;
-
-		if (new_link && READ_ONCE(apple_tmu_init) &&
-		    sw->tmu.mode == TB_SWITCH_TMU_MODE_OFF &&
-		    sw->link_width == TB_LINK_WIDTH_DUAL &&
-		    !(tb_apple_dp_quirks() & TB_APPLE_Q_TMU_DTS))
-			return tb_switch_tmu_start_bi(sw);
 	}
 
 	/* If it is already enabled in correct mode, don't touch it */
 	if (tb_switch_tmu_is_enabled(sw))
 		return 0;
+
+	if (new_link && sw->link_width >= TB_LINK_WIDTH_DUAL &&
+	    sw->tmu.mode == TB_SWITCH_TMU_MODE_OFF &&
+	    tb_switch_tmu_is_configured(sw, TB_SWITCH_TMU_MODE_HIFI_BI) &&
+	    tb_switch_is_usb4(sw) && tb_switch_is_usb4(tb_switch_parent(sw)))
+		return tb_switch_tmu_start_bi(sw);
 
 	ret = tb_switch_tmu_disable(sw);
 	if (ret)
@@ -1501,13 +1496,6 @@ static void tb_scan_port(struct tb_port *port)
 
 	if (tb_enable_tmu(sw, !discovery))
 		tb_sw_warn(sw, "failed to enable TMU\n");
-
-	if (tb_apple_dp_quirks() & TB_APPLE_Q_TMU_DTS) {
-		/* macOS runs the host router TMU with interval 0 */
-		if (tb_switch_is_usb4(sw->tb->root_switch))
-			tb_switch_tmu_disable(sw->tb->root_switch);
-		tb_switch_tmu_apple_dts_pulse(sw);
-	}
 
 	/*
 	 * Configuration valid needs to be set after the TMU has been
