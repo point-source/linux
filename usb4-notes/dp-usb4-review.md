@@ -814,3 +814,56 @@ reliability on other sinks. Repeat the same start with the experiment
 disabled and then enabled on the same kernel. Keep topology, setup
 timing and display policy fixed. Track the timing exchange and optical
 output independently in both runs.
+
+## Same-boot control with the original sequence
+
+On the same build 31 boot, a new physical attachment with the
+experiment disabled reproduced the earlier failure. The direct
+bonded path, HBR3 ×4 budget, display policy, 341.8 MHz pixel clock,
+5120 × 2160 timing and 10 bpc RGB SDR selection matched the working
+run. The software HPD request came 7.313 s after tunnel activation,
+compared with 7.097 s previously.
+
+All 3,876 trace events were retained. The manager set the peer
+interval to 16 µs, then read and wrote zero to the peer DTS field,
+followed by the same operation at the host. The trace shows no
+initial inhibition on either port.
+
+| Measurement on build 31 | Responder first | Original sequence |
+| --- | ---: | ---: |
+| Host requests received before input preparation | 605 | 604 |
+| Host replies and follow-ups in that window | 605 each | 0 each |
+| Peer missed responses in its own short window | 0 | 598 |
+| Peer correction timestamps populated in later triplets | 24/24 | 0/24 |
+| First mode Main packets/s | 5,185,852 over 15.13 s | 5,183,350 over 0.84 s |
+| First mode outcome | Visible changing picture | Interface terminated |
+
+Over 24.44 s with the original sequence the host received at least
+1,378,593 timing requests and counted zero replies and zero follow-ups
+sent. The peer's time and frequency offsets also stayed zero across
+all 24 later samples. The first divergence in the timing exchange
+was observable before the display input was prepared.
+
+The old sequence produced two requests for rate 0x1e and two lane
+cycles from zero to four. The controller terminated the interface
+1.086 s after reporting the mode. The camera brightness during the
+first mode stayed near the pre-HPD level. HPD asserted again 2.256 s
+after termination. No second mode completed. Starting half a second
+after that assertion, 71 reads spanning 14.65 s averaged 99,353
+Main packets/s, consistent with idle traffic. A page flip timed out
+even though the connector again showed connected and enabled.
+
+The guarded input value first read 2 near the first controller HPD
+assertion and stayed 2 through the last sample. The prior read was
+about 49 ms earlier. All 116 startup samples in the working run
+were zero. A FIFO error was logged about 1 ms after the software HPD
+request on this control. FIFO errors also occurred after physical
+removal of the preceding working link, before software teardown.
+The input value and FIFO reports alone do not identify a cause.
+
+Reverting the initialization sequence on the same kernel brought
+back both the missing timing responses and the display failure.
+Repeat with the experiment enabled to test reversibility. Attachment
+history and timing remain possible confounders. This test does not
+distinguish the effect of inhibiting both ports from the order in
+which they resume.
