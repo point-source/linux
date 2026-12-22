@@ -1221,3 +1221,113 @@ alongside at least four minutes of bracketed clock reads. If similar
 drift accompanies stable video, drift alone cannot explain the Dell
 failures. A difference would still leave router and display differences
 as confounding factors.
+
+## Direct replay with synchronized optical and transport observations
+
+Another physical attachment on build 30 used the same direct Dell
+route with both capability overrides held. The corrected trace stayed
+on through 15 seconds of continuous DRM enablement. The filtered log
+contains 18 callback requests and 18 replies. All four command 7 replies
+advertised 0x82. The rate request was 0x1e and the lane sequence was
+0 then 4. One FIFO report with both clocks zero occurred 2 ms after
+the hotplug request, before the first display assertion. The first
+assertion held, so no failed attempt was available for comparison.
+
+The output again used HBR3 ×4 and 5120 × 2160 at 29.995 Hz with
+full-range 10-bit RGB, DSC off and VRR off. Compact callback tracing
+ended before the timed gray-field measurement. The camera ran from
+before setup through the gray field. Frame times, input reads, ingress
+counters and router transactions share the host monotonic time base.
+No image data was retained. No live time adjustments or input event
+acknowledgments were made after arming.
+
+The stop signal interrupted a camera poll after the final measurement.
+The last buffer was 4.32 s after the final counter sample and 0.14 s
+after the gray field ended. The camera restored its mode, frame interval
+and automatic frame rate control.
+
+### Optical and ingress results
+
+Exclude the first 3.2 s and last second of the gray field and intersect
+with the counter recording. Count consecutive usable frames with all
+21 central cells below luma 30 and a peak above 60 on both sides
+within half a second. Durations span the first to last dark timestamps.
+They omit the unobserved part between frames. A single dark frame
+would have zero measured duration.
+
+Over 282.6 s, the camera provided 16,468 frames without a sequence gap.
+Five did not decode. The largest gap between usable timestamps
+was 36.0 ms. There were 20 complete dark runs ranging from
+84 to 3,612 ms. The measured spans totaled 21.33 s. Of these,
+11 lasted at least one second.
+
+| Counter interval | Count | Median video (M packets/s) | AUX changes |
+| --- | ---: | ---: | ---: |
+| Contains first dark frame | 20 | 5.24983 | 1 |
+| Contains last only | 15 | 5.24979 | 1 |
+| Entirely dark | 92 | 5.24973 | 1 |
+| Entirely lit | 1286 | 5.24972 | 22 |
+
+Counter intervals were about 200 ms. The AUX column counts intervals
+with an increment. All 1,425 guarded DP input samples returned zero,
+including 107 within observed dark spans. The sampled framebuffer
+ID changed twice during the counter recording. The sampling cadence
+cannot rule out a stall followed by catch-up between reads.
+
+At 226.4 s after requesting the gray field the lit baseline changed.
+The median central peak was 144 in the previous two seconds and 90
+in a two-second window starting one second later. The cause of that
+change is unknown. The first 19 dark runs, totaling 21.23 s, preceded
+it. Treat subsequent brightness classifications with caution.
+
+The 3.612 s run had 18 input reads. The first and last ingress samples
+inside it were 3.4 s apart. The average video ingress rate across them
+was 5.24971 million packets/s. The AUX count and sampled framebuffer
+ID did not change between those reads.
+
+### Clock read latency and apparent phase changes
+
+The host, peer, host triplets used the same transaction bounds as
+before, now targeting one triplet per second. This places clock reads
+and counter reads in sequence, so they do not compete with each other.
+The peer time value at the first read was about 35 s on this connection
+and 322 s in the earlier series. The observation windows cover different
+parts of link operation. Match time since attachment in future controls.
+
+For each pair of successive triplets, subtract the overall fitted
+linear change from the change in estimated host minus peer offset.
+Classify the interval by whether it contains the first dark frame.
+A lit reference interval must avoid every observed dark run and be
+inside the gray-field analysis window. This comparison uses the
+camera timestamp without assuming a known display pipeline delay.
+
+The 285 accepted triplets span 284.0 s. The median pairwise estimate
+of peer gain was 4.238 ppm. Constant gains from 3.026 to
+5.581 ppm fit all transaction brackets. The midpoint estimates
+for the first and last 30 triplets were 5.43 and
+3.55 ppm. The earlier connection gave +2.38 ppm later in its run.
+These rates describe local counters. DP clock recovery remains unmeasured.
+
+| Assumed sample instant | Interval | Count | Median absolute change (µs) | Maximum (µs) |
+| --- | --- | ---: | ---: | ---: |
+| Transaction midpoint | Onset | 20 | 3.20 | 733.82 |
+| Transaction midpoint | Lit | 242 | 3.76 | 762.38 |
+| Request sent | Onset | 20 | 0.85 | 1.65 |
+| Request sent | Lit | 242 | 0.67 | 8.01 |
+
+Read latency matters. For example, a leading host transaction starting
+152 ms after one optical onset took 2,211 µs. Its local counter advanced
+within 5 µs of the elapsed time between request timestamps. Using the
+midpoints of the same transactions instead gave a discrepancy of
+about 967 µs for that host counter alone. A long trailing host read
+also occurred during lit video. Request timestamps provide a sensitivity
+check only. The hardware sampling instant inside a transaction is unknown.
+
+These data do not establish a recurring router time step at blackout
+onset. A one-second cadence cannot exclude brief excursions or measure
+the reconstructed pixel clock. The downstream ingress counter cannot
+show pixel integrity, output lane lock or receiver synchronization.
+Compare against stable output with matched timing where available.
+For the next same-display experiment prioritize an independent stream
+or receiver status observation over further changes to capability
+answers.
