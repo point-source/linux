@@ -511,3 +511,41 @@ cleared the connection. The subsequent check found the connector
 disabled, zero cached EDID bytes, the route idle and all nine power
 domains suspended. The elapsed time includes waiting for the manual
 test procedure. It does not measure the cost of the release itself.
+
+### Same-session reconnect with the link budget check
+
+The LG came back in 5120×2160 at 71.998 Hz, full-range RGB10 PQ,
+without a layout request on reconnect. The initial selection was the
+only one and completed 1.978 s after software HPD. The refresh limit
+remained at 30 Hz and the saved profiles were unchanged. This session
+had previously received a temporary HDR request. The result does not
+establish automatic HDR on the first attachment after login.
+
+All 3,929 configuration trace entries were retained. The accepted
+DPTX settings and negotiated adapter capability agreed on HBR3 ×4.
+The native three-block EDID was read before the first mode selection.
+The camera saw both test patterns in order. We ended the follow-up
+early after 50 s with 251 traffic samples averaging 12.136 million
+Main packets/s. All 251 input-event samples were zero. One zero-clock
+FIFO message preceded selection. None occurred in the streaming check.
+
+### Why DRM reported BAD on this reconnect
+
+The filtered function trace recorded the following sequence. Times
+are relative to the software HPD request.
+
+| Time | Event |
+| ---: | --- |
+| 1,727.497 ms | DCP hotplug worker entered |
+| 1,727.501 ms | Link status setter called from the hotplug worker |
+| 1,728.999 ms | Native EDID service call |
+| 1,766.669 ms | First mode selection |
+| 1,977.987 ms | Completed PQ mode report |
+
+The worker logged a connected connector with no valid mode. Its only
+call to the link status setter passes BAD. The trace identified the
+caller, and the source supplies the argument. The call preceded the
+first selection by 39.168 ms. There was no power-on error. The cached
+property remained BAD even while the camera verified the picture.
+On this path, the lack of a mode before initial selection is enough
+to trigger the report.
