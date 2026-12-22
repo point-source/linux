@@ -153,6 +153,19 @@ timestamps. The log showed one HPD assertion and two completed modes.
 There was no interface termination, display timeout, PCIe AER error
 or monitored IOMMU fault during the test.
 
+### Monitor confirmation with native EDID
+
+The monitor displayed its HDR indicator after a temporary desktop
+configuration disabled and re-enabled only the external output. The
+requests were 4.25 seconds apart. The camera recorded a dark interval
+and the picture returning. DCP selected the same 5120x2160 timing at
+71.998 Hz and the same full-range RGB10 PQ preset without DSC. The
+three native EDID blocks still passed validation with no override.
+
+The USB4 tunnel stayed up throughout. This confirms that the monitor
+entered HDR mode on this connection. It leaves physical reconnection
+and the contents of individual HDR metadata packets untested.
+
 ### Why the cached link status needs separate review
 
 DRM reported BAD at both refresh rates. The first hotplug worker ran
