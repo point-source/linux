@@ -212,5 +212,65 @@ were unchanged.
 
 This separates transport removal from display notification. Once DCP
 received the disconnect, DRM cleared its EDID. Automatic tunnel removal
-still needs to notify the display path. A separate reconnect test should
-check for a fresh AV service read before interpreting the returned modes.
+still needs to notify the display path. The following test checks for
+a fresh AV service read on reconnect.
+
+## Reattaching the same sink on the same boot
+
+The connector began disconnected and disabled with an empty EDID.
+Both overrides were empty. The trace captured all 3,856 USB4 events
+in the selected filter. The host and peer disabled and reopened sync
+in the expected order. The first short interval counted 589 requests
+and 589 replies on the host. Both ends reported sync enabled.
+
+A filtered function trace distinguished a fresh read from presenting
+the same identity again. Times are relative to the software HPD request.
+
+| Observation | Elapsed time |
+| --- | ---: |
+| DPTX FIFO error with both clocks reported as zero | 2.9 ms |
+| Compact AV service announcement on 0x2a | 22.9 ms |
+| DCP reported HPD asserted | 1606.1 ms |
+| AV service call from dcpavserv_copy_edid | 1720.5 ms |
+| First DRM EDID update after the call | 1721.2 ms |
+| First mode selection | 1766.4 ms |
+| First completed mode | 1981.6 ms |
+
+The interval from service call entry to connector update was about
+0.65 ms. That interval includes host work.
+All three blocks passed checksum and capability checks. The desktop
+selected RGB10 PQ on the initial 5120x2160 mode at the 30 Hz test cap.
+The first attachment had started in SDR.
+
+The EDID remained byte-identical across the mode list refresh. Raising
+the cap exposed 71.998 Hz but the desktop stayed at 30 Hz. The saved
+72 Hz system profile did not fully match the native identity. A single
+temporary layout selected 71.998 Hz. Both rates used HBR3 x4, full-range
+RGB10 PQ and no DSC. The camera saw both patterns in order at each rate.
+DRM continued to report BAD. The permanent profiles were unchanged.
+
+At 71.998 Hz, the Main counter averaged 12.136 million packets/s over
+119.79 s. All 600 sampled input event values were zero. The camera
+returned 3,617 valid frames after warm-up with no sequence gaps. The sampled
+plane and framebuffer IDs stayed constant during that interval. The separate
+pattern test verified that the picture changed. No further FIFO error, HPD
+assertion, display timeout or interface loss appeared in the log. All
+24 follow-up peer timestamp samples showed nonzero corrections and
+the timestamps advanced between samples.
+
+### Interpreting the startup FIFO message
+
+Two same-boot pairs of lab runs provide a comparison. Each pair ended
+one session and started another with the same display. The two pairs
+used different kernel configurations.
+
+| Last recorded pixel clock before removal | M_VID_MON at next startup |
+| ---: | ---: |
+| 341.80 MHz | 0x3604 |
+| 849.25 MHz | 0x8632 |
+
+The ratios are close, 2.4846 for the clocks and 2.4844 for the reported
+values. The latter message preceded selection of the new 341.80 MHz
+mode. Retained state from the previous stream is one hypothesis. The
+samples do not establish the cause of the interrupt or explain visible
+artifacts on a different sink.
