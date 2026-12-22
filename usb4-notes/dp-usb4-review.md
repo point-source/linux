@@ -581,3 +581,57 @@ python3 -I test-tmu.py
 python3 -I dp-sst.py --lane-mbps 8100 --video 5120 2160 30 30 main.counts
 python3 -I usb4-tmu.py timing.counts
 ```
+
+## Follow-up on the next direct attachment
+
+The first-hop failure **predates manual DP input preparation**. The
+connection manager had already brought up the USB4 link and set up
+the DP paths. This experiment narrows the onset to an earlier stage
+than the display controller request. It does not yet distinguish
+initial router setup from path activation.
+
+The manager reported HiFi bidirectional mode 317 ms before DP tunnel
+activation. With a single reader of both ports, discard the first
+read-clear sample per side. Count only intervals fully inside each
+phase. The integration periods at opposite ends are slightly offset.
+
+| Phase | Host requests received | Host responses sent | Peer requests sent | Peer responses received |
+| --- | ---: | ---: | ---: | ---: |
+| Before initial DP input arm, about 9 ms | 572 | 0 | 594 | 0 |
+| Software HPD to first controller assertion | 78,219 | 0 | 78,251 | 0 |
+| First mode completion to interface termination | 52,569 | 0 | 52,549 | 0 |
+| Second assertion to end of observation | 942,806 | 0 | 942,838 | 0 |
+
+The first short interval recorded 593 missed responses at the peer.
+Longer miss counters saturated. Over all 101 intervals per side in
+24.45 s, including periods spanning boundaries, the host recorded at
+least 1,379,200 requests received. It transmitted zero TSNOS and zero
+time packets. The peer received neither. The lower bound accounts
+for a saturated request counter during a long wait. These are link
+diagnostic counters, not a wire capture.
+
+The controller again selected 5120 × 2160, 30 Hz SDR RGB10. Five
+Main counter reads inside the first mode gave 5.199 million packets/s
+over 0.839 s. This establishes that active-rate traffic and missing
+time responses can coexist. The interface terminated 1.003 s after the
+second authentication service announcement. The next hotplug
+assertion followed 2.256 s later. No new mode completed. After a
+half-second exclusion, 71 reads over 14.671 s averaged 99,353.674
+packets/s, consistent with the idle model for a third attachment.
+The connector retained BAD link status and a page flip timed out.
+
+The camera was already seeing substantial light before the HPD
+request and brightness barely moved during the first mode. It
+crossed below 10 on a 0–255 regional mean about 2.04 s after the
+second assertion and remained low through the last sample. There
+were 702 usable samples after warm-up with a maximum gap of 108 ms.
+This is no proof of visible desktop pixels in the first mode or of
+absence of short interruptions. No images were retained.
+
+The next discriminating test is to trace existing configuration
+transactions from initial enumeration, before any display request.
+Check whether either adapter starts with DTS set, whether the host
+responder ever transitions to enabled, and when the peer interval
+becomes nonzero. Compare the measured ordering with the guide before
+testing any change to initialization. A working optical control is
+still missing.
