@@ -1404,3 +1404,32 @@ the nine power domains suspended. PHY bypass was off. The desktop
 layout was unchanged and there was no EDID override. The first
 observer verified both USB4 configuration trace directions before
 requesting a cable. This baseline does not exercise contention.
+
+### For Humans — first direct attachment with stream reservation
+
+The direct USB4 path used two 20 Gb/s lanes in each direction.
+One crossbar output held the stream. The initial configuration
+trace retained 3214 of 3214 records. One software HPD request led
+to one assertion. The adapter reported HBR3 x4 and the transmitter
+accepted the same rate and lane count. DRM reported a good link
+at baseline, hotplug and scanout. The native EDID read preceded
+mode selection and all three cached blocks passed checksum checks.
+
+The first mode was uncompressed RGB10 SDR at 5120x2160, 71.998 Hz.
+A separate temporary desktop color change produced BT.2100 PQ with
+type 1 metadata at identical timing. The camera detected both test
+patterns in both modes. This checks visible updates independently
+of the metadata. The saved desktop layout stayed unchanged.
+
+The receiver capability read completed 535 ms after HPD returned.
+Of 25 timeout messages, 18 preceded that return and seven followed
+it. The hint reply preceded the next maximum rate call by 2.498 ms.
+The first firmware mode report came 2442 ms after the HPD request.
+These intervals describe one successful startup.
+
+The original fault check rejected a discovery scan 3.2 ms before
+tunnel activation. Its shorter capture window started on a whole
+second boundary. The full journal showed both expected port scans
+before the only activation, with no later disconnect, FIFO error,
+AER or DART error. Check the actual order before accepting scans in
+overlapping windows. Reject duplicate scans and late link loss.
