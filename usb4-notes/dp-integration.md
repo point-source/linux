@@ -1389,3 +1389,18 @@ The cached EDID went from 384 bytes to empty. All nine power domains
 suspended, the route became idle, PHY bypass cleared and the service
 state was restored. No DART or AER error appeared during removal.
 Use these intervals as a baseline for the next direct release.
+
+### For Humans — first boot with shared stream protection
+
+The private arm64 lab kernel booted with sibling stream reservation
+and activation-specific stop together. Its hardware lookup and clock
+sequence are unchanged. The separate CIO4 connector lookup remains
+an offline change. The installed image, modules, rollback set and boot
+entry matched the expected files.
+
+Before attachment all four crossbars reported every output idle. The
+internal panel was active, the external connectors disconnected and
+the nine power domains suspended. PHY bypass was off. The desktop
+layout was unchanged and there was no EDID override. The first
+observer verified both USB4 configuration trace directions before
+requesting a cable. This baseline does not exercise contention.
