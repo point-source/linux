@@ -145,9 +145,19 @@
 #define TB_VSE_CAP_APPLE_CABLE_INFO_LEGACY_ADAPTER BIT(9)
 #define TB_VSE_CAP_APPLE_CABLE_INFO_TBT2_3 BIT(10)
 
+struct apple_cio_hw {
+	bool m3_start_after_rtkit;
+	bool early_crashlog;
+};
+
+struct apple_nhi_hw {
+	bool no_pdf;
+};
+
 /**
  * struct apple_cio - Apple Converged I/O host router complex
  * @dev: ACIO device
+ * @hw: SoC-specific ACIO capabilities
  * @np: ACIO device tree node
  * @rtk: RTKit instance for the ACIO co-processor
  * @rc_base: ACIO root controller registers
@@ -164,15 +174,6 @@
  * @nhi_boot_status: Status returned by the NHI bringup
  * @tbt_switch: USB4/Thunderbolt switch triggered by the Type-C PD driver
  */
-struct apple_cio_hw {
-	bool m3_start_after_rtkit;
-	bool early_crashlog;
-};
-
-struct apple_nhi_hw {
-	bool no_pdf;
-};
-
 struct apple_cio {
 	struct device *dev;
 	const struct apple_cio_hw *hw;
