@@ -117,6 +117,8 @@ bool tb_tunnel_reserved_pci(struct tb_port *port, int *reserved_up,
 struct tb_tunnel *tb_tunnel_discover_dp(struct tb *tb, struct tb_port *in,
 					bool alloc_hopid,
 					void (*callback)(struct tb_tunnel *));
+bool tb_dp_bandwidth_available(struct tb_port *in, struct tb_port *out,
+			       int available_up, int available_down);
 struct tb_tunnel *tb_tunnel_alloc_dp(struct tb *tb, struct tb_port *in,
 				     struct tb_port *out, int link_nr,
 				     int max_up, int max_down,

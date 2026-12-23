@@ -1684,6 +1684,23 @@ err_free:
 	return NULL;
 }
 
+/*
+ * A zero maximum skips capability reduction on discovered tunnels.
+ * For a new static tunnel it means the path is exhausted. Bandwidth
+ * allocation mode can start at zero and request bandwidth later.
+ */
+bool tb_dp_bandwidth_available(struct tb_port *in, struct tb_port *out,
+			       int available_up, int available_down)
+{
+	if (in->sw->generation < 2 || out->sw->generation < 2)
+		return true;
+
+	if (tb_port_path_direction_downstream(in, out) ? available_down : available_up)
+		return true;
+
+	return bw_alloc_mode && usb4_dp_port_bandwidth_mode_supported(in);
+}
+
 /**
  * tb_tunnel_alloc_dp() - allocate a Display Port tunnel
  * @tb: Pointer to the domain structure
