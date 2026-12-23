@@ -1411,6 +1411,35 @@ static void tb_test_dp_tunnel_active(struct tb_tunnel *tunnel)
 {
 }
 
+static void tb_test_dp_bandwidth_available(struct kunit *test)
+{
+	struct tb_switch *host, *dock, *dev;
+	struct tb_port *in, *out;
+
+	host = alloc_host(test);
+	KUNIT_ASSERT_NOT_NULL(test, host);
+	dock = alloc_dev_default(test, host, 0x1, true);
+	KUNIT_ASSERT_NOT_NULL(test, dock);
+	dev = alloc_dev_with_dpin(test, dock, 0x701, true);
+	KUNIT_ASSERT_NOT_NULL(test, dev);
+
+	host->generation = 3;
+	dock->generation = 3;
+	dev->generation = 3;
+	in = &host->ports[5];
+	out = &dock->ports[13];
+	KUNIT_EXPECT_FALSE(test, tb_dp_bandwidth_available(in, out, 36000, 0));
+	KUNIT_EXPECT_TRUE(test, tb_dp_bandwidth_available(in, out, 0, 1296));
+
+	in = &dev->ports[13];
+	KUNIT_EXPECT_FALSE(test, tb_dp_bandwidth_available(in, out, 0, 36000));
+	KUNIT_EXPECT_TRUE(test, tb_dp_bandwidth_available(in, out, 1296, 0));
+
+	/* Legacy paths do not exchange capabilities. */
+	dock->generation = 1;
+	KUNIT_EXPECT_TRUE(test, tb_dp_bandwidth_available(in, out, 0, 0));
+}
+
 static void tb_test_tunnel_dp(struct kunit *test)
 {
 	struct tb_switch *host, *dev;
@@ -3247,6 +3276,7 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_path_mixed_chain),
 	KUNIT_CASE(tb_test_path_mixed_chain_reverse),
 	KUNIT_CASE(tb_test_tunnel_pcie),
+	KUNIT_CASE(tb_test_dp_bandwidth_available),
 	KUNIT_CASE(tb_test_tunnel_dp),
 	KUNIT_CASE(tb_test_tunnel_dp_chain),
 	KUNIT_CASE(tb_test_tunnel_dp_tree),
