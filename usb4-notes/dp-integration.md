@@ -1489,3 +1489,29 @@ during the video check. The hint reply to rate query interval was
 
 This exercises release and reuse on one route. Simultaneous
 outputs and the connector-based PHY lookup remain separate tests.
+
+### For Humans — connector lookup candidate before hardware testing
+
+The combined ATC lab driver now has an offline candidate using the
+same reciprocal graph helper as the standalone CIO4 topic. The host
+passes its ACIO node. The driver follows the Thunderbolt endpoint
+to the USB-C connector, then the SuperSpeed endpoint to the PHY.
+It checks the bound driver, hardware revision and both resources
+before using the existing power and mode checks. The known host
+restriction remains in place for this clock and DP input setup.
+
+The running Linux device tree showed three distinct connector and
+PHY pairs. Only the measured host met the candidate resource checks.
+An offline test of the extracted predicate accepted both the board
+sizes and exact minimum sizes. It rejected 128 single-bit address
+changes and six invalid resource or device cases.
+
+The arm64 image built with the previous configuration and identical
+board device tree. An offline packaging check verified the embedded
+kernel image and module inventory. The observer now creates a new
+log directory on the first PQ path. A test of the shell branch
+covered SDR, PQ, stale logs, unknown metadata and validation failure.
+
+The next hardware check is a direct attachment with unchanged
+timing, route and display. Verify the expected PHY before the
+request, then compare the first mode, stream owner and release.
