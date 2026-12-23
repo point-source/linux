@@ -34,6 +34,18 @@ state, PHY mode and register ranges. The DP IN address and PLL sequence
 are still specific to this controller. They need a hardware resource
 binding and driver-owned sequencing before general use.
 
+The branch also includes the two changes from usb4/tmu-start. New
+bonded USB4 links starting in HiFi-Bi mode inhibit time sync at
+both ports before posting the time. The parent responder is ready
+before the child starts sending requests. Discovery and restore keep
+their existing sequence.
+
+The usb4/dp-static-budget change checks for exhausted bandwidth
+in the direction of the video stream before creating a new static
+tunnel. A zero limit can otherwise skip capability reduction.
+The check leaves room for dynamic allocation and preserves the
+legacy path. The KUnit case covers both video directions.
+
 No lab timing pulses, downstream control overrides, desktop service or
 manual link-rate override are part of this integration.
 
@@ -93,7 +105,7 @@ qemu-system-aarch64 -nodefaults -m 1024 -machine virt -cpu max -accel tcg \
     -kernel "$out/arch/arm64/boot/Image.gz" -nographic -serial stdio \
     -append 'kunit.enable=1 console=ttyAMA0 kunit_shutdown=reboot' \
     -no-reboot | tee "$out/kunit.log"
-grep 'thunderbolt: pass:48 fail:0 skip:0 total:48' "$out/kunit.log"
+grep 'thunderbolt: pass:49 fail:0 skip:0 total:49' "$out/kunit.log"
 ```
 
 A second build checks the module configuration. The clock interface is
@@ -108,9 +120,12 @@ make ARCH=arm64 O="$mod" olddefconfig
 make ARCH=arm64 O="$mod" -j8 vmlinux modules
 ```
 
-All 48 tests passed with the virt machine and with two variants that
+All 49 tests passed with the virt machine and with two variants that
 added apple,j614c or apple,j614a to the root compatible list. These
-variants only change machine identification. QEMU does not model
-CIO4, the physical DP clock, Thunderbolt traffic or a monitor. A live
-test still needs direct and docked paths, unplug, resume, image checks
-and simultaneous USB data transfer.
+variants only change machine identification. Built-in and module
+builds passed with the RTKit prerequisites above. The module build
+omits the experimental clock interface.
+
+QEMU does not model CIO4, the physical DP clock, Thunderbolt traffic
+or a monitor. A live test still needs direct and docked paths, unplug,
+resume, image checks and simultaneous USB data transfer.
