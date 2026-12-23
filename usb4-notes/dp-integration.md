@@ -742,3 +742,27 @@ camera confirmed both patterns in order and the desktop exposed
 Type 1 PQ metadata. The refresh parameter stayed at 30. This
 validates the direct path on one setup, with no new kernel delay
 or display-specific policy.
+
+### Removing trace setup from the disconnect path
+
+On the next physical removal the owner used monotonic timestamps
+without setting up a function tracer after tunnel loss. Both
+measurements below start at the switch unplug message and use
+the same kernel and desktop session.
+
+| Event | With trace setup | Without trace setup |
+| --- | ---: | ---: |
+| Control channel stopped | 486 ms | 477 ms |
+| Software HPD withdrawal returned | 1,631 ms | 620 ms |
+| Display power-off path reached | 4,436 ms | 3,840 ms |
+| Crossbar deselected | 4,537 ms | 3,927 ms |
+| FIFO messages in the next 15 s | 1 | 0 |
+
+The 1.011 s reduction through HPD withdrawal agrees with the
+detached trace setup measurements. The interval from that return
+to display power-off still varied between runs. Keep these two
+intervals separate when measuring a change to the driver.
+
+The connector ended disabled with GOOD link status, no assigned
+CRTC and no cached EDID. The nine monitored domains suspended
+and the test owner restored its temporary settings.
