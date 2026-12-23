@@ -1568,3 +1568,47 @@ in both modes. The saved layouts and refresh guard stayed unchanged.
 This validates one direct route on the combined driver. The clock
 sequence still has a host restriction and the diagnostic PHY bypass
 is still global. No other controller or simultaneous output was tested.
+
+### For Humans — localize the half-second startup difference
+
+Compared 14 saved direct LG starts on five private builds. The
+earlier group has eight starts on build 35. The later group has
+two on 36, one on 38, two on 39 and one on 40. These are observations
+across boots. Several changes separate the groups.
+
+Each window contained one successful software HPD assertion and
+one receiver capability completion within the same activation.
+To compare independent host observations, match the DCP AV device
+announcement in the kernel journal with the AV service initializer
+in the function trace. Use the first group 0 command 21 after HPD
+and the EDID service call before the first mode selection. Use
+monotonic time throughout. The table gives medians in milliseconds.
+
+| Interval | Earlier | Later |
+| --- | ---: | ---: |
+| Software HPD request to return | 1.61 | 1.06 |
+| HPD return to AV device announcement | 15.23 | 515.02 |
+| HPD return to receiver completion log | 20.50 | 521.01 |
+| AV device announcement to AV service initialization | 5.44 | 5.21 |
+| AV service initialization to command 21 | 1456.83 | 1456.01 |
+| AV service initialization to EDID service call | 1707.91 | 1671.73 |
+
+The two rows starting at HPD return overlap. Do not add them.
+The receiver completion log preceded the AV device announcement
+on five starts and followed it on nine. The signed difference
+ranged from -12.27 to +35.57 ms. Both orders occurred in both
+groups. The host completion log cannot be a required predecessor
+of the AV device announcement.
+
+All six later AV device announcements fell within 514.99 to
+515.43 ms of HPD return. This includes the first two starts before
+the clock change and five before the new PHY lookup. The delay
+is already visible before mode enumeration or color selection.
+The data do not identify the event that starts the extra wait.
+
+For the next timing experiment keep receiver polling unchanged.
+Correlate the first downstream AUX transaction and response with
+the software HPD return and the AV device announcement. This can
+distinguish a late first request from an early request followed
+by a long response or retry interval. A receiver completion log
+alone cannot resolve those cases.
