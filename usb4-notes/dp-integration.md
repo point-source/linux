@@ -1117,3 +1117,36 @@ the cause of the interrupt.
 The crossbar disconnected after 4.105 s. All nine route power domains
 suspended. The cached connector was GOOD, disabled and unassigned,
 with zero EDID bytes. Session and saved layout checks passed.
+
+### For Humans — timing list replacement on a direct reconnect
+
+The display returned in the same desktop session that had requested
+PQ temporarily. The observer submitted no layout or color changes.
+It retained all 3,154 configuration trace entries. The first and only
+selection was 5120×2160 at 71.998 Hz, uncompressed full-range RGB10
+PQ. The first attachment after login had selected SDR.
+
+The filtered function trace recorded a call to enumerate_modes from
+dcp_host_prop_end. These times start at the software HPD request.
+
+| Event | Elapsed |
+| --- | ---: |
+| Timing parser entry | 2,196 ms |
+| Hotplug worker | 2,214 ms |
+| Mode query and native EDID copy | 2,216 ms |
+| Atomic modeset entry | 2,261 ms |
+| Firmware mode selection | 2,262 ms |
+| Mode report | 2,474 ms |
+
+The new timing parse started 18 ms before the hotplug worker.
+This exercises the replacement path. The trace cannot measure
+memory reclamation or rule out races. Cached link status was GOOD
+48 ms before selection with no CRTC and GOOD again while enabled.
+
+Both USB4 directions used two 20 Gb/s lanes. DPTX accepted HBR3 ×4
+and the negotiated state matched. Native EDID, Type 1 PQ metadata
+and both camera patterns passed. The refresh guard remained at 30.
+One FIFO interrupt with both clocks zero appeared 502 ms after the
+HPD request, before receiver capability completion. No further FIFO
+interrupts, PCIe errors, DART faults or locking warnings appeared
+during the check.
