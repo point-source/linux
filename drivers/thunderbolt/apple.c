@@ -101,6 +101,7 @@
 #include <linux/usb/typec_mux.h>
 #include <linux/usb/typec_tbt.h>
 
+#include "apple-dp-source.h"
 #include "nhi.h"
 #include "tb.h"
 
@@ -207,6 +208,7 @@ struct apple_cio {
  * @acio: Parent ACIO complex
  * @tb: USB4 domain and software connection manager
  * @nhi: NHI struct
+ * @dp_source: Preparation state of the experimental host DP input
  * @nhi_base: NHI registers
  * @pdf_base: PDF (Protocol Defined Field) configuration registers
  * @tx_irqs: Transmit ring interrupts indexed by HopID
@@ -224,6 +226,7 @@ struct apple_nhi {
 
 	struct tb *tb;
 	struct tb_nhi nhi;
+	struct apple_dp_source dp_source;
 
 	void __iomem *nhi_base;
 	void __iomem *pdf_base;
@@ -475,7 +478,36 @@ static void apple_nhi_ring_configure(struct tb_ring *ring, u32 flags, u32 e2e_fl
 	writel(flags | e2e_flags, options);
 }
 
+#if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
+static bool dp_lab;
+module_param(dp_lab, bool, 0444);
+MODULE_PARM_DESC(dp_lab, "Enable the j614c front-left DP tunnel clock experiment");
+
+static bool dp_auto_clock;
+module_param(dp_auto_clock, bool, 0444);
+MODULE_PARM_DESC(dp_auto_clock, "Program the lab clock after initial source preparation");
+
+static bool apple_dp_host(struct device *dev)
+{
+	return dp_lab && of_machine_is_compatible("apple,j614c") &&
+	       !strcmp(dev_name(dev), "389f00000.nhi") && dev->parent &&
+	       !strcmp(dev_name(dev->parent), "389ac0000.cio");
+}
+
+static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie)
+{
+	struct apple_nhi *anhi = nhi_to_anhi(nhi);
+
+	/* The lab clock is wired only to the first DP input. */
+	if (port == 5 && apple_dp_host(nhi->dev))
+		apple_dp_source_change(&anhi->dp_source, cookie);
+}
+#endif
+
 static const struct tb_nhi_ops apple_nhi_ops = {
+#if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
+	.dp_source = apple_dp_source_notify,
+#endif
 	.request_ring_irq = apple_nhi_request_irq,
 	.release_ring_irq = apple_nhi_release_irq,
 	.ring_interrupt_active = apple_nhi_ring_interrupt_active,
@@ -697,17 +729,6 @@ static const struct of_device_id apple_nhi_match[] = {
 MODULE_DEVICE_TABLE(of, apple_nhi_match);
 
 #if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
-static bool dp_lab;
-module_param(dp_lab, bool, 0444);
-MODULE_PARM_DESC(dp_lab, "Enable the j614c front-left DP tunnel clock experiment");
-
-static bool apple_dp_host(struct device *dev)
-{
-	return dp_lab && of_machine_is_compatible("apple,j614c") &&
-	       !strcmp(dev_name(dev), "389f00000.nhi") && dev->parent &&
-	       !strcmp(dev_name(dev->parent), "389ac0000.cio");
-}
-
 static int apple_dp_port(struct tb_port *port)
 {
 	u32 val, mask = ADP_DP_CS_0_AE | ADP_DP_CS_0_VE;
@@ -723,12 +744,14 @@ static int apple_dp_port(struct tb_port *port)
 	return 0;
 }
 
-static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step)
+static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step, u64 cookie)
 {
 	struct dev_pm_domain_list *pds = anhi->acio->pd_list;
 	struct tb_switch *root = anhi->tb->root_switch;
+	struct apple_dp_source *source = &anhi->dp_source;
 	struct tb_port *in, *out;
 	u32 cap, common;
+	bool hbr3;
 	int ret, i;
 
 	/* Port 5 is physically wired to DP IN 0 on this controller. */
@@ -767,7 +790,21 @@ static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step)
 	if (step != APPLE_DP_REARM && (common & DP_COMMON_CAP_DPRX_DONE))
 		return -EALREADY;
 
-	return apple_cio4_dp_prepare(step, cap == DP_COMMON_CAP_RATE_HBR3);
+	hbr3 = cap == DP_COMMON_CAP_RATE_HBR3;
+	if (step == APPLE_DP_ARM) {
+		ret = apple_dp_source_begin(source, cookie, hbr3);
+		if (ret)
+			return ret;
+	} else if (step == APPLE_DP_CLOCK) {
+		ret = apple_dp_source_clock(source, cookie, hbr3);
+		if (ret)
+			return ret;
+	}
+
+	ret = apple_cio4_dp_prepare(step, hbr3);
+	if (ret && step == APPLE_DP_ARM)
+		source->consumed = true;
+	return ret;
 }
 
 static ssize_t dp_prepare_store(struct device *dev, struct device_attribute *attr,
@@ -775,6 +812,7 @@ static ssize_t dp_prepare_store(struct device *dev, struct device_attribute *att
 {
 	struct apple_nhi *anhi = dev_get_drvdata(dev);
 	enum apple_dp_step step;
+	u64 cookie;
 	int ret;
 
 	if (sysfs_streq(buf, "arm"))
@@ -786,10 +824,18 @@ static ssize_t dp_prepare_store(struct device *dev, struct device_attribute *att
 	else
 		return -EINVAL;
 
+	if (dp_auto_clock && step != APPLE_DP_ARM)
+		return -EOPNOTSUPP;
+
 	/* dev_groups is removed before NHI teardown and ACIO power-off. */
 	if (!mutex_trylock(&anhi->tb->lock))
 		return -EBUSY;
-	ret = apple_dp_link(anhi, step);
+	cookie = anhi->dp_source.cookie;
+	ret = apple_dp_link(anhi, step, cookie);
+
+	/* Recheck the route, power, both adapters and rate before clocking. */
+	if (!ret && step == APPLE_DP_ARM && dp_auto_clock)
+		ret = apple_dp_link(anhi, APPLE_DP_CLOCK, cookie);
 	mutex_unlock(&anhi->tb->lock);
 	if (ret)
 		return ret;
