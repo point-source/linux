@@ -1194,3 +1194,18 @@ at 30. The next measurement needs a fresh physical attachment. Clock
 preparation and preservation of pending events both changed since the
 last live run, so a difference in startup time alone cannot establish
 which change caused it.
+
+### For Humans — distinguishing two host controllers
+
+A direct attachment on the rear-left port produced the same domain
+index and DP adapter pair as the front-left setup. The router reported
+two 20 Gb/s lanes in each direction. The parent NHI and Type-C partner
+identified the rear controller. All nine front-left power domains
+remained suspended.
+
+The observer timed out waiting for activation on the expected NHI.
+It issued no source preparation or display request. The crossbar stayed
+free and the receiver kept waiting. This run cannot evaluate the new
+clock sequence. Domain index and adapter numbers alone are insufficient
+to identify the host PHY. A multiport implementation needs to resolve
+the source through the actual controller and its hardware bindings.
