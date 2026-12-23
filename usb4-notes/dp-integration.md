@@ -1756,3 +1756,28 @@ lab guard with delivered events. It does not cover an event arriving
 between a check and a write, or demonstrate recovery on hardware.
 The driver still needs to distinguish a pending disable belonging to
 an old stream from a valid operation on its replacement.
+
+### For Humans — checking mode ownership on port reuse
+
+Both build 40 disconnect notifications reported twelve cached modes
+and an invalid current mode. EDID cleared on unplug. The mode count
+does not identify the table or prove stale modes reached hardware.
+
+To isolate the selection rule, an offline harness compiled the lab
+dcp_tunnel_color() with a mocked bandwidth check and no concurrency.
+It offered two tables with matching timings and different SDR and HDR
+color IDs. The old table was rejected with the port cleared, with a
+different port, and with link information reset. After restoring a
+valid link on the original port, the helper accepted the old IDs if
+given that table. It also accepted the fresh IDs. Checking an extra
+attachment generation in the model rejected both old IDs and kept the
+fresh ones. This establishes a limitation of the helper in isolation.
+It does not show whether firmware or DRM admits this ordering.
+
+Before enabling rapid reuse, track the order of table receipt, HPD,
+link updates and atomic selection across attachments. Test a delayed
+table, replacement during selection and a failed HPD request. Any
+generation check must cover the table as a whole and copied modes.
+Tagging late callbacks with the current generation alone could still
+misidentify replies. Keep ordinary link retraining distinct from a
+new attachment.
