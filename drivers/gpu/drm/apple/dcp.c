@@ -218,6 +218,8 @@ void dcp_set_dimensions(struct apple_dcp *dcp)
 		mutex_unlock(&connector->dev->mode_config.mutex);
 	}
 
+	guard(mutex)(&dcp->modes_lock);
+
 	/*
 	 * Fix up any probed modes. Modes are created when parsing
 	 * TimingElements, dimensions are calculated when parsing
@@ -2984,6 +2986,13 @@ err:
 	return ret;
 }
 
+static void dcp_free_modes(void *data)
+{
+	struct apple_dcp *dcp = data;
+
+	kfree(dcp->modes);
+}
+
 static int dcp_platform_probe(struct platform_device *pdev)
 {
 	enum dcp_firmware_version fw_compat;
@@ -3013,13 +3022,19 @@ static int dcp_platform_probe(struct platform_device *pdev)
 	dcp->fw_compat = fw_compat;
 	dcp->chip_profile = chip_profile;
 	dcp->dev = dev;
+	mutex_init(&dcp->modes_lock);
 	spin_lock_init(&dcp->lg_hpd_lock);
 	dcp->hw = *(struct apple_dcp_hw_data *)of_device_get_match_data(dev);
 
 	platform_set_drvdata(pdev, dcp);
 	{
-		int ret = dcp_attach_power_domains(dcp);
+		int ret;
 
+		ret = devm_add_action_or_reset(dev, dcp_free_modes, dcp);
+		if (ret)
+			return ret;
+
+		ret = dcp_attach_power_domains(dcp);
 		if (ret)
 			return dev_err_probe(dev, ret, "Failed to attach display power domains\n");
 	}
