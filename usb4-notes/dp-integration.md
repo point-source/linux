@@ -1612,3 +1612,51 @@ the software HPD return and the AV device announcement. This can
 distinguish a late first request from an early request followed
 by a long response or retry interval. A receiver completion log
 alone cannot resolve those cases.
+
+### For Humans — direct removal with connector-based PHY lookup
+
+One tunnel and domain loss triggered one release. The watcher
+finished release 3.849 s after the event pair. The cached EDID
+cleared, all four crossbars were idle and the nine power domains
+suspended. PHY bypass cleared and the previous service state was
+restored. The internal display remained enabled.
+
+There was one FIFO interrupt 479.667 ms after switch unplug,
+1.775 ms after control channel shutdown. None appeared during
+active video. No AER or DART error appeared across the attachment.
+
+The original analysis missed the last crossbar message. The journal
+received it 0.269 ms after the release helper exited. Using that exit
+as a journal cutoff can discard a real event. Kernel source times
+can also have an offset from userspace monotonic time. Compare
+kernel events to each other and measure watcher intervals separately.
+
+The table recomputes four removals using kernel source timestamps
+only. Values are in ms. The first three columns are consecutive
+intervals starting with the host switch unplug report.
+
+| Build and run | To hotplug | To disable | To idle | Total |
+| --- | ---: | ---: | ---: | ---: |
+| 38 first | 613.779 | 2848.993 | 65.625 | 3528.397 |
+| 39 first | 584.451 | 2859.698 | 53.976 | 3498.125 |
+| 39 reconnect | 618.561 | 3063.063 | 51.627 | 3733.251 |
+| 40 first | 609.992 | 3711.544 | 4.841 | 4326.377 |
+
+Hotplug marks the disconnected DCP worker before it calls the
+DRM hotplug helper. Disable marks the external keepalive message
+in dcp_poweroff() during atomic disable. Idle marks the crossbar
+disconnect message. The last interval includes the observer's wait
+for a disabled connector. These intervals do not measure PHY or
+crossbar programming time in isolation.
+
+The largest interval lies between the hotplug worker and atomic
+disable. To split it, timestamp the DRM notification, the first
+request to disable the affected CRTC and the start of that commit.
+Keep the route reserved until disconnect and disable are confirmed.
+One sample on build 40 cannot attribute a slowdown to the lookup.
+
+For offline replay, pass one complete, filtered kernel journal JSON
+window to usb4-notes/tools/dp-release.py on standard input. Include
+one host, one DCP and one crossbar, from DP activation through
+disconnect. Retain the boot ID, transport, message and kernel source
+monotonic timestamp fields. The tool prints only intervals.
