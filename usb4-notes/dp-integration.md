@@ -1070,3 +1070,36 @@ independently against the negotiated transport. On a second attach
 in the same boot, check for a fresh mode list, correct color and
 timing selection, and any locking or modeset errors. A successful
 reconnect alone cannot establish that a memory leak is absent.
+
+### For Humans — first direct attachment on the integrated build
+
+The observer retained all 3,144 trace entries and decoded 843
+configuration records. The operator paused before display setup.
+The times below start at the software HPD request and exclude that
+pause, discovery and trace setup.
+
+| Event | Elapsed |
+| --- | ---: |
+| DCP HPD assertion | 2,098 ms |
+| AV service EDID call | 2,187 ms |
+| First selection | 2,221 ms |
+| First mode report | 2,434 ms |
+
+Both directions of the USB4 link used two 20 Gb/s lanes. The four
+maximum-rate replies, accepted rate and lane callbacks, and negotiated
+adapter state agreed on HBR3 ×4. The native EDID had three valid
+blocks. Cached link status was GOOD with no CRTC 36 ms before selection
+and GOOD with an assigned CRTC afterward. The refresh guard stayed at
+30. The initial selection was 5120×2160 at 71.998 Hz, RGB10 SDR.
+
+The saved system BT.2100 profile differed from the live monitor
+identity in one field. No saved layouts were changed. A temporary
+desktop color request selected RGB10 PQ at the same timing with no
+second HPD. The PQ selection to mode report took 276 ms. The nominal
+25,477.5 Mb/s fits the 25,920 Mb/s payload without DSC. DRM exposed
+Type 1 PQ metadata with zero mastering and content light values.
+
+The camera distinguished both patterns in both modes. This verifies
+visible updates. HDR luminance was unmeasured. No FIFO, AER or DART
+errors were observed in the capture. Same-boot timing replacement
+remains a separate test.
