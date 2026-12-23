@@ -452,10 +452,11 @@ diagnostic limit stayed at 30 Hz throughout. A temporary color-only
 request subsequently reached PQ at the original timing.
 
 The initial capture retained all 3,922 entries and passed the timing
-order check. Before the single HPD assertion, DPTX accepted rate code
-30 and four active lanes after an initial zero. DP IN reported the
-completed HBR3 ×4 negotiation. This agreement checks the direct static
-route only. USB4 ran at two 20 Gb/s lanes each way.
+order check. After the software HPD request and before the DCP hotplug
+report, DPTX accepted rate code 30 and four active lanes after an
+initial zero. DP IN reported the completed HBR3 ×4 negotiation.
+This agreement checks the direct static route only. USB4 ran at
+two 20 Gb/s lanes each way.
 
 The AV service read the native EDID before mode selection. All three
 blocks passed checksum checks, and the EDID advertised BT.2020 RGB,
@@ -640,10 +641,10 @@ active link still needs separate validation.
 
 The USB4 configuration trace retained all 3,832 entries. The
 direct link used two 20 Gb/s lanes in each direction. DPTX accepted
-HBR3 and four lanes before the single HPD assertion. The negotiated
-DP link matched. The native EDID service read preceded selection
-and the three blocks passed their checksums. The refresh parameter
-remained at 30 throughout.
+HBR3 and four lanes between the HPD request and the DCP hotplug
+report. The negotiated DP link matched. The native EDID service read
+preceded selection and the three blocks passed their checksums. The
+refresh parameter remained at 30 throughout.
 
 | Selection | Timing | Color | Trigger |
 | --- | --- | --- | --- |
@@ -851,7 +852,8 @@ For the next connection the harness left both maximum link rate
 and HPD support at driver defaults throughout. The route still
 used the lab PHY bypass and a single software HPD assertion.
 All four maximum-rate replies were 0x1e. The transmitter accepted
-0x1e and four lanes before HPD, matching the HBR3 ×4 tunnel.
+0x1e and four lanes after the HPD request and before the DCP
+hotplug report, matching the HBR3 ×4 tunnel.
 None of the three captures saw an HPD-support query, so the
 default reply to that query remains untested.
 
@@ -905,3 +907,41 @@ The tunnel and transmitter agreed on HBR3 ×4. The only mode was
 5120×2160 at 71.998 Hz with uncompressed RGB10 PQ. Native EDID,
 Type 1 metadata, GOOD link status and both camera patterns passed.
 No AER or DART errors were observed.
+
+### Separating the HPD request from the controller report
+
+Eight direct captures on two kernel builds had the same ordering.
+The earlier references to assertion meant the DCP report. The host
+requested HPD much earlier. Relative to that request, the observed
+ranges in milliseconds were as follows.
+
+| Event | Earliest | Latest |
+| --- | ---: | ---: |
+| Display request returned success | −332.6 | −309.3 |
+| Software HPD returned success | 1.1 | 1.8 |
+| DPTX accepted rate | 1481.3 | 1488.9 |
+| DPTX accepted four lanes | 1497.0 | 1502.0 |
+| DCP reported HPD asserted | 1601.6 | 1654.3 |
+
+An owner cannot use the accepted rate as a prerequisite for sending
+HPD on this path. The existing 300 ms wait after the display request
+ends before the observed rate and lane callbacks. Its necessity needs
+a separate test. These times do not identify what the controller did
+during the interval.
+
+### Static path capacity checks
+
+The separate **usb4/dp-static-budget** branch contains one change
+on Gravity WIP_270-thunderbolt. It checks for zero remaining bandwidth
+in the video direction before creating a new static tunnel. With
+both adapters supporting HBR3 ×4, a mock capability exchange originally
+advertised 25,920 Mb/s at zero available capacity. A positive limit
+of just 1 Mb/s correctly failed. The new check rejects both cases.
+Dynamic allocation can still start at zero on a supporting input.
+
+The offline test checked 0 through 36,000 Mb/s in both directions
+against the highest fitting legacy link payload. All 72,002 cases
+passed with the change. ARM64 QEMU ran the Thunderbolt KUnit suite
+with the maintainer's driver sources and the change (46 passed) and
+the integration driver sources (48 passed). These are software
+checks. The direct hardware run had ample capacity.
