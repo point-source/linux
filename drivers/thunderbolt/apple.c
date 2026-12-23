@@ -494,13 +494,13 @@ static bool apple_dp_host(struct device *dev)
 	       !strcmp(dev_name(dev->parent), "389ac0000.cio");
 }
 
-static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie)
+static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool active)
 {
 	struct apple_nhi *anhi = nhi_to_anhi(nhi);
 
 	/* The lab clock is wired only to the first DP input. */
 	if (port == 5 && apple_dp_host(nhi->dev))
-		apple_dp_source_change(&anhi->dp_source, cookie);
+		apple_dp_source_change(&anhi->dp_source, cookie, active);
 }
 #endif
 

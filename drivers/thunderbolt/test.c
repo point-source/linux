@@ -1802,13 +1802,13 @@ struct tb_test_dp_source {
 	u8 port;
 };
 
-static void tb_test_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie)
+static void tb_test_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool active)
 {
 	struct tb_test_dp_source *source = container_of(nhi, typeof(*source), nhi);
 
-	apple_dp_source_change(&source->state, cookie);
+	apple_dp_source_change(&source->state, cookie, active);
 	source->port = port;
-	if (cookie)
+	if (active)
 		source->starts++;
 	else
 		source->stops++;
@@ -1829,6 +1829,7 @@ static const struct tb_nhi_ops tb_test_dp_source_ops = {
 
 static void tb_test_dp_source_lifetime(struct kunit *test)
 {
+	struct tb_tunnel old = {};
 	struct tb_test_dp_source *source;
 	struct tb_switch *host, *dock;
 	struct list_head *tunnels;
@@ -1893,6 +1894,15 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	KUNIT_EXPECT_NE(test, source->state.cookie, 0);
 	KUNIT_EXPECT_EQ(test, source->starts, 2);
 	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source->state, source->state.cookie, true), 0);
+
+	/* A late stop for the same input must preserve the new activation. */
+	old.tb = tb;
+	old.src_port = in;
+	old.dp_source_id = first;
+	tb_dp_source_stop(&old);
+	KUNIT_EXPECT_EQ(test, old.dp_source_id, 0);
+	KUNIT_EXPECT_EQ(test, source->state.cookie, tunnel->dp_source_id);
+	KUNIT_EXPECT_TRUE(test, source->state.armed);
 	mutex_unlock(&tb->lock);
 	flush_work(&source->reply);
 	mutex_lock(&tb->lock);
@@ -1905,7 +1915,7 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 
 	tunnel->state = TB_TUNNEL_ACTIVE;
 	tb_dp_source_stop(tunnel);
-	KUNIT_EXPECT_EQ(test, source->stops, 2);
+	KUNIT_EXPECT_EQ(test, source->stops, 3);
 	KUNIT_EXPECT_EQ(test, source->state.cookie, 0);
 	list_del_init(&tunnel->list);
 	mutex_unlock(&tb->lock);
@@ -1921,16 +1931,16 @@ static void tb_test_dp_source_rate(struct kunit *test)
 {
 	struct apple_dp_source source;
 
-	apple_dp_source_change(&source, 1);
+	apple_dp_source_change(&source, 1, true);
 	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, false), -EAGAIN);
 	KUNIT_ASSERT_EQ(test, apple_dp_source_begin(&source, 1, false), 0);
 	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source, 1, true), -EALREADY);
 	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, true), -ENOLINK);
 	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, false), -EALREADY);
-	apple_dp_source_change(&source, 0);
+	apple_dp_source_change(&source, 1, false);
 	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source, 1, false), -ESTALE);
 	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 0, false), -ESTALE);
-	apple_dp_source_change(&source, 2);
+	apple_dp_source_change(&source, 2, true);
 	KUNIT_ASSERT_EQ(test, apple_dp_source_begin(&source, 2, false), 0);
 	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 2, false), 0);
 }

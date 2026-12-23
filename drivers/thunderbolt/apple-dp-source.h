@@ -13,9 +13,13 @@ struct apple_dp_source {
 	bool hbr3;
 };
 
-static inline void apple_dp_source_change(struct apple_dp_source *source, u64 cookie)
+static inline void apple_dp_source_change(struct apple_dp_source *source, u64 cookie,
+					  bool active)
 {
-	*source = (struct apple_dp_source) { .cookie = cookie };
+	if (!active && source->cookie != cookie)
+		return;
+
+	*source = (struct apple_dp_source) { .cookie = active ? cookie : 0 };
 }
 
 static inline int apple_dp_source_begin(struct apple_dp_source *source, u64 cookie,

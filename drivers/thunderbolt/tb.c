@@ -591,7 +591,7 @@ void tb_dp_source_start(struct tb_tunnel *tunnel)
 		return;
 
 	tunnel->dp_source_id = atomic64_inc_return(&next_id);
-	nhi->ops->dp_source(nhi, in->port, tunnel->dp_source_id);
+	nhi->ops->dp_source(nhi, in->port, tunnel->dp_source_id, true);
 }
 
 void tb_dp_source_stop(struct tb_tunnel *tunnel)
@@ -604,8 +604,8 @@ void tb_dp_source_stop(struct tb_tunnel *tunnel)
 	if (!tunnel->dp_source_id)
 		return;
 
+	nhi->ops->dp_source(nhi, tunnel->src_port->port, tunnel->dp_source_id, false);
 	tunnel->dp_source_id = 0;
-	nhi->ops->dp_source(nhi, tunnel->src_port->port, 0);
 }
 
 static struct tb_tunnel *tb_find_first_usb3_tunnel(struct tb *tb,
