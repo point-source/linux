@@ -869,3 +869,39 @@ lane in each direction with no AER or DART errors observed.
 This establishes that the two overrides can be omitted on this
 direct route. A lower negotiated tunnel limit still needs independent
 coverage. The local PHY ceiling alone cannot describe that limit.
+
+### Using the start of DP activation as a lab trigger
+
+The previous connection released cleanly on unplug. HPD withdrawal
+returned at 620 ms and the crossbar released at 4.026 s. The cached
+EDID cleared with no FIFO messages after unplug.
+
+The next connection used the same running kernel and driver defaults.
+The rate rejection change above this kernel in the branch was tested
+offline only. The harness replaced its 1.1 s wait after peer discovery
+with a fresh kernel log record for the start of DP activation on the
+expected route. It still checked the topology, timing configuration
+and both adapters before preparing the transmitter. The activated
+uevent comes after the receiver read on this path. Waiting for that
+event before asserting HPD would introduce a circular dependency.
+
+| Interval | Fixed wait | Activation trigger |
+| --- | ---: | ---: |
+| Peer discovery to end of trigger wait | 1.100 s target | 0.834 s |
+| DP activation to pre-arm sample | 2.026 s | 1.738 s |
+| HPD request to first mode report | 1.976 s | 1.981 s |
+| DP activation to first mode report | 4.595 s | 4.318 s |
+
+The difference was 277 ms across two lab runs. The trigger removed
+only the remaining wait after the tunnel started. It did not change
+the time the display controller needed after HPD. The log message
+is a measurement aid and carries no guarantee of adapter readiness.
+
+All 3,144 configuration trace entries were retained. The receiver
+read completed 13 ms after HPD. All 30 short polling timeouts
+preceded HPD. One FIFO indication at zero clocks preceded video.
+The four maximum-rate replies and the active rate were 0x1e.
+The tunnel and transmitter agreed on HBR3 ×4. The only mode was
+5120×2160 at 71.998 Hz with uncompressed RGB10 PQ. Native EDID,
+Type 1 metadata, GOOD link status and both camera patterns passed.
+No AER or DART errors were observed.
