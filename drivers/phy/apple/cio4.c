@@ -1945,10 +1945,7 @@ static int cio4_dp_in_prepare(void __iomem *in, void __iomem *core, void __iomem
 		writel(3, in + 8);
 		if (readl(in + 8) != 3)
 			return -EIO;
-		events = readl(in + 4);
-		status = readl(in);
-		writel(events, in + 4);
-		writel(status, in);
+		/* Leave pending input events untouched during setup. */
 		return 0;
 	}
 
