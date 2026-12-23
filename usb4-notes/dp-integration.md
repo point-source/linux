@@ -766,3 +766,43 @@ intervals separate when measuring a change to the driver.
 The connector ended disabled with GOOD link status, no assigned
 CRTC and no cached EDID. The nine monitored domains suspended
 and the test owner restored its temporary settings.
+
+### A single inspection before direct reconnect
+
+Two reconnects on the same kernel and desktop used the short
+pre-clock wait. The second recorded device identity when the
+router appeared and checked it again after capture, under the
+route lock and immediately before configuration. One complete
+inspection replaced three overlapping passes. The changes were
+confined to the test harness.
+
+| Interval in seconds | Three inspections | One inspection |
+| --- | ---: | ---: |
+| Start of DP activation to pre-arm sample | 3.509 | 2.052 |
+| Pre-arm sample to first clocked sample | 0.293 | 0.301 |
+| Clocked sample to software HPD request | 0.324 | 0.343 |
+| Software HPD request to first mode report | 1.984 | 1.972 |
+| Total | 6.110 | 4.668 |
+
+The remaining full inspection took 715 ms. The measurement starts
+after USB4 discovery. The 24% reduction reflects less work in the
+test harness. It cannot predict a production driver speedup.
+
+All 4,082 configuration trace entries were retained. DPTX and
+the negotiated adapter configuration agreed on HBR3 ×4. The
+35 short receiver polling timeouts all preceded software HPD.
+The receiver read completed 42 ms after that request. As in
+the prior reconnect, a single FIFO message with zero clocks
+preceded selection. There was no retry or streaming FIFO error
+in the observation window.
+
+The connector was GOOD 45.6 ms before selection and when enabled.
+The native EDID passed validation. The only mode was 5120×2160 at
+71.998 Hz, uncompressed RGB10 PQ with Type 1 metadata. Both camera
+patterns passed in order. The desktop retained its earlier temporary
+color setting and the harness made no new layout request.
+
+The lab still supplied 0x82 to the maximum-rate query. The
+accepted link setting was 0x1e. These are different callbacks.
+The successful mode alone does not establish what 0x82 means or
+whether it is required.
