@@ -1373,3 +1373,19 @@ stream unavailable until the previous output is known to be idle.
    independent link parameters, total bandwidth and removal of either
    display while the other continues scanning out. Test resume after
    attach and release are both repeatable.
+
+### For Humans — direct release before the stream reservation trial
+
+On removal of the direct display, the control channel stopped 485 ms
+after the switch unplug report. The original attachment watcher saw
+both removal events and completed release once, 3.044 s after that
+pair. Software HPD withdrawal returned success about 101 ms after
+release entry. The crossbar reported DP IN 0 disconnected another
+2.905 s later. The release path waits for DRM disconnect and disable
+before dropping the route. The interval includes this wait and does
+not measure crossbar programming time.
+
+The cached EDID went from 384 bytes to empty. All nine power domains
+suspended, the route became idle, PHY bypass cleared and the service
+state was restored. No DART or AER error appeared during removal.
+Use these intervals as a baseline for the next direct release.
