@@ -1660,3 +1660,24 @@ window to usb4-notes/tools/dp-release.py on standard input. Include
 one host, one DCP and one crossbar, from DP activation through
 disconnect. Retain the boot ID, transport, message and kernel source
 monotonic timestamp fields. The tool prints only intervals.
+
+### For Humans — reusing the connector path after release
+
+The second direct attachment on build 40 acquired the same stream.
+The domain and both router objects changed. A fresh observer retained
+3148 of 3148 trace records. There was one DP tunnel activation.
+The transmitter accepted HBR3 x4 and the USB4 link ran two 20 Gb/s
+lanes in each direction. The three native EDID blocks passed checksum
+checks and DRM link status was good through hotplug and scanout.
+
+The first and only selected mode was 5120x2160 at 71.998 Hz,
+uncompressed RGB10 with BT.2100 PQ and type 1 metadata. Both camera
+patterns were detected. The first PQ validation path completed without
+a further layout request. The session still had the earlier temporary
+color choice. This result does not establish the first login default.
+
+One FIFO message with both clocks reported as zero appeared 501 ms
+after software HPD returned. The receiver completion log followed
+4 ms later. AV service initialization came 520 ms after HPD return,
+and the hint reply preceded the next rate query by 2.445 ms.
+The FIFO message preceded the first firmware mode report by 1.98 s.
