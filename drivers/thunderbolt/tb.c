@@ -343,7 +343,7 @@ static bool tb_tmu_hifi_uni_required(struct tb *tb)
 				     tb_switch_tmu_hifi_uni_required) == 1;
 }
 
-static int tb_enable_tmu(struct tb_switch *sw)
+static int tb_enable_tmu(struct tb_switch *sw, bool new_link)
 {
 	int ret;
 
@@ -388,6 +388,12 @@ static int tb_enable_tmu(struct tb_switch *sw)
 	/* If it is already enabled in correct mode, don't touch it */
 	if (tb_switch_tmu_is_enabled(sw))
 		return 0;
+
+	if (new_link && sw->link_width >= TB_LINK_WIDTH_DUAL &&
+	    sw->tmu.mode == TB_SWITCH_TMU_MODE_OFF &&
+	    tb_switch_tmu_is_configured(sw, TB_SWITCH_TMU_MODE_HIFI_BI) &&
+	    tb_switch_is_usb4(sw) && tb_switch_is_usb4(tb_switch_parent(sw)))
+		return tb_switch_tmu_start_bi(sw);
 
 	ret = tb_switch_tmu_disable(sw);
 	if (ret)
@@ -1461,7 +1467,7 @@ static void tb_scan_port(struct tb_port *port)
 	else if (tb_enable_clx(sw))
 		tb_sw_warn(sw, "failed to enable CL states\n");
 
-	if (tb_enable_tmu(sw))
+	if (tb_enable_tmu(sw, !discovery))
 		tb_sw_warn(sw, "failed to enable TMU\n");
 
 	/*
@@ -3210,7 +3216,7 @@ static void tb_restore_children(struct tb_switch *sw)
 	if (tb_enable_clx(sw))
 		tb_sw_warn(sw, "failed to re-enable CL states\n");
 
-	if (tb_enable_tmu(sw))
+	if (tb_enable_tmu(sw, false))
 		tb_sw_warn(sw, "failed to restore TMU configuration\n");
 
 	tb_switch_configuration_valid(sw);
