@@ -1272,3 +1272,104 @@ controllers. Exercise a pending tunnel versus physical output on the
 same stream, independent streams on different controllers, and a late
 disconnect after a new owner has acquired the stream. Keep the first
 owner's video intact on conflict.
+
+### For Humans — separate the time before and after receiver discovery
+
+Replayed saved monotonic logs from two direct Dell starts and four
+direct LG starts on the same boot. All six selected 5120 by 2160
+at about 30 Hz. The timings differed, including the pixel clocks
+of 347 and 341.8 MHz respectively. These were separate attachments.
+
+| Elapsed time in ms | Dell, two starts | LG, four starts |
+| --- | ---: | ---: |
+| Software HPD return to reported DPRX completion | 34–35 | 5–49 |
+| DPRX completion to tiled display hint call | 1446 | 1426–1503 |
+| Linux handling the hint | 0.486–0.611 | 0.485–0.601 |
+| Hint reply to next maximum rate query | 3005.391–3005.510 | 2.393–3.459 |
+| Rate request to reported display HPD assertion | 124–129 | 117–121 |
+
+The difference begins after the host replies to command 21 and
+before the next command 7 on the same interface. The code names
+command 21 as a tiled display hint and uses a generic reply.
+No intervening group 0 callback appears on that interface. Neither
+the callback name nor the round duration identifies the cause.
+The trace does not cover downstream AUX traffic or establish a
+connection to blackouts during steady video.
+
+Use a complete filtered log from one DCP and attachment. The tool
+checks the transaction tag, response status and order. Review trace
+loss and clock alignment before comparing captures.
+
+```sh
+python3 -I usb4-notes/tools/dptx-window.py 1 < callback-events.log
+```
+
+A separate comparison found another interval worth tracking.
+On the two most recent starts with the earlier readiness sequence,
+DPRX completion was observed 15–23 ms after software HPD returned.
+The next three starts with the newer builds took 507–551 ms.
+Time from completion to the hint remained between 1424 and 1470 ms
+across these five starts. The clock change was present only on the
+last start. A completion log timestamps a host observation. It
+cannot say exactly when the receiver became ready. Preserve the
+existing receiver polling and clock sequence for the next comparison.
+
+### For Humans — scope the lab PHY bypass before adding a second display
+
+A local harness compiled the five PHY bypass call sites from the
+lab DPTX driver with simulated services and PHY operations. A
+two-lane native port reported two lanes, validated its PHY and
+configured its rate. Enabling the global bypass for a different
+transmitter changed that native reply to four lanes, skipped
+validation and skipped rate configuration. The standalone PHY
+case also skipped activation and deactivation.
+
+In an isolated experiment, testing ownership of the calling service
+at those five sites preserved the two-lane answer and configuration
+calls. A different service on the same DCP did not inherit the
+bypass. A stale release could not revoke a replacement generation.
+This was a synchronous software model. The lab kernel still has a
+global diagnostic switch. It cannot validate concurrent displays.
+
+The crossbar branch protects stream selection. The controller
+branch identifies the retiring activation. The DCP still needs an
+owner before validation and the display request, through HPD and
+until teardown completes. Its existing wake flag becomes active
+only after HPD succeeds. Check physical connection, retirement and
+shutdown under the lifecycle lock. Do not wait for firmware under
+the Thunderbolt domain lock. A failed disconnect must keep the
+stream unavailable until the previous output is known to be idle.
+
+### For Humans — hardware validation order
+
+1. Direct, one display. The next private build contains the crossbar
+   reservation and activation-specific stop. Leave the previous
+   clock path and PHY lookup in place. Require one request, native
+   EDID, the expected negotiated lanes and rate, one cached owner,
+   a good DRM link and a visible optical pattern. Check the first
+   desktop mode and report any separate color change. On removal
+   require the original owner to disappear exactly once.
+2. Reconnect once with a fresh observer and generation. Require the
+   same stream to be available again. Stop on a leaked reservation,
+   a duplicate request or an error during release. Do not induce a
+   conflict on working hardware. Simulated contention covers that case.
+3. Verify the connector-based PHY lookup separately on a matching
+   private stack. Check the expected host and PHY before preparation.
+   For unmeasured ports observe enumeration only. A matching DP
+   adapter number is insufficient authority to program clocks.
+4. Dock, one display. Identify whether the display sits behind the
+   dock or the dock is downstream of the display. Record the actual
+   DP output, bottleneck direction, allocation and teardown. Keep
+   storage out of hotplug trials. Earlier PCI hotplug polling results
+   were specific to the temporary bus and IOMMU configuration.
+5. When the other sink returns, compare AUX request and response
+   timing across the hint-to-rate interval if a passive capture is
+   available. For steady video, synchronize high-cadence optical
+   evidence with an independent downstream lane, stream or receiver
+   observation. Router ingress counts cannot establish pixel integrity.
+   Repeat through the dock only after the direct comparison.
+6. Exercise two outputs only after per-transmitter PHY handling and
+   DCP ownership work together. Verify distinct stream owners,
+   independent link parameters, total bandwidth and removal of either
+   display while the other continues scanning out. Test resume after
+   attach and release are both repeatable.
