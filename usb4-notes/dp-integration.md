@@ -1532,3 +1532,39 @@ Both attachment generations released successfully on the same
 boot. The FIFO indication after channel shutdown on the first
 removal did not recur on the second. Neither observation establishes
 whether faster notification of the display driver would prevent it.
+
+### For Humans — direct display with connector-based PHY lookup
+
+The private kernel booted with the combined ATC lookup. The installed
+files, previous kernel rollback and boot entry passed verification.
+All four crossbars were idle before attachment. The Linux device tree
+had three distinct reciprocal connector and PHY pairs. Only the
+front-left pair met the measured resource checks.
+
+The first attachment completed with one tunnel activation, one
+software HPD request and one cached stream selection. The observer
+retained all 3208 trace records. USB4 ran two 20 Gb/s lanes in each
+direction. The transmitter accepted HBR3 on four lanes and the
+adapter agreed. The native EDID read preceded mode selection. All
+three cached EDID blocks passed checksum checks. DRM link status
+remained good at baseline, hotplug and scanout.
+
+| Interval in milliseconds | Previous first attach | New lookup |
+| --- | ---: | ---: |
+| HPD return to receiver capability completion | 535.0 | 505.0 |
+| Hint reply to next maximum rate call | 2.498 | 2.380 |
+| Software HPD request to firmware mode report | 2442 | 2439 |
+
+These are individual samples. There were 25 receiver polling timeout
+messages before completion, 19 before the software HPD call returned
+and six after. No FIFO, AER or DART error appeared during the checks.
+
+The first mode was uncompressed RGB10 SDR at 5120x2160, 71.998 Hz.
+The saved system HDR profile differed from the live identity in one
+field. A temporary desktop color request selected BT.2100 PQ with
+type 1 metadata at identical timing. Both camera patterns were visible
+in both modes. The saved layouts and refresh guard stayed unchanged.
+
+This validates one direct route on the combined driver. The clock
+sequence still has a host restriction and the diagnostic PHY bypass
+is still global. No other controller or simultaneous output was tested.
