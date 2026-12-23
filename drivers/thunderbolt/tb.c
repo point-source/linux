@@ -571,6 +571,43 @@ struct tb_port *tb_dp_tunnel_output(struct tb *tb, struct tb_port *in)
 	return tunnel->dst_port;
 }
 
+/*
+ * Notify only for a new host DP tunnel. A discovered tunnel may already
+ * carry video. A borrowed adapter pointer must never escape the lock.
+ */
+void tb_dp_source_start(struct tb_tunnel *tunnel)
+{
+	static atomic64_t next_id = ATOMIC64_INIT(0);
+	struct tb_port *in = tunnel->src_port;
+	struct tb *tb = tunnel->tb;
+	struct tb_nhi *nhi = tb->nhi;
+
+	lockdep_assert_held(&tb->lock);
+
+	if (!nhi->ops || !nhi->ops->dp_source || tunnel->dp_source_id ||
+	    !tb_tunnel_is_dp(tunnel) || !tunnel->dst_port ||
+	    tunnel->state != TB_TUNNEL_ACTIVATING || !tunnel->dprx_started ||
+	    tb_dp_tunnel_output(tb, in) != tunnel->dst_port)
+		return;
+
+	tunnel->dp_source_id = atomic64_inc_return(&next_id);
+	nhi->ops->dp_source(nhi, in->port, tunnel->dp_source_id);
+}
+
+void tb_dp_source_stop(struct tb_tunnel *tunnel)
+{
+	struct tb *tb = tunnel->tb;
+	struct tb_nhi *nhi = tb->nhi;
+
+	lockdep_assert_held(&tb->lock);
+
+	if (!tunnel->dp_source_id)
+		return;
+
+	tunnel->dp_source_id = 0;
+	nhi->ops->dp_source(nhi, tunnel->src_port->port, 0);
+}
+
 static struct tb_tunnel *tb_find_first_usb3_tunnel(struct tb *tb,
 						   struct tb_port *src_port,
 						   struct tb_port *dst_port)
@@ -1797,6 +1834,7 @@ static void tb_deactivate_and_free_tunnel(struct tb_tunnel *tunnel)
 	if (!tunnel)
 		return;
 
+	tb_dp_source_stop(tunnel);
 	tb_tunnel_deactivate(tunnel);
 	list_del(&tunnel->list);
 
@@ -2121,6 +2159,9 @@ static void tb_tunnel_one_dp(struct tb *tb, struct tb_port *in,
 		goto err_free;
 	}
 
+	/* The receiver may need the source before it can report DPRX_DONE. */
+	if (ret == -EINPROGRESS)
+		tb_dp_source_start(tunnel);
 	return;
 
 err_free:
@@ -3032,10 +3073,9 @@ static void tb_stop(struct tb *tb)
 		 * the driver to be functional so we tear them down.
 		 * Other protocol tunnels can be left intact.
 		 */
+		tb_dp_source_stop(tunnel);
 		if (tb_tunnel_is_dma(tunnel) ||
 		    (tb_tunnel_is_dp(tunnel) && !tb_tunnel_is_active(tunnel)))
-			tb_tunnel_deactivate(tunnel);
-		else if (tb_tunnel_is_dp(tunnel) && !tb_tunnel_is_active(tunnel))
 			tb_tunnel_deactivate(tunnel);
 		tb_tunnel_put(tunnel);
 	}
