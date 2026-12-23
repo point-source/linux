@@ -49,6 +49,33 @@ legacy path. The KUnit case covers both video directions.
 No lab timing pulses, downstream control overrides, desktop service or
 manual link-rate override are part of this integration.
 
+## Host source preparation
+
+Some display sources need to start before the receiver signals
+DPRX_DONE. On a new host DP tunnel the connection manager notifies
+the NHI after enabling the paths and adapters, while receiver polling
+is pending. The domain lock serializes this notification with teardown.
+The driver receives a port number and an activation cookie. No borrowed
+adapter pointer crosses the callback boundary. Loss revokes the cookie,
+including when domain removal leaves a working tunnel programmed.
+Discovery of existing video does not start preparation.
+
+The CIO4 experiment records the cookie for its measured host input.
+The notification itself leaves hardware alone. With dp_lab enabled,
+the existing manual steps are checked against the activation and link
+rate. The additional dp_auto_clock option defaults to off. Enabling it
+lets the kernel perform both stages on the initial preparation request.
+It checks power, route, adapter state, receiver state and rate again
+before programming the clock. Separate clock and retry commands are
+rejected in this mode. A failed clock attempt cannot be replayed.
+
+This is an intermediate step. The first request and the crossbar,
+display firmware and HPD sequence still need an external coordinator.
+The legacy split interface cannot identify a stale userspace command
+issued after another client has already prepared the replacement link.
+A future firmware worker must keep the cookie captured at dispatch and
+validate it on return. Firmware waits must stay outside the domain lock.
+
 ## Build prerequisites
 
 The four tips alone lack two RTKit calls used by the standalone CIO4
@@ -105,7 +132,7 @@ qemu-system-aarch64 -nodefaults -m 1024 -machine virt -cpu max -accel tcg \
     -kernel "$out/arch/arm64/boot/Image.gz" -nographic -serial stdio \
     -append 'kunit.enable=1 console=ttyAMA0 kunit_shutdown=reboot' \
     -no-reboot | tee "$out/kunit.log"
-grep 'thunderbolt: pass:49 fail:0 skip:0 total:49' "$out/kunit.log"
+grep 'thunderbolt: pass:51 fail:0 skip:0 total:51' "$out/kunit.log"
 ```
 
 A second build checks the module configuration. The clock interface is
@@ -120,11 +147,17 @@ make ARCH=arm64 O="$mod" olddefconfig
 make ARCH=arm64 O="$mod" -j8 vmlinux modules
 ```
 
-All 49 tests passed with the virt machine and with two variants that
+All 51 tests passed with the virt machine and with two variants that
 added apple,j614c or apple,j614a to the root compatible list. These
 variants only change machine identification. Built-in and module
 builds passed with the RTKit prerequisites above. The module build
 omits the experimental clock interface.
+
+The source tests simulate a delayed reply during reuse of the same
+input and verify that the replacement can still finish once. They
+also exercise rate changes and duplicate requests. The virt run
+passed with KASAN and lockdep enabled. Removing either the cookie
+check or the rate check failed the corresponding test in isolation.
 
 QEMU does not model CIO4, the physical DP clock, Thunderbolt traffic
 or a monitor. A live test still needs direct and docked paths, unplug,
