@@ -1209,3 +1209,37 @@ free and the receiver kept waiting. This run cannot evaluate the new
 clock sequence. Domain index and adapter numbers alone are insufficient
 to identify the host PHY. A multiport implementation needs to resolve
 the source through the actual controller and its hardware bindings.
+
+### For Humans — combined source preparation on a direct front-left link
+
+The private ATC build completed a fresh attachment with one preparation
+request. The trace retained all 3,146 entries. Both USB4 directions ran
+at two lanes of 20 Gb/s. DPTX accepted HBR3 ×4 and the negotiated link
+matched. The tunnel accounted for 25,920 Mb/s. The selected uncompressed
+RGB10 timing uses a nominal 25,477.5 Mb/s including blanking.
+
+The first selection was 5120×2160 at 71.998 Hz in SDR. A temporary
+desktop color change selected BT.2100 PQ with the same 849.25 MHz
+timing. There was one HPD assertion across both modes. The three native
+EDID blocks passed checksum checks and the active connector had GOOD
+link status. Type 1 PQ metadata was present with zero mastering and
+content light levels. The saved profiles and 30 Hz guard were unchanged.
+
+The early camera helper was missing, so the observer exited after
+recording the first mode. Separate optical checks on the same attachment
+confirmed both pattern orders in SDR and PQ. These checks establish
+visible output after startup. They cannot establish time to first light
+or exclude brief artifacts. Camera settings were restored after each run.
+
+| Elapsed time in ms | Earlier split request | Combined request |
+| --- | ---: | ---: |
+| Before preparation to first clocked timing sample | 84.9 | 60.4 |
+| AV trace setup start to software HPD request | 909.7 | 906.8 |
+| HPD request to first mode report | 2,433.7 | 2,464.5 |
+| AV trace setup start to first mode report | 3,343.4 | 3,371.3 |
+
+The first row includes diagnostic reads. The two runs show no clear
+overall speedup. Receiver capability polling logged 18 timeouts before
+the HPD request and six more before completion at 508 ms after the
+request. These were polls within one activation. No FIFO diagnostic,
+PCIe error or DART fault appeared during the checks.
