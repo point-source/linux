@@ -23,6 +23,7 @@
 #include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
+#include <linux/of_graph.h>
 #include <linux/phy/phy.h>
 #include <linux/platform_device.h>
 #include <linux/pm_domain.h>
@@ -1973,14 +1974,55 @@ static int cio4_dp_in_prepare(void __iomem *in, void __iomem *core, void __iomem
 	return 0;
 }
 
+/* Resolve both directions so a stale endpoint cannot select a different PHY. */
+static struct device_node *cio4_dp_peer(struct device_node *node, u32 port, u32 peer_port)
+{
+	struct device_node *ep __free(device_node) = of_graph_get_endpoint_by_regs(node, port, 0);
+	struct device_node *remote __free(device_node) = NULL;
+	struct device_node *back __free(device_node) = NULL;
+	struct of_endpoint endpoint;
+
+	if (!of_device_is_available(ep))
+		return NULL;
+	remote = of_graph_get_remote_endpoint(ep);
+	if (!of_device_is_available(remote) || !of_node_name_eq(remote, "endpoint") ||
+	    of_graph_parse_endpoint(remote, &endpoint) ||
+	    endpoint.port != peer_port || endpoint.id)
+		return NULL;
+	back = of_graph_get_remote_endpoint(remote);
+	if (back != ep)
+		return NULL;
+
+	return of_graph_get_port_parent(remote);
+}
+
+static struct device *cio4_dp_find_phy(struct device_node *acio)
+{
+	struct device_node *connector __free(device_node) = NULL;
+	struct device_node *phy __free(device_node) = NULL;
+
+	if (!of_device_is_available(acio))
+		return NULL;
+
+	/* ACIO to the connector's Thunderbolt endpoint, then its SS lanes. */
+	connector = cio4_dp_peer(acio, 1, 2);
+	if (!of_device_is_available(connector) ||
+	    !of_device_is_compatible(connector, "usb-c-connector"))
+		return NULL;
+	phy = cio4_dp_peer(connector, 1, 0);
+	if (!of_device_is_available(phy))
+		return NULL;
+
+	return bus_find_device_by_of_node(&platform_bus_type, phy);
+}
+
 /*
  * NHI device attribute pins ACIO. The caller holds the domain lock.
  * Never wait for Type-C teardown while holding it.
  */
-int apple_cio4_dp_prepare(enum apple_dp_step step, bool hbr3)
+int apple_cio4_dp_prepare(struct device_node *acio, enum apple_dp_step step, bool hbr3)
 {
-	struct device *dev __free(put_device) =
-		bus_find_device_by_name(&platform_bus_type, NULL, "38b000000.phy");
+	struct device *dev __free(put_device) = cio4_dp_find_phy(acio);
 	struct dev_pm_domain_list *pds;
 	struct apple_cio4 *phy;
 	struct resource *power;

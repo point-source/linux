@@ -801,7 +801,7 @@ static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step, u64 co
 			return ret;
 	}
 
-	ret = apple_cio4_dp_prepare(step, hbr3);
+	ret = apple_cio4_dp_prepare(anhi->acio->np, step, hbr3);
 	if (ret && step == APPLE_DP_ARM)
 		source->consumed = true;
 	return ret;
