@@ -945,3 +945,34 @@ passed with the change. ARM64 QEMU ran the Thunderbolt KUnit suite
 with the maintainer's driver sources and the change (46 passed) and
 the integration driver sources (48 passed). These are software
 checks. The direct hardware run had ample capacity.
+
+### Send HPD after a successful display request
+
+On the preceding unplug, software HPD withdrawal returned after
+634 ms and the crossbar released after 3.841 s. The cached EDID
+cleared and no FIFO errors followed removal.
+
+The guarded connection write returns only after validation, connection
+and the display request have succeeded. The next direct attachment
+omitted the additional 300 ms sleep. The harness checked both adapters,
+timing, route ownership and the untrained input again before HPD.
+The two 100 ms checks between arm and clock were unchanged.
+
+| Interval | With sleep | Without sleep |
+| --- | ---: | ---: |
+| Display request success to host HPD request | 314 ms | 18 ms |
+| Host HPD request to accepted transmitter rate | 1,489 ms | 1,489 ms |
+| Host HPD request to controller hotplug report | 1,604 ms | 1,603 ms |
+| DP activation to first mode report | 4.318 s | 4.100 s |
+
+The direct comparison saved 296 ms in the targeted interval and
+218 ms overall. The time before clock preparation varied between runs.
+These intervals exclude cable discovery and include lab diagnostics.
+
+The configuration trace retained 3,144 of 3,144 entries. All 27 short
+receiver polling timeouts preceded the HPD request. The receiver read
+completed 24 ms later. One FIFO indication with both clocks at zero
+preceded video. The transmitter and adapters agreed on HBR3 ×4. The
+first and only selection was uncompressed 5120×2160 at 71.998 Hz with
+RGB10 PQ. The native EDID, GOOD link status, Type 1 metadata and both
+camera patterns passed. No AER or DART errors were observed.
