@@ -626,3 +626,40 @@ read on the connector-specific DRM hotplug event. Require the read
 to begin after the worker starts and finish before the first mode
 selection with no CRTC assigned. A late read is inconclusive. Check
 for GOOD again with a CRTC assigned after the mode is enabled.
+
+### Direct attachment with the CRTC assignment guard
+
+The external connector stayed GOOD through the first hotplug. A
+connector-specific DRM uevent woke the cached property reader.
+The read began 131 microseconds after the hotplug worker entered
+and ended 49.585 ms before DCP selected a mode. The CRTC ID was
+still zero. The enabled connector also reported GOOD, both after
+initial selection and after a temporary desktop color change.
+This covers a fresh attachment. Recovery from a genuinely bad
+active link still needs separate validation.
+
+The USB4 configuration trace retained all 3,832 entries. The
+direct link used two 20 Gb/s lanes in each direction. DPTX accepted
+HBR3 and four lanes before the single HPD assertion. The negotiated
+DP link matched. The native EDID service read preceded selection
+and the three blocks passed their checksums. The refresh parameter
+remained at 30 throughout.
+
+| Selection | Timing | Color | Trigger |
+| --- | --- | --- | --- |
+| First | 5120×2160 at 71.998 Hz | RGB10 SDR | Desktop on attach |
+| Second | Same | RGB10 PQ | Temporary color change |
+
+The first mode report arrived 2.054 s after the software HPD
+request. Both modes used a pixel clock of 849.25 MHz without DSC.
+The PQ mode report followed selection by 269 ms. KMS exposed
+Type 1 PQ metadata. The active monitor identity differed from the
+saved system layout in the serial field. The saved layouts stayed
+unchanged. Automatic HDR on this first attachment remains unproven.
+
+The fixed-duration camera check saw just two samples of the first
+pattern and failed its three-sample threshold. A separate check in
+PQ waited for the camera to deliver frames and then for three
+consecutive detections of each pattern in order. It passed without
+retraining. No FIFO, AER or DART error was logged in the checked
+interval.
