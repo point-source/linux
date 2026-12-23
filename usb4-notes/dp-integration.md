@@ -1433,3 +1433,29 @@ second boundary. The full journal showed both expected port scans
 before the only activation, with no later disconnect, FIFO error,
 AER or DART error. Check the actual order before accepting scans in
 overlapping windows. Reject duplicate scans and late link loss.
+
+### For Humans — removal with shared stream protection
+
+The original observer matched one DP and domain removal. The route
+released once. All four crossbars reported idle outputs and no held
+selection. Cached EDID cleared, all nine power domains suspended and
+the service state returned to its baseline. No AER or DART error
+appeared. Reuse of the stream requires a separate attachment.
+
+Times in milliseconds from the host switch unplug report on the two
+direct runs, with the same clock and PHY lookup paths.
+
+| Event | Previous build | With reservation |
+| --- | ---: | ---: |
+| Control channel stopped | 484.938 | 483.169 |
+| DPTX FIFO diagnostic | 487.306 | 484.814 |
+| Release routine entered | 523.128 | 517.695 |
+| HPD removal reported | 532.640 | 526.580 |
+| Software HPD withdrawal returned | 623.893 | 592.970 |
+| Crossbar disconnected | 3528.453 | 3497.824 |
+
+Both FIFO messages followed channel shutdown and preceded the
+userspace release routine by over 32 ms. This ordering rules out
+the later software HPD withdrawal as the trigger for those messages.
+The observations leave the hardware cause open. Keep teardown
+diagnostics separate from errors during active video.
