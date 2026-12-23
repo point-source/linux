@@ -233,7 +233,8 @@ struct apple_dcp {
 	/* enable CRC calculation */
 	bool crc_enabled;
 
-	/* Modes valid for the connected display */
+	/* Protect the timing table and its entries. Never hold across DCP RPCs. */
+	struct mutex modes_lock;
 	struct dcp_display_mode *modes;
 	unsigned int nr_modes;
 

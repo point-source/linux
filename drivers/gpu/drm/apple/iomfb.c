@@ -161,7 +161,7 @@ void dcp_host_get_state(void *dcp_ptr, struct dcp_rs_host_state *out)
 	out->index = dcp->index;
 	out->connector_type = dcp->connector_type;
 	out->notch_height = dcp->notch_height;
-	out->nr_modes = dcp->nr_modes;
+	out->nr_modes = READ_ONCE(dcp->nr_modes);
 	out->brightness_nits = dcp->brightness.nits;
 	out->brightness_actual_nits = dcp->brightness.actual_nits;
 	out->brightness_dac = dcp->brightness.dac;
@@ -551,17 +551,24 @@ u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
 		dev_warn(dcp->dev, "bad header on dcpav props\n");
 		ok = 0;
 	} else if (!strcmp(key, "TimingElements")) {
-		dcp->modes = enumerate_modes(&ctx, &dcp->nr_modes,
-					     dcp->width_mm, dcp->height_mm,
-					     dcp->notch_height);
-		if (IS_ERR(dcp->modes)) {
+		struct dcp_display_mode *modes;
+		unsigned int count;
+
+		modes = enumerate_modes(&ctx, &count, dcp->width_mm, dcp->height_mm,
+					dcp->notch_height);
+		if (IS_ERR(modes)) {
 			dev_warn(dcp->dev, "failed to parse modes\n");
-			dcp->modes = NULL;
-			dcp->nr_modes = 0;
+			modes = NULL;
+			count = 0;
 			ok = 0;
-		} else if (dcp->nr_modes == 0) {
+		} else if (!count) {
 			dev_warn(dcp->dev, "TimingElements without valid modes!\n");
 		}
+
+		guard(mutex)(&dcp->modes_lock);
+		kfree(dcp->modes);
+		dcp->modes = modes;
+		WRITE_ONCE(dcp->nr_modes, count);
 	} else if (!strcmp(key, "DisplayAttributes")) {
 		ret = parse_display_attributes(&ctx, &dcp->width_mm,
 					       &dcp->height_mm);
@@ -586,12 +593,13 @@ bool dcp_host_get_panel_dims(void *dcp_ptr, u32 *w_out, u32 *h_out)
 	struct device_node *fb;
 	u32 width = 0, height = 0;
 
-	if (dcp->modes && dcp->nr_modes == 1) {
-		*w_out = dcp->modes[0].mode.hdisplay;
-		*h_out = dcp->modes[0].mode.vdisplay;
-		dev_info(dcp->dev,
-			 "using the sole firmware-advertised panel timing\n");
-		return true;
+	scoped_guard(mutex, &dcp->modes_lock) {
+		if (dcp->nr_modes == 1) {
+			*w_out = dcp->modes[0].mode.hdisplay;
+			*h_out = dcp->modes[0].mode.vdisplay;
+			dev_info(dcp->dev, "using the sole firmware-advertised panel timing\n");
+			return true;
+		}
 	}
 	fb = of_find_compatible_node(NULL, NULL, "simple-framebuffer");
 	if (fb) {
@@ -694,7 +702,7 @@ void dcp_host_on_started(void *dcp_ptr, bool main_display,
 
 	connector = dcp->connector;
 	if (connector) {
-		connector->connected = dcp->nr_modes > 0;
+		connector->connected = READ_ONCE(dcp->nr_modes) > 0;
 		schedule_work(&connector->hotplug_wq);
 	}
 
@@ -938,7 +946,7 @@ void dcp_hotplug(struct work_struct *work)
 
 	dcp = platform_get_drvdata(connector->dcp);
 	dev_info(dcp->dev, "%s() connected:%d valid_mode:%d nr_modes:%u\n",
-		 __func__, connector->connected, dcp->valid_mode, dcp->nr_modes);
+		 __func__, connector->connected, dcp->valid_mode, READ_ONCE(dcp->nr_modes));
 
 	if (!connector->connected) {
 		drm_edid_free(connector->drm_edid);
@@ -961,6 +969,7 @@ static bool dcp_vrr_capable(struct apple_dcp *dcp)
 	    dcp->refresh_intervals.maximum <= dcp->refresh_intervals.minimum)
 		return false;
 
+	guard(mutex)(&dcp->modes_lock);
 	for (i = 0; i < dcp->nr_modes; i++)
 		if (dcp->modes[i].vrr)
 			return true;
@@ -1023,7 +1032,7 @@ int dcp_get_modes(struct drm_connector *connector)
 
 	drm_connector_set_vrr_capable_property(connector, dcp_vrr_capable(dcp));
 
-	if (dcp->nr_modes && dcp->dcpavserv.enabled &&
+	if (READ_ONCE(dcp->nr_modes) && dcp->dcpavserv.enabled &&
 	    !apple_connector->drm_edid) {
 		const struct drm_edid *edid;
 
@@ -1035,6 +1044,8 @@ int dcp_get_modes(struct drm_connector *connector)
 			apple_connector->drm_edid = edid;
 		}
 	}
+
+	guard(mutex)(&dcp->modes_lock);
 	if (dcp->nr_modes && apple_connector->drm_edid)
 		drm_edid_connector_update(connector, apple_connector->drm_edid);
 
@@ -1071,6 +1082,8 @@ static struct dcp_display_mode *lookup_mode(struct apple_dcp *dcp,
 	bool ambiguous = false;
 	int i;
 
+	lockdep_assert_held(&dcp->modes_lock);
+
 	if (dcp_has_panel(dcp))
 		flags = 0;
 
@@ -1105,6 +1118,7 @@ static bool dcp_vrr_requested(struct apple_dcp *dcp,
 	    !dcp_vrr_capable(dcp))
 		return false;
 
+	guard(mutex)(&dcp->modes_lock);
 	mode = lookup_mode(dcp, &state->mode);
 	return mode && mode->vrr;
 }
@@ -1116,6 +1130,7 @@ enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
 	struct platform_device *pdev = apple_connector->dcp;
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
 
+	guard(mutex)(&dcp->modes_lock);
 	return lookup_mode(dcp, mode) ? MODE_OK : MODE_BAD;
 }
 
@@ -1125,7 +1140,7 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	struct apple_crtc *apple_crtc = to_apple_crtc(crtc);
 	struct apple_dcp *dcp = platform_get_drvdata(apple_crtc->dcp);
 	struct drm_crtc_state *crtc_state;
-	struct dcp_display_mode *mode;
+	struct dcp_display_mode selected, *mode = &selected;
 	struct dcp_color_mode *cmode = NULL;
 	struct dcp_rs_modeset_snap snap = {};
 	bool modeset;
@@ -1142,11 +1157,16 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	if (crtc_state->mode.hdisplay == 0 && crtc_state->mode.vdisplay == 0)
 		return 0;
 
-	mode = lookup_mode(dcp, &crtc_state->mode);
-	if (!mode) {
-		dev_err(dcp->dev, "no match for " DRM_MODE_FMT "\n",
-			DRM_MODE_ARG(&crtc_state->mode));
-		return -EIO;
+	/* Firmware can send a replacement table while handling the modeset. */
+	scoped_guard(mutex, &dcp->modes_lock) {
+		struct dcp_display_mode *match = lookup_mode(dcp, &crtc_state->mode);
+
+		if (!match) {
+			dev_err(dcp->dev, "no match for " DRM_MODE_FMT "\n",
+				DRM_MODE_ARG(&crtc_state->mode));
+			return -EIO;
+		}
+		selected = *match;
 	}
 
 	dev_info(dcp->dev,
@@ -1190,6 +1210,7 @@ bool dcp_crtc_mode_fixup(struct drm_crtc *crtc,
 	struct platform_device *pdev = apple_crtc->dcp;
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
 
+	guard(mutex)(&dcp->modes_lock);
 	return lookup_mode(dcp, mode) != NULL;
 }
 
