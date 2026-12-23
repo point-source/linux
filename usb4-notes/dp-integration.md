@@ -663,3 +663,42 @@ PQ waited for the camera to deliver frames and then for three
 consecutive detections of each pattern in order. It passed without
 retraining. No FIFO, AER or DART error was logged in the checked
 interval.
+
+### Where the disconnect interval went
+
+On the same direct PQ session, removal completed with a disabled
+connector, GOOD link status, no CRTC, an empty EDID and all nine
+power domains suspended. Times use the switch unplug as zero.
+
+| Event | Elapsed |
+| --- | ---: |
+| Connection manager starts DP deactivation | 0.81 ms |
+| Control channel stops | 485.52 ms |
+| One FIFO interrupt | 489.87 ms |
+| DCP hotplug worker starts | 1,621.73 ms |
+| First group of connector queries | 1,623.74 ms |
+| Software HPD withdrawal returns | 1,631.16 ms |
+| Second group of connector queries | 4,415.47 ms |
+| Atomic request that disables the CRTC | 4,435.57 ms |
+| Apple CRTC disable callback | 4,435.86 ms |
+| Crossbar deselected | 4,536.90 ms |
+
+The two groups of connector queries were 2.792 seconds apart.
+The same task entered the atomic ioctl and the disable callback
+283 microseconds apart. The hardware-done helper ran another
+27 microseconds later. Other atomic updates continued between
+the groups. These timings locate the long wait before submission
+of the disabling commit.
+
+Mutter 50.6 uses a three-second timer to confirm a disconnect
+before updating the desktop. See [the connector state handling](
+https://github.com/GNOME/mutter/blob/50.6/src/backends/native/meta-kms-connector.c#L1173-L1255).
+That behavior fits the trace. The trace did not instrument the
+compositor timer. Keep the crossbar release ordered after disable.
+
+There was also a measurement cost. This run configured filtered
+function tracing after domain removal and before withdrawing HPD.
+Two detached checks measured 1,001 and 965 ms to prepare it.
+That is enough to account for most of the extra delay compared
+with the previous untraced release. Keep this setup out of the
+normal unplug path. The FIFO interrupt preceded trace setup.
