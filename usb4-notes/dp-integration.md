@@ -1150,3 +1150,25 @@ One FIFO interrupt with both clocks zero appeared 502 ms after the
 HPD request, before receiver capability completion. No further FIFO
 interrupts, PCIe errors, DART faults or locking warnings appeared
 during the check.
+
+### For Humans — teardown after the same-session HDR reconnect
+
+The automatic release watcher matched removal of the tunnel and its
+domain. The following times are relative to the kernel reporting the
+upstream switch unplugged.
+
+| Event | Elapsed |
+| --- | ---: |
+| DP tunnel deactivation | 1.6 ms |
+| Control channel stopped | 482 ms |
+| Release handler entered | 520 ms |
+| DCP reported disconnection | 609 ms |
+| HPD withdrawal returned | 618 ms |
+| Crossbar disconnected | 3,824 ms |
+
+The connector was disabled and unassigned with GOOD cached link status
+and no EDID. All nine power domains suspended. The watcher restored
+the previous service state and the saved display profiles were unchanged.
+No FIFO diagnostic occurred during this removal. The previous direct
+unplug produced one before the release handler ran. These two observations
+do not establish a cause or a fix.
