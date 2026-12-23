@@ -840,3 +840,32 @@ Both runs still used an explicit override. Neither compact trace
 contained a command 18 HPD-support query during the capture window.
 The next control is to leave both capability parameters at their
 driver defaults and check the returned values.
+
+### Direct HBR3 with driver capability defaults
+
+On removal of the forced HBR3 control, software HPD withdrawal
+returned at 608 ms and the crossbar released at 3.813 s. The
+cached EDID cleared. No FIFO errors followed the unplug.
+
+For the next connection the harness left both maximum link rate
+and HPD support at driver defaults throughout. The route still
+used the lab PHY bypass and a single software HPD assertion.
+All four maximum-rate replies were 0x1e. The transmitter accepted
+0x1e and four lanes before HPD, matching the HBR3 ×4 tunnel.
+None of the three captures saw an HPD-support query, so the
+default reply to that query remains untested.
+
+The first mode report came 4.595 s after DP activation. The 34
+short receiver polling timeouts preceded HPD. The receiver read
+completed 20 ms after HPD. One FIFO message at zero clocks preceded
+selection. All 3,892 configuration trace entries were retained.
+
+The only selection was uncompressed 5120×2160 RGB10 PQ at 71.998 Hz.
+Link status was GOOD before selection and when enabled. The native
+three-block EDID, Type 1 metadata and both camera patterns passed
+in the existing desktop session. The bonded link ran at 20 Gb/s per
+lane in each direction with no AER or DART errors observed.
+
+This establishes that the two overrides can be omitted on this
+direct route. A lower negotiated tunnel limit still needs independent
+coverage. The local PHY ceiling alone cannot describe that limit.
