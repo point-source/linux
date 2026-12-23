@@ -69,6 +69,15 @@ It checks power, route, adapter state, receiver state and rate again
 before programming the clock. Separate clock and retry commands are
 rejected in this mode. A failed clock attempt cannot be replayed.
 
+Initial preparation leaves the input event and status words untouched.
+The previous lab sequence sampled both words and wrote both back.
+That could acknowledge a pending event before its owner handled it.
+A local in-memory replay of the initialization block tried all pairs
+of eight-bit values in the two words. Before the change, the block
+read and wrote both words for every pair. Afterward it accessed neither.
+This tests software access order only. The effect on real receiver
+negotiation remains unmeasured.
+
 This is an intermediate step. The first request and the crossbar,
 display firmware and HPD sequence still need an external coordinator.
 The legacy split interface cannot identify a stale userspace command
