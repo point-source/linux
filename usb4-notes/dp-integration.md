@@ -1681,3 +1681,54 @@ after software HPD returned. The receiver completion log followed
 4 ms later. AV service initialization came 520 ms after HPD return,
 and the hint reply preceded the next rate query by 2.445 ms.
 The FIFO message preceded the first firmware mode report by 1.98 s.
+
+### For Humans — locating the wait for atomic disable
+
+The second removal on build 40 released the route once. All four
+crossbars were idle, all nine power domains suspended and the
+internal display stayed enabled. No FIFO message occurred during
+removal. The watcher took 3.233 s after the paired removal events.
+Kernel source timestamps put crossbar disconnect 3.716 s after
+switch unplug. These intervals have different starting points.
+
+A separate filtered function trace retained 3752 entries without
+overrun. Times below are ms from entry to the disconnected DCP
+hotplug worker on that trace's monotonic clock.
+
+| Function entry | Time |
+| --- | ---: |
+| DRM connector hotplug helper | 0.007 |
+| DRM sysfs hotplug helper | 0.007 |
+| DRM client notification | 0.039 |
+| First group of ten connector queries | 1.438–1.517 |
+| Second group of ten connector queries | 3033.264–3033.359 |
+| First CRTC mode property setter | 3058.997 |
+| Blocking atomic commit | 3059.011 |
+| Apple CRTC disable and DCP poweroff | 3059.727 |
+
+The first connector query followed sysfs notification by 1.431 ms.
+The blocking commit preceded Apple disable by just 0.716 ms.
+There were also 51 nonblocking commits in this interval. The trace
+retained no caller identities or object arguments. Individual queries
+and commits cannot be assigned to an output from the trace alone.
+
+The observed pause closely matches the desktop's disconnect policy.
+[Mutter 50.6][disconnect-policy] defers a newly disconnected connector
+and checks again after a three-second GLib timer. [GLib 2.88.4][timer]
+aligns seconds timers to a shared phase. Using a local unscheduled
+timer to measure the phase, all ten initial query timestamps predict
+the same deadline. The second group started 95 microseconds after
+that deadline. Across five releases, applying the same phase to
+journal receipt times put the disable log 19.5–27.6 ms after the
+predicted deadline. The four older estimates assume a common timer
+phase. Only the last run measured connector queries directly.
+
+Keep the physical disconnect, DRM notification and safe reuse of
+the stream separate. The kernel must tolerate reattachment while a
+compositor still holds the old CRTC active. A fixed sleep or early
+route release would couple the driver to one desktop's policy.
+This measurement only covers removal. It cannot explain the earlier
+startup delay or video glitches while a display is connected.
+
+[disconnect-policy]: https://github.com/GNOME/mutter/blob/50.6/src/backends/native/meta-kms-connector.c#L1054-L1182
+[timer]: https://github.com/GNOME/glib/blob/2.88.4/glib/gmain.c#L4947-L4986
