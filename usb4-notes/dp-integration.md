@@ -1052,3 +1052,21 @@ of these four removals. The startup changes left a separate delay
 of about three seconds between those two events. These tests removed
 the USB4 peer itself. They do not cover removing a monitor while
 a dock remains connected.
+
+### For Humans — integrated reconnect build, detached baseline
+
+The private kernel containing all four changes booted with the
+same configuration as the preceding build. The installed files,
+running build notes and previous kernel rollback matched. With the
+external display absent, the cached connector was GOOD with no
+assigned CRTC and no EDID. The crossbar was idle, all nine route
+power domains were suspended and the refresh parameter was 30.
+The optical check decoded 61 frames in memory and restored the
+camera settings. These are preconditions for the attachment test.
+
+On the first attach, distinguish the actual initial selection from
+a later desktop color request. Check the accepted rate and lanes
+independently against the negotiated transport. On a second attach
+in the same boot, check for a fresh mode list, correct color and
+timing selection, and any locking or modeset errors. A successful
+reconnect alone cannot establish that a memory leak is absent.
