@@ -702,3 +702,43 @@ Two detached checks measured 1,001 and 965 ms to prepare it.
 That is enough to account for most of the extra delay compared
 with the previous untraced release. Keep this setup out of the
 normal unplug path. The FIFO interrupt preceded trace setup.
+
+### Direct reconnect with a shorter pre-clock wait
+
+This lab run replaced thirty 100 ms sleeps with two. The owner
+checked the idle, untrained input before and after each interval.
+The guarded kernel clock operation still checked the armed state
+and clock lock. No timing pulse or retry was used.
+
+Each reconnect followed a temporary PQ request in the same
+desktop session. Both went straight to 5120×2160 at 71.998 Hz
+in uncompressed RGB10 PQ. The cold attachment above started in
+SDR. This comparison does not establish first-login HDR policy.
+
+| Interval in seconds | Prior HDR reconnect | Short wait HDR reconnect |
+| --- | ---: | ---: |
+| DP activation starts to pre-arm sample | 3.561 | 3.509 |
+| Pre-arm sample to first clocked sample | 3.439 | 0.293 |
+| Clocked sample to software HPD request | 0.347 | 0.324 |
+| Software HPD request to first mode report | 1.978 | 1.984 |
+| Total | 9.325 | 6.110 |
+
+The timestamps use the same markers within each boot. They exclude
+cable insertion and USB4 discovery. The builds also differ in the
+link-status fix. Of the 3.214 s total difference, 3.146 s was
+between samples bracketing input preparation. On the shorter run,
+arm completion to clock completion took 248 ms including checks.
+
+All 3,958 trace entries were retained. The 52 short DPRX polling
+timeouts preceded software HPD. Capability discovery completed
+30.7 ms after the request. A single FIFO message at 2.6 ms showed
+zero pixel and link clocks. No further FIFO messages appeared in
+the checked interval. No mode change or link retry followed.
+
+DPTX and the negotiated capability agreed on HBR3 ×4. Cached
+link status was GOOD 51.6 ms before selection and remained GOOD
+when enabled. The native three-block EDID passed validation. The
+camera confirmed both patterns in order and the desktop exposed
+Type 1 PQ metadata. The refresh parameter stayed at 30. This
+validates the direct path on one setup, with no new kernel delay
+or display-specific policy.
