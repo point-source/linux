@@ -806,3 +806,37 @@ The lab still supplied 0x82 to the maximum-rate query. The
 accepted link setting was 0x1e. These are different callbacks.
 The successful mode alone does not establish what 0x82 means or
 whether it is required.
+
+### Maximum-rate reply on a direct HBR3 tunnel
+
+After the single-inspection run, physical removal returned from
+software HPD withdrawal at 611 ms and released the crossbar at
+3.616 s. There were no FIFO messages after that unplug.
+
+The next attachment changed only the forced maximum-rate answer.
+The two runs used the same boot, desktop session, cable path,
+untrained HBR3 ×4 capability checks and short pre-clock wait.
+Command 7 calls and replies were matched by interface and tag.
+Commands 9 and 12 independently confirmed the active rate and lanes.
+
+| Observation | Previous | Comparison |
+| --- | ---: | ---: |
+| Command 7 maximum-rate reply | 0x82 four times | 0x1e four times |
+| Command 9 accepted rate | 0x1e | 0x1e |
+| Command 12 final lane count | 4 | 4 |
+| DP activation to first mode report | 4.668 s | 4.752 s |
+| Main packets per second over six samples | 12.136 million | 12.136 million |
+
+Both selected uncompressed 5120×2160 RGB10 PQ at 71.998 Hz on
+the first and only mode selection. The negotiated adapter settings
+matched HBR3 ×4. The new run retained 4,218 of 4,218 configuration
+trace entries. Link status was GOOD before selection and when
+enabled. The native EDID, Type 1 metadata and both camera patterns
+passed. One zero-clock FIFO indication preceded video in each run.
+
+The display worked without 0x82 on this path. The result does
+not explain that value or establish behavior on other tunnels.
+Both runs still used an explicit override. Neither compact trace
+contained a command 18 HPD-support query during the capture window.
+The next control is to leave both capability parameters at their
+driver defaults and check the returned values.
