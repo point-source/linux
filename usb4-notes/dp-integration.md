@@ -1732,3 +1732,27 @@ startup delay or video glitches while a display is connected.
 
 [disconnect-policy]: https://github.com/GNOME/mutter/blob/50.6/src/backends/native/meta-kms-connector.c#L1054-L1182
 [timer]: https://github.com/GNOME/glib/blob/2.88.4/glib/gmain.c#L4947-L4986
+
+### For Humans — simulated reattachment during delayed disable
+
+Exercised the lab release function and its kernel event parser in a
+temporary tree with a simulated clock. After HPD withdrawal the model
+reported disconnected but enabled until the selected disable time.
+It used the five measured delays rounded to milliseconds, two timer
+bounds, and the 10 s polling limit and one millisecond beyond it.
+
+All eight in-window cases waited for disable before clearing the
+route. The overrun left the route held. For each measured delay we
+also injected one of three changes at each 100 ms poll through the
+first observation of disable, inclusive.
+
+- A replacement domain was present at the final topology check.
+- A partner appeared and disappeared, leaving only queued events.
+- The old DP input was activated with a different sink.
+
+All 474 injections stopped cleanup before either route release or
+PHY bypass reset. None recorded a completed release. This checks the
+lab guard with delivered events. It does not cover an event arriving
+between a check and a write, or demonstrate recovery on hardware.
+The driver still needs to distinguish a pending disable belonging to
+an old stream from a valid operation on its replacement.
