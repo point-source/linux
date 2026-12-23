@@ -1103,3 +1103,17 @@ The camera distinguished both patterns in both modes. This verifies
 visible updates. HDR luminance was unmeasured. No FIFO, AER or DART
 errors were observed in the capture. Same-boot timing replacement
 remains a separate test.
+
+### For Humans — first removal on the integrated build
+
+The kernel logged one DPTX FIFO interrupt during teardown. Relative
+to the host switch unplug message, DP deactivation started at 1 ms,
+the control channel stopped at 483 ms and the FIFO message appeared
+at 485 ms. The userspace release routine entered at 516 ms and
+software HPD withdrawal returned at 599 ms. These are log timestamps.
+They place the message before the release request but do not identify
+the cause of the interrupt.
+
+The crossbar disconnected after 4.105 s. All nine route power domains
+suspended. The cached connector was GOOD, disabled and unassigned,
+with zero EDID bytes. Session and saved layout checks passed.
