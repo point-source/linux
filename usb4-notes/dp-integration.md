@@ -1010,3 +1010,28 @@ on HBR3 with four active lanes. The only selected mode was 5120×2160
 at 71.998 Hz with uncompressed RGB10 PQ. Native EDID, Type 1 metadata,
 GOOD link status and both camera patterns passed. No AER or DART
 errors were observed. This was a same-session direct reconnect.
+
+### For Humans — reconnect error paths and timing list ownership
+
+Eight direct attachments on the same boot returned the requested
+DPTX target. To exercise failures, a mock service varied the
+validation and connection replies and injected transport errors.
+Five bad replies originally reached the display request. All five
+stopped after the native checks were shared. The replay covered
+40,971 checks including native target encodings. There is no
+evidence tying these bad replies to a physical dropout.
+
+A separate userspace replay exercised the timing parser, property
+handler and mode lookup with a mock host. LeakSanitizer reproduced
+lost tables on sequential updates. With the replacement lock in
+place, one writer cycled through 12 entries, one entry, an empty
+list and an invalid object. Three readers queried a shared timing
+during 4,096 updates. The address and undefined behavior sanitizers
+reported no errors. A separate arm64 guest run passed under
+ThreadSanitizer. This checks table access in the replay. Firmware
+callbacks and DRM lock ordering still need an integrated test.
+
+The four changes to rate handling, target checks, mode ownership
+and exhausted paths built together on the private test base. All
+48 Thunderbolt KUnit cases passed there. The direct reconnect
+timings above were measured before those changes.
