@@ -1035,3 +1035,20 @@ The four changes to rate handling, target checks, mode ownership
 and exhausted paths built together on the private test base. All
 48 Thunderbolt KUnit cases passed there. The direct reconnect
 timings above were measured before those changes.
+
+### For Humans — direct removal after the readiness test
+
+The final direct unplug returned from software HPD withdrawal in
+624 ms and disconnected the display crossbar in 3.829 s, measured
+from the host switch unplug message. The cached EDID fell from 384
+bytes to zero. The connector was disabled and unassigned, all nine
+route power domains suspended and the original service state was
+restored.
+
+Across the four most recent direct removals with default DPTX
+capability replies, withdrawal returned in 620–634 ms. Crossbar
+release took 3.726–4.026 s. No FIFO errors were logged after any
+of these four removals. The startup changes left a separate delay
+of about three seconds between those two events. These tests removed
+the USB4 peer itself. They do not cover removing a monitor while
+a dock remains connected.
