@@ -98,30 +98,59 @@ struct dptxport_apcall_drive_settings {
 	__le32 unk7;
 };
 
-int dptxport_validate_connection(struct apple_epic_service *service, u8 core,
-				 u8 atc, u8 die)
+static u32 dptxport_target(u8 core, u8 atc, u8 die)
 {
-	struct dptx_port *dptx = service->cookie;
+	return FIELD_PREP(DCPDPTX_REMOTE_PORT_CORE, core) |
+	       FIELD_PREP(DCPDPTX_REMOTE_PORT_ATC, atc) |
+	       FIELD_PREP(DCPDPTX_REMOTE_PORT_DIE, die) |
+	       DCPDPTX_REMOTE_PORT_CONNECTED;
+}
+
+static int dptxport_validate_target(struct apple_epic_service *service, u32 word, u32 target)
+{
 	struct dcpdptx_connection_cmd cmd, resp;
 	int ret;
-	u32 target = FIELD_PREP(DCPDPTX_REMOTE_PORT_CORE, core) |
-		     FIELD_PREP(DCPDPTX_REMOTE_PORT_ATC, atc) |
-		     FIELD_PREP(DCPDPTX_REMOTE_PORT_DIE, die) |
-		     DCPDPTX_REMOTE_PORT_CONNECTED;
-
-	trace_dptxport_validate_connection(dptx, core, atc, die);
 
 	cmd.target = cpu_to_le32(target);
-	cmd.unk = cpu_to_le32(0x100);
+	cmd.unk = cpu_to_le32(word);
 	ret = afk_service_call(service, 0, 12, &cmd, sizeof(cmd), 40, &resp,
 			       sizeof(resp), 40);
 	if (ret)
 		return ret;
+	if (resp.target != cmd.target || resp.unk != cmd.unk)
+		return -EINVAL;
 
-	if (le32_to_cpu(resp.target) != target)
+	return 0;
+}
+
+int dptxport_validate_connection(struct apple_epic_service *service, u8 core,
+				 u8 atc, u8 die)
+{
+	struct dptx_port *dptx = service->cookie;
+
+	trace_dptxport_validate_connection(dptx, core, atc, die);
+
+	return dptxport_validate_target(service, 0x100, dptxport_target(core, atc, die));
+}
+
+static int dptxport_connect_target(struct apple_epic_service *service, u32 word, u32 target)
+{
+	struct dcpdptx_connection_cmd cmd, resp;
+	int ret;
+
+	cmd.target = cpu_to_le32(target);
+	cmd.unk = cpu_to_le32(word);
+	ret = afk_service_call(service, 0, 11, &cmd, sizeof(cmd), 24, &resp,
+			       sizeof(resp), 24);
+	if (ret)
+		return ret;
+	if (resp.target != cmd.target)
 		return -EINVAL;
-	if (le32_to_cpu(resp.unk) != 0x100)
-		return -EINVAL;
+
+	/* Unlike validation, connect can return 0x100 for a zero word. */
+	if (resp.unk != cmd.unk)
+		dev_notice(service->ep->dcp->dev, "unexpected unk field in reply: 0x%x (0x%x)\n",
+			   le32_to_cpu(resp.unk), word);
 
 	return 0;
 }
@@ -130,30 +159,10 @@ int dptxport_connect(struct apple_epic_service *service, u8 core, u8 atc,
 		     u8 die)
 {
 	struct dptx_port *dptx = service->cookie;
-	struct dcpdptx_connection_cmd cmd, resp;
-	u32 unk_field = 0x0; // seen as 0x100 under some conditions
-	int ret;
-	u32 target = FIELD_PREP(DCPDPTX_REMOTE_PORT_CORE, core) |
-		     FIELD_PREP(DCPDPTX_REMOTE_PORT_ATC, atc) |
-		     FIELD_PREP(DCPDPTX_REMOTE_PORT_DIE, die) |
-		     DCPDPTX_REMOTE_PORT_CONNECTED;
 
 	trace_dptxport_connect(dptx, core, atc, die);
 
-	cmd.target = cpu_to_le32(target);
-	cmd.unk = cpu_to_le32(unk_field);
-	ret = afk_service_call(service, 0, 11, &cmd, sizeof(cmd), 24, &resp,
-			       sizeof(resp), 24);
-	if (ret)
-		return ret;
-
-	if (le32_to_cpu(resp.target) != target)
-		return -EINVAL;
-	if (le32_to_cpu(resp.unk) != unk_field)
-		dev_notice(service->ep->dcp->dev, "unexpected unk field in reply: 0x%x (0x%x)\n",
-			  le32_to_cpu(resp.unk), unk_field);
-
-	return 0;
+	return dptxport_connect_target(service, 0, dptxport_target(core, atc, die));
 }
 
 static void dptxport_reset_link(struct apple_epic_service *service)
@@ -835,23 +844,6 @@ static const struct apple_epic_service_ops dptxep_ops[] = {
  * appledrm.dptx_bypass_phy=1 so that the DCP's ACTIVATE callback does not
  * switch the ATC PHY out of USB4 mode.
  */
-static int dptxport_raw_conn_call(struct apple_epic_service *service, u32 cmdno,
-				  u32 word, u32 target, size_t pad)
-{
-	struct dcpdptx_connection_cmd cmd, resp = {};
-	int ret;
-
-	cmd.unk = cpu_to_le32(word);
-	cmd.target = cpu_to_le32(target);
-	ret = afk_service_call(service, 0, cmdno, &cmd, sizeof(cmd), pad - sizeof(cmd),
-			       &resp, sizeof(resp), pad - sizeof(resp));
-	dev_info(service->ep->dcp->dev,
-		 "dptx_tunnel_test: cmd %u (%#x, %#x) -> ret %d reply (%#x, %#x)\n",
-		 cmdno, word, target, ret, le32_to_cpu(resp.unk),
-		 le32_to_cpu(resp.target));
-	return ret;
-}
-
 static bool lg_tunnel_wake;
 module_param(lg_tunnel_wake, bool, 0444);
 MODULE_PARM_DESC(lg_tunnel_wake, "Use DCP hotplug on the j614c LG test route across sleep");
@@ -923,10 +915,10 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 	}
 	dcp->lg_display_requested = false;
 	dptx_lg_set_hpd(dcp, false);
-	ret = dptxport_raw_conn_call(service, 12, vword, target, 0x30);
+	ret = dptxport_validate_target(service, vword, target);
 	if (ret)
 		goto out;
-	ret = dptxport_raw_conn_call(service, 11, cword, target, 0x20);
+	ret = dptxport_connect_target(service, cword, target);
 	if (ret)
 		goto out;
 	ret = dptxport_request_display(service);
