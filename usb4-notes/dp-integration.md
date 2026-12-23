@@ -1172,3 +1172,25 @@ the previous service state and the saved display profiles were unchanged.
 No FIFO diagnostic occurred during this removal. The previous direct
 unplug produced one before the release handler ran. These two observations
 do not establish a cause or a fix.
+
+### For Humans — combined clock preparation on the private ATC stack
+
+The private Gravity build booted with automatic clock preparation
+enabled. The NHI now receives the host input activation while the
+receiver is pending. The first guarded request can prepare the input
+and clock under one domain lock. The driver checks both adapters,
+power, the route and the advertised rate again before the clock step.
+Initial setup leaves pending input events and status untouched.
+
+The software checks covered a canceled request followed by reuse
+of the same input. The old reply was rejected and the new request
+could complete once. All 50 Thunderbolt tests passed on this source.
+The separate standalone CIO4 branch has an additional dock isolation
+case and passed 51 tests in each QEMU configuration.
+
+At boot the route was free and all nine power domains were suspended.
+No external EDID or override was present and the refresh guard stayed
+at 30. The next measurement needs a fresh physical attachment. Clock
+preparation and preservation of pending events both changed since the
+last live run, so a difference in startup time alone cannot establish
+which change caused it.
