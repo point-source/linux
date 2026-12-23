@@ -1515,3 +1515,20 @@ covered SDR, PQ, stale logs, unknown metadata and validation failure.
 The next hardware check is a direct attachment with unchanged
 timing, route and display. Verify the expected PHY before the
 request, then compare the first mode, stream owner and release.
+
+### For Humans — second removal after stream reuse
+
+The original reconnect observer matched one tunnel and domain loss.
+The control channel stopped 479 ms after switch unplug. Release
+began at 525 ms, software HPD withdrawal returned at 627 ms and
+the crossbar disconnected at 3733 ms. This removal had no FIFO
+message. The earlier zero-clock indication occurred before video.
+
+All four crossbars returned to idle. The cached EDID cleared and
+the connector was disabled. All nine power domains suspended and
+the service state was restored. No AER or DART error appeared.
+
+Both attachment generations released successfully on the same
+boot. The FIFO indication after channel shutdown on the first
+removal did not recur on the second. Neither observation establishes
+whether faster notification of the display driver would prevent it.
