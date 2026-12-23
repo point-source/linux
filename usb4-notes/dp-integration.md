@@ -1243,3 +1243,32 @@ overall speedup. Receiver capability polling logged 18 timeouts before
 the HPD request and six more before completion at 508 ms after the
 request. These were polls within one activation. No FIFO diagnostic,
 PCIe error or DART fault appeared during the checks.
+
+### For Humans — display engine ownership across crossbars
+
+The running device tree exposes four external DCP mux consumers.
+Each requests output 0 (the physical DP PHY) on its own crossbar.
+The mux state selects a display stream. The output number and stream
+number are separate fields.
+
+| Consumer in the device tree | Crossbar | Output | Stream |
+| --- | --- | ---: | ---: |
+| HDMI-A | ATC3 | DPPHY | 0 |
+| USB-C DP | ATC0 | DPPHY | 2 |
+| USB-C DP | ATC1 | DPPHY | 4 |
+| USB-C DP | ATC2 | DPPHY | 6 |
+| Observed tunnel on the front left | ATC1 | DP IN 0 | 0 |
+
+The last row comes from the cached crossbar selection during live PQ
+output. It was the only active selection. The controller for stream 0
+advertises HDMI-A, explaining the HDMI connector name in the desktop.
+No physical HDMI cable was attached. This does not establish which
+other stream and input combinations work.
+
+The mux driver checks whether a stream is in use on the same crossbar.
+That check alone cannot exclude another crossbar using the same stream.
+Before enabling additional outputs, test shared stream ownership across
+controllers. Exercise a pending tunnel versus physical output on the
+same stream, independent streams on different controllers, and a late
+disconnect after a new owner has acquired the stream. Keep the first
+owner's video intact on conflict.
