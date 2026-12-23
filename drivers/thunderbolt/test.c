@@ -9,6 +9,8 @@
 #include <kunit/test.h>
 #include <linux/idr.h>
 
+#include "apple-dp-source.h"
+#include "nhi.h"
 #include "tb.h"
 #include "tunnel.h"
 
@@ -1788,6 +1790,151 @@ static void tb_test_dp_tunnel_output(struct kunit *test)
 	}
 }
 
+struct tb_test_dp_source {
+	struct tb_nhi nhi;
+	struct apple_dp_source state;
+	struct work_struct reply;
+	struct tb *tb;
+	u64 reply_cookie;
+	int result;
+	unsigned int starts;
+	unsigned int stops;
+	u8 port;
+};
+
+static void tb_test_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie)
+{
+	struct tb_test_dp_source *source = container_of(nhi, typeof(*source), nhi);
+
+	apple_dp_source_change(&source->state, cookie);
+	source->port = port;
+	if (cookie)
+		source->starts++;
+	else
+		source->stops++;
+}
+
+static void tb_test_dp_source_reply(struct work_struct *work)
+{
+	struct tb_test_dp_source *source = container_of(work, typeof(*source), reply);
+
+	mutex_lock(&source->tb->lock);
+	source->result = apple_dp_source_clock(&source->state, source->reply_cookie, true);
+	mutex_unlock(&source->tb->lock);
+}
+
+static const struct tb_nhi_ops tb_test_dp_source_ops = {
+	.dp_source = tb_test_dp_source_notify,
+};
+
+static void tb_test_dp_source_lifetime(struct kunit *test)
+{
+	struct tb_test_dp_source *source;
+	struct tb_switch *host, *dock;
+	struct list_head *tunnels;
+	struct tb_tunnel *tunnel;
+	struct tb_port *in, *out;
+	struct tb *tb;
+	u64 first;
+	int i;
+
+	host = alloc_host(test);
+	dock = alloc_dev_default(test, host, 0x1, true);
+	tb = tb_test_alloc_domain(test, host, &tunnels);
+	KUNIT_ASSERT_NOT_NULL(test, tb);
+	source = kunit_kzalloc(test, sizeof(*source), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, source);
+	tb->nhi = &source->nhi;
+	source->tb = tb;
+	INIT_WORK(&source->reply, tb_test_dp_source_reply);
+
+	in = &host->ports[5];
+	out = &dock->ports[13];
+	tunnel = tb_tunnel_alloc_dp(tb, in, out, 1, 0, 0, tb_test_dp_tunnel_active);
+	KUNIT_ASSERT_NOT_NULL(test, tunnel);
+
+	mutex_lock(&tb->lock);
+	list_add_tail(&tunnel->list, tunnels);
+	tunnel->state = TB_TUNNEL_ACTIVATING;
+	tunnel->dprx_started = true;
+	for (i = 0; i < tunnel->npaths; i++)
+		tunnel->paths[i]->activated = true;
+
+	/* No host source, incomplete paths, or a discovered active tunnel. */
+	tb_dp_source_start(tunnel);
+	tb->nhi->ops = &tb_test_dp_source_ops;
+	tunnel->paths[0]->activated = false;
+	tb_dp_source_start(tunnel);
+	tunnel->paths[0]->activated = true;
+	tunnel->state = TB_TUNNEL_ACTIVE;
+	tb_dp_source_start(tunnel);
+	KUNIT_EXPECT_EQ(test, source->starts, 0);
+
+	/* Signal preparation once, while the receiver is still waiting. */
+	tunnel->state = TB_TUNNEL_ACTIVATING;
+	tb_dp_source_start(tunnel);
+	tb_dp_source_start(tunnel);
+	first = source->state.cookie;
+	KUNIT_EXPECT_NE(test, first, 0);
+	KUNIT_EXPECT_EQ(test, source->port, in->port);
+	KUNIT_EXPECT_EQ(test, source->starts, 1);
+
+	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source->state, first, true), 0);
+	source->reply_cookie = first;
+	schedule_work(&source->reply);
+
+	/* Cancel before the source answers, then reuse the very same route. */
+	tb_dp_source_stop(tunnel);
+	tb_dp_source_stop(tunnel);
+	KUNIT_EXPECT_EQ(test, source->state.cookie, 0);
+	KUNIT_EXPECT_EQ(test, source->stops, 1);
+	tb_dp_source_start(tunnel);
+	KUNIT_EXPECT_NE(test, source->state.cookie, first);
+	KUNIT_EXPECT_NE(test, source->state.cookie, 0);
+	KUNIT_EXPECT_EQ(test, source->starts, 2);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source->state, source->state.cookie, true), 0);
+	mutex_unlock(&tb->lock);
+	flush_work(&source->reply);
+	mutex_lock(&tb->lock);
+
+	/* The first reply must not consume the new source's preparation. */
+	KUNIT_EXPECT_EQ(test, source->result, -ESTALE);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source->state, source->state.cookie, true), 0);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source->state, source->state.cookie, true),
+			-EALREADY);
+
+	tunnel->state = TB_TUNNEL_ACTIVE;
+	tb_dp_source_stop(tunnel);
+	KUNIT_EXPECT_EQ(test, source->stops, 2);
+	KUNIT_EXPECT_EQ(test, source->state.cookie, 0);
+	list_del_init(&tunnel->list);
+	mutex_unlock(&tb->lock);
+
+	tunnel->dprx_started = false;
+	tunnel->state = TB_TUNNEL_INACTIVE;
+	for (i = 0; i < tunnel->npaths; i++)
+		tunnel->paths[i]->activated = false;
+	tb_tunnel_put(tunnel);
+}
+
+static void tb_test_dp_source_rate(struct kunit *test)
+{
+	struct apple_dp_source source;
+
+	apple_dp_source_change(&source, 1);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, false), -EAGAIN);
+	KUNIT_ASSERT_EQ(test, apple_dp_source_begin(&source, 1, false), 0);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source, 1, true), -EALREADY);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, true), -ENOLINK);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, false), -EALREADY);
+	apple_dp_source_change(&source, 0);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source, 1, false), -ESTALE);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 0, false), -ESTALE);
+	apple_dp_source_change(&source, 2);
+	KUNIT_ASSERT_EQ(test, apple_dp_source_begin(&source, 2, false), 0);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 2, false), 0);
+}
+
 static void tb_test_dp_tunnel_isolation(struct kunit *test)
 {
 	struct tb_switch *host, *dock, *display;
@@ -3350,6 +3497,8 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_tunnel_3dp),
 	KUNIT_CASE(tb_test_tunnel_port_on_path),
 	KUNIT_CASE(tb_test_dp_tunnel_output),
+	KUNIT_CASE(tb_test_dp_source_lifetime),
+	KUNIT_CASE(tb_test_dp_source_rate),
 	KUNIT_CASE(tb_test_dp_tunnel_isolation),
 	KUNIT_CASE(tb_test_dp_usb3_budget),
 	KUNIT_CASE(tb_test_tunnel_usb3),
