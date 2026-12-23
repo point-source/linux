@@ -85,6 +85,43 @@ issued after another client has already prepared the replacement link.
 A future firmware worker must keep the cookie captured at dispatch and
 validate it on return. Firmware waits must stay outside the domain lock.
 
+## Controller and stream ownership
+
+The source now receives the original activation ID on stop. The
+lifetime test injects an old stop after arming a replacement on the
+same input. The replacement must complete exactly once. Omitting
+the ID comparison breaks this case. This test checks a potential
+race under simulated reuse. It does not show a physical link failure.
+
+The lab resolves a PHY from the ACIO node via the USB-C connector.
+The first link goes from ACIO port 1 to connector port 2. The second
+goes from connector port 1 to PHY port 0. Both must point back.
+The measured host, PHY resources and adapter restrictions still apply.
+Do not infer the display engine, DP input or clock resource from a
+port number.
+
+An offline audit of nine T6040 and T6041 board configurations from
+Gravity bits/000-devicetree at e8d0a02f0a38 found 24 enabled paths
+and three disabled controllers. All enabled paths had matching PHY
+links. Six had no direct DCP assignment through the connector. Even
+where the controller and PHY matched, the assigned display stream
+could vary by board.
+
+A local arm64 virt fixture used three independent synthetic graphs,
+15 broken or disabled variants and a missing host. Only the three
+complete graphs returned their expected devices. The test ran with
+KASAN and lockdep. It never called clock preparation.
+
+The separate usb4/dp-crossbar branch starts at Gravity bits/200-dcp
+d6ebd54fbec7. It reserves a stream across sibling T6040 crossbars
+before programming the output and keeps the reservation through
+disconnect. Its KUnit tests use the mux core and simulated hardware.
+Set MUX_CORE, MUX_APPLE_DPXBAR, KUNIT and MUX_APPLE_DPXBAR_KUNIT_TEST
+to y to run the apple-display-crossbar suite. Combining the two
+topics in a scratch build passed 51 Thunderbolt and three crossbar
+tests on virt with and without KASAN and lockdep. The crossbar topic
+does not add a firmware consumer to the Thunderbolt driver.
+
 ## Build prerequisites
 
 The four tips alone lack two RTKit calls used by the standalone CIO4
