@@ -976,3 +976,37 @@ preceded video. The transmitter and adapters agreed on HBR3 ×4. The
 first and only selection was uncompressed 5120×2160 at 71.998 Hz with
 RGB10 PQ. The native EDID, GOOD link status, Type 1 metadata and both
 camera patterns passed. No AER or DART errors were observed.
+
+### Guarded startup without the two remaining readiness delays
+
+The prior attachment released on physical removal. HPD withdrawal
+returned at 620 ms and the crossbar disconnected at 3.726 s.
+There were no FIFO messages after removal.
+
+The next run omitted three 150 ms sleeps during inspection and two
+100 ms sleeps between arming and clock setup. It kept all six input
+checks, required the expected untrained state on every read and
+retained the kernel's clock readiness polling. Paired timing samples
+still used a 4 ms diagnostic interval. There was no retry.
+
+| Interval | Prior run | State checks |
+| --- | ---: | ---: |
+| Inspection start to finish | 722 ms | 297 ms |
+| Arm return to clock return | 239 ms | 37 ms |
+| Host HPD request to accepted rate | 1,489 ms | 1,488 ms |
+| Host HPD request to first mode report | 1,994 ms | 1,982 ms |
+| DP activation to first mode report | 4.100 s | 3.490 s |
+
+The total fell by 610 ms in this pair. Preparing the filtered AV
+function trace alone took 520 ms in the new run. This is time spent
+in the measurement harness. The overall figures exclude discovery
+and end at the mode report, before camera confirmation.
+
+All 3,102 configuration trace entries were retained. All 19 short
+receiver waits preceded the HPD request. The read completed 17 ms
+after it. One zero-clock FIFO indication preceded video. The four
+maximum-rate replies, accepted rate and negotiated settings agreed
+on HBR3 with four active lanes. The only selected mode was 5120×2160
+at 71.998 Hz with uncompressed RGB10 PQ. Native EDID, Type 1 metadata,
+GOOD link status and both camera patterns passed. No AER or DART
+errors were observed. This was a same-session direct reconnect.
