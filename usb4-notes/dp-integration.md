@@ -606,3 +606,23 @@ burst. It does not establish a safe delay threshold. Most remaining
 time was between software HPD completion and display power-off.
 Separate compositor response from kernel commit time before trying
 to shorten that interval. No kernel changes separated these runs.
+
+### Distinguishing stale link status from a fresh connection
+
+After the previous automatic release the external connector was
+disabled with no assigned CRTC, no cached EDID and link status BAD.
+A new boot with the CRTC assignment guard started with no assigned
+CRTC, no cached EDID and status GOOD. Both observations used cached
+DRM object properties. No connector reprobe was requested.
+
+The two private builds use identical configurations and differ only
+in the DCP hotplug worker. The candidate booted with the display
+detached, the refresh parameter at 30 and no external mode selected.
+A fresh boot alone can clear stale state. This baseline cannot
+establish that the change fixes the first hotplug.
+
+For the attached check, timestamp both ends of the cached property
+read on the connector-specific DRM hotplug event. Require the read
+to begin after the worker starts and finish before the first mode
+selection with no CRTC assigned. A late read is inconclusive. Check
+for GOOD again with a CRTC assigned after the mode is enabled.
