@@ -1459,3 +1459,33 @@ userspace release routine by over 32 ms. This ordering rules out
 the later software HPD withdrawal as the trigger for those messages.
 The observations leave the hardware cause open. Keep teardown
 diagnostics separate from errors during active video.
+
+### For Humans — stream reuse on the same boot
+
+After release a new domain and both new router objects appeared.
+A fresh observer captured 3098 of 3098 trace records. The same
+crossbar output acquired the original stream again. Each attachment
+had a single software HPD request. All four maximum rate replies
+agreed and the transmitter accepted HBR3 on four lanes again. The
+USB4 link ran at two 20 Gb/s lanes per direction. Ingress traffic
+increased and DRM reported a good link through hotplug and scanout.
+
+The first and only selection on reconnect was 5120x2160 at 71.998 Hz,
+uncompressed RGB10 PQ. Native EDID preceded selection. KMS reported
+type 1 metadata. The earlier temporary desktop color change occurred
+in the same session. A fresh login could make a different selection.
+
+A missing output directory stopped the observer after the KMS check.
+Separate checks of the existing connection confirmed the firmware
+mode and both camera patterns. There was no further activation or
+color request. The camera establishes visible updates only.
+
+One FIFO diagnostic with both clocks reported as zero appeared
+501 ms after the software HPD call returned, 2 ms before the receiver
+capability completion message. The first firmware mode report was
+1963 ms after that diagnostic. No further FIFO message appeared
+during the video check. The hint reply to rate query interval was
+2.442 ms, close to the first attachment's 2.498 ms.
+
+This exercises release and reuse on one route. Simultaneous
+outputs and the connector-based PHY lookup remain separate tests.
