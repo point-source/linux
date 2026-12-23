@@ -475,8 +475,8 @@ static int dptxport_call_set_link_rate(struct apple_epic_service *service,
 	struct dptx_port *dptx = service->cookie;
 	const struct dptxport_apcall_link_rate *request = data;
 	struct dptxport_apcall_link_rate *reply = reply_;
-	u32 link_rate, phy_link_rate;
-	bool phy_set_rate = false;
+	union phy_configure_opts opts = dptx->phy_ops;
+	u32 link_rate;
 	int ret;
 
 	if (reply_size < sizeof(*reply) || data_size < sizeof(*request)) {
@@ -488,65 +488,52 @@ static int dptxport_call_set_link_rate(struct apple_epic_service *service,
 	trace_dptxport_call_set_link_rate(dptx, link_rate);
 
 	switch (link_rate) {
-	case LINK_RATE_RBR:
-		phy_link_rate = 1620;
-		phy_set_rate = true;
-		break;
-	case LINK_RATE_HBR:
-		phy_link_rate = 2700;
-		phy_set_rate = true;
-		break;
-	case LINK_RATE_HBR2:
-		phy_link_rate = 5400;
-		phy_set_rate = true;
-		break;
-	case LINK_RATE_HBR3:
-		phy_link_rate = 8100;
-		phy_set_rate = true;
-		break;
 	case 0:
-		phy_link_rate = 0;
-		phy_set_rate = true;
+	case LINK_RATE_RBR:
+	case LINK_RATE_HBR:
+	case LINK_RATE_HBR2:
+	case LINK_RATE_HBR3:
 		break;
 	default:
 		dev_err(service->ep->dcp->dev,
 			"DPTXPort: Unsupported link rate 0x%x requested\n",
 			link_rate);
-		link_rate = 0;
-		phy_set_rate = false;
-		break;
+		goto reject;
 	}
 
-	if (phy_set_rate) {
-		dptx->phy_ops.dp.link_rate = phy_link_rate;
-		dptx->phy_ops.dp.set_rate = 1;
-
-		if (dptx->atcphy && !dptx_bypass_phy) {
-			ret = phy_configure(dptx->atcphy, &dptx->phy_ops);
-			if (ret) {
-				dev_warn(service->ep->dcp->dev,
-					 "DPTXPort: PHY link rate %u failed: %d\n",
-					 phy_link_rate, ret);
-				dptxport_reset_link(service);
-				reply->retcode = cpu_to_le32(link_rate ? 1 : 0);
-				reply->link_rate = cpu_to_le32(0);
-				if (!link_rate)
-					dptx->link_rate = dptx->pending_link_rate = 0;
-				return 0;
-			}
+	/* Legacy DP link rate codes are in units of 270 Mb/s. */
+	opts.dp.link_rate = link_rate * 270;
+	opts.dp.set_rate = 1;
+	if (dptx->atcphy && !dptx_bypass_phy) {
+		ret = phy_configure(dptx->atcphy, &opts);
+		if (ret) {
+			dev_warn(service->ep->dcp->dev,
+				 "DPTXPort: PHY link rate %u failed: %d\n",
+				 opts.dp.link_rate, ret);
+			goto reject;
 		}
-
-		//if (dptx->phy_ops.dp.set_rate)
-		dptx->link_rate = dptx->pending_link_rate = link_rate;
-
 	}
 
+	/* A later lane change must not repeat the rate request. */
+	dptx->phy_ops.dp.link_rate = opts.dp.link_rate;
+	dptx->link_rate = link_rate;
 	scoped_guard(spinlock_irqsave, &service->ep->dcp->lg_hpd_lock)
 		dptx->active_link.rate = link_rate;
 
 	reply->retcode = cpu_to_le32(0);
 	reply->link_rate = cpu_to_le32(link_rate);
 
+	return 0;
+
+reject:
+	dptxport_reset_link(service);
+	/* Keep a zero-rate disconnect idempotent even if the PHY is off. */
+	if (!link_rate) {
+		dptx->phy_ops.dp.link_rate = 0;
+		dptx->link_rate = 0;
+	}
+	reply->retcode = cpu_to_le32(link_rate ? 1 : 0);
+	reply->link_rate = cpu_to_le32(0);
 	return 0;
 }
 
