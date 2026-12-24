@@ -879,6 +879,9 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 	/* Only the first input (adapter 5) is supported by this PHY path. */
 	route->connector = of_fwnode_handle(no_free_ptr(connector));
 	route->input = 0;
+	/* apple_dp_read_link() accepts only four-lane HBR2 and HBR3. */
+	route->max_rate = anhi->dp_source.hbr3 ? 8100 : 5400;
+	route->max_lanes = 4;
 	return 0;
 }
 

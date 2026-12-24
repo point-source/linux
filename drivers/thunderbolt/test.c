@@ -1848,6 +1848,8 @@ static int tb_test_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 	if (!ret) {
 		route->connector = NULL;
 		route->input = 1;
+		route->max_rate = 8100;
+		route->max_lanes = 4;
 	}
 	return ret;
 }
@@ -1977,6 +1979,8 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	source->prepare_error = -EIO;
 	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -EIO);
 	KUNIT_EXPECT_EQ(test, route.input, 0);
+	KUNIT_EXPECT_EQ(test, route.max_rate, 0);
+	KUNIT_EXPECT_EQ(test, route.max_lanes, 0);
 	source->prepare_error = 0;
 	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -EALREADY);
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
@@ -1992,6 +1996,8 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	first = source->state.cookie;
 	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), 0);
 	KUNIT_EXPECT_EQ(test, route.input, 1);
+	KUNIT_EXPECT_EQ(test, route.max_rate, 8100);
+	KUNIT_EXPECT_EQ(test, route.max_lanes, 4);
 	KUNIT_EXPECT_TRUE(test, tb_dp_source_is_current(first, &source->loss));
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->reply));
 	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -EBUSY);
@@ -2028,6 +2034,8 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	first = source->state.cookie;
 	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), 0);
 	KUNIT_EXPECT_EQ(test, route.input, 1);
+	KUNIT_EXPECT_EQ(test, route.max_rate, 8100);
+	KUNIT_EXPECT_EQ(test, route.max_lanes, 4);
 	KUNIT_EXPECT_TRUE(test, source->state.consumed);
 	KUNIT_EXPECT_EQ(test, source->prepares, 3);
 	mutex_lock(&tb->lock);

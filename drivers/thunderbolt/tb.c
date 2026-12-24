@@ -657,7 +657,8 @@ static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct
  * tb_dp_source_prepare() - Prepare a host input and subscribe to path loss
  * @id: Nonzero activation ID published by the host
  * @loss: Initialized work dedicated to this activation
- * @route: Host wiring on success. Release its connector with fwnode_handle_put().
+ * @route: Wiring and link limits on success. Release its connector with
+ *         fwnode_handle_put().
  *
  * Called from process context without the domain lock. On success the
  * work may already be queued. Keep it alive until tb_dp_source_unwatch()
