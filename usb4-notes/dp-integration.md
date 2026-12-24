@@ -2419,3 +2419,39 @@ type 1 metadata with zero mastering and content light levels.
 The camera resolved both patterns in both modes. No FIFO, AER or
 DART error was observed. This test cannot rule out brief visual
 defects, establish brightness or validate a different receiver.
+
+### For Humans — starting the stream from the USB4 notification
+
+On build 47 preparation began 853.896 ms after the host published
+the source. The next lab build removes the userspace claim and
+activation from that interval. The driver reuses the existing
+activation and loss paths. Automatic startup is opt-in. The new
+code makes no decisions based on display identity or timing.
+
+At DRM registration the driver looks for a single eligible fixed
+transmitter and checks the native connector graph and shared
+crossbar. An offer for a new input schedules an idle claim and
+one activation. Shutdown drains callbacks before unbinding the
+CRTCs. A failed activation can still require withdrawal. Failed
+withdrawal retains the route. A busy transmitter, including one
+still draining, declines a new offer. There is no pending retry
+when the old scanout later completes. Already-active tunnels
+and automatic startup after an early offer are separate work.
+
+A virtual arm64 guest ran the connection manager with the extracted
+display path, real workqueues, DRM locks and simulated firmware,
+GPIO and mux operations. It passed 64 consecutive attach and loss
+cycles, removal during a blocked display request, firmware errors,
+a native HDMI conflict and failed pre-HPD validation. A separate
+sanitizer harness passed 256 simulated HBR2 and HBR3 cycles, 128
+interruptions across startup and 21 failure cases. These results
+establish software ordering under the tested conditions. Physical
+speedup, a lower-rate sink and the intermittent artifacts on the
+other receiver remain unverified.
+
+The bench observer will require one offer through HPD with zero
+userspace transmitter commands, native EDID before first modeset
+and matching ownership until removal. Compare source to preparation
+separately from HPD to first modeset. The latter includes firmware,
+the AV service and desktop scheduling. A shorter first interval
+alone cannot establish a faster visible picture.
