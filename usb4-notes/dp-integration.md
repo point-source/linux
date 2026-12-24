@@ -2294,3 +2294,42 @@ time to HPD separately from the intervals to the AV announcement,
 first display properties and first modeset. On build 45 the AV
 announcement preceded the first properties by about 1.58 seconds.
 The cause of that interval is still open.
+
+### For Humans — direct hardware result on build 46
+
+One activation took 7.93 ms. All eleven traced entries, from host
+preparation through receiver validation and HPD, occurred in order
+within that call. The source, display claim and kernel mux owner
+matched. HPD was asserted once.
+
+| Time from preparation entry (ms) | Build 45 | Build 46 |
+| --- | ---: | ---: |
+| Mux try-select | 1.294 | 1.029 |
+| Request display | 2.520 | 2.247 |
+| Revalidate in connection manager | separate checks | 5.660 |
+| HPD assertion | 84.834 | 7.054 |
+| AV service init | 606.340 | 528.282 |
+| First property transfer | 2190.838 | 2116.619 |
+| First atomic modeset | 2324.863 | 2238.813 |
+
+These single trials measure the activation path. On build 46 the
+instrumentation took 1.872 seconds to set up before preparation.
+There were 35 short receiver read timeouts before HPD and six after
+it. The manager reported completion 504 ms after HPD. The AV service
+appeared at 521 ms. Another 1456 ms elapsed before the first group 0
+command 21. Moving the HPD check into the kernel removed most of the
+request-to-HPD gap. The two longer downstream intervals remain.
+
+The first selection was uncompressed RGB10 SDR at 5120×2160
+and 71.998 Hz. A temporary change to BT.2100 PQ with type 1
+metadata preserved that timing. The camera distinguished both
+patterns in each mode. The native EDID had three valid blocks.
+The link used HBR3 ×4 over two 20 Gb/s USB4 lanes each way.
+No FIFO, AER or DART errors were observed. The pattern test
+does not measure peak brightness or exclude brief artifacts.
+
+On removal the loss worker called HPD low once, 3 microseconds
+after entry and 520.503 ms before explicit cleanup. DCP hotplug
+work preceded atomic disable by 2979.250 ms. The matching final
+release deselected the mux once, 59.060 ms after disable began.
+All claims cleared and all nine observed power domains suspended.
