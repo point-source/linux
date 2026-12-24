@@ -236,3 +236,22 @@ and lockdep on arm64 virt. An additional four mux tests from the
 DP integration lab passed in the same guest. The host, PHY, USB4 and
 mux drivers also built as modules. This checks the host side of the
 interface. The guest has no physical display controller or DP link.
+
+### For Humans — rechecking the receiver before HPD
+
+The source consumer can revalidate a prepared input after a
+sleeping display request. The connection manager looks up the
+same activation and loss subscription under the domain lock.
+Completed, canceled or invalid paths fail the check. The host
+rechecks its active power links, both adapters, video hop,
+four-lane rate and the pending receiver. This path only reads
+configuration and never repeats preparation. The caller must
+still handle loss after the check returns.
+
+The arm64 guest passed 51 Thunderbolt tests and four crossbar
+tests with KASAN and lockdep. Module builds passed. An additional
+local harness exercised the host validation functions with 8,223
+synthetic cases covering link rates, lane counts, video hop IDs,
+inactive domains, adapter state, invalid offsets, transport
+errors and receiver completion. Physical behavior remains to be
+verified on the lab platform.
