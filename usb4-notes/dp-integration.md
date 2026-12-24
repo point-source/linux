@@ -1815,3 +1815,54 @@ release with the global PHY diagnostic still off. The host cannot
 attribute a firmware transfer that begins entirely after a transition
 to an earlier request without additional evidence. Rapid reuse and
 simultaneous displays remain unverified on hardware.
+
+### For Humans — two transmitter claims on build 41
+
+Two consecutive direct attachments and releases succeeded on one
+boot with the global PHY bypass off and the diagnostic cap at 30.
+The display cable stayed in place. Cycling monitor power caused
+real USB4 removal and rediscovery. Each display test used a new
+observer, attachment generation and transmitter claim.
+
+At boot with monitor power off, Linux had registered a Type-C
+partner without Power Delivery. All nine controller and PHY power
+domains were suspended and there was no USB4 domain. A separate
+passive check observed partner replacement, a PD contract and a
+direct USB4 display on power-up. Power-off removed the partner and
+domain. That check did not request video. Its configuration trace
+overran, so only the separate device observations are used here.
+
+| Direct test | First attachment | Reconnect |
+| --- | ---: | ---: |
+| Configuration records retained | 2934/2934 | 2904/2904 |
+| First selection | RGB10 SDR | RGB10 PQ |
+| Timing enumeration after HPD entry, ms | 2170.279 | 2201.596 |
+| First atomic modeset after HPD entry, ms | 2236.141 | 2263.482 |
+| Crossbar idle after switch loss, ms | 4007.126 | 4403.851 |
+
+Both selected uncompressed 5120×2160 at 71.998 Hz, HBR3 ×4, with
+two 20 Gb/s USB4 lanes in each direction. The three native EDID
+blocks passed checksum checks. The first attachment used a separate
+temporary desktop color change to BT.2100 PQ at identical timing.
+The reconnect inherited this session choice. There was no second
+color request on reconnect. DRM reported type 1 PQ metadata and
+a good link. Optical patterns confirmed picture changes in SDR and
+PQ, without measuring luminance or certifying HDR reproduction.
+
+Each withdrawal cleared 384 EDID bytes, released the transmitter,
+left four crossbars idle and returned nine power domains to suspend.
+No AER or DART error was seen. No FIFO warning was observed during
+steady video. One occurred 477.893 ms after the first switch loss,
+1.586 ms after the control-channel stop log. On reconnect one
+zero-clock FIFO warning appeared 501.074 ms after HPD returned,
+before the first mode. There was none on the second withdrawal.
+
+A filtered function trace of the second removal put entry to the
+Apple source callback 472.435 ms before control-channel stop entry
+and 514.281 ms before the software HPD call. Atomic disable followed
+the DCP hotplug worker by 3723.464 ms. These are entry intervals
+within one trace. The function names do not carry object IDs.
+
+The source callback is a candidate for queueing earlier withdrawal
+outside the domain lock. Keep the reservation until disable completes.
+Neither cycle tested overlapping attachments or simultaneous outputs.
