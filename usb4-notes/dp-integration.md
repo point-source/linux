@@ -2220,3 +2220,47 @@ between mux selection and the display request. Retain the independent
 checks for receiver readiness, first mode, native EDID, visible RGB10
 and PQ output, and both stages of removal. Timing on one route cannot
 establish a general performance improvement.
+
+### For Humans — direct hardware result on build 45
+
+The scoped start succeeded on the first activation. The source and
+transmitter owner matched. Only the kernel held the crossbar. One
+validation and one connection followed selection, with the display
+request next and HPD sent separately after readiness checks.
+
+| Function entry from the start of preparation (ms) | Build 44 | Build 45 |
+| --- | ---: | ---: |
+| Host preparation | 0.002 | 0.002 |
+| Crossbar lookup | 2.361 | 1.284 |
+| Mux try-select | 2.392 | 1.294 |
+| Request helper | untraced | 1.318 |
+| Validate target | untraced | 1.319 |
+| Connect target | untraced | 1.938 |
+| Request display | 34.261 | 2.520 |
+| HPD assertion | 77.274 | 84.834 |
+| AV service init | 598.664 | 606.340 |
+| First property transfer | 2184.805 | 2190.838 |
+| First atomic modeset | 2324.929 | 2324.863 |
+
+The interval from mux selection to request fell from 31.869 to
+1.226 ms. Most of the intervening checks still ran in the test
+harness after the reply. The gap from reply to the HPD write grew
+from 39.329 to 78.748 ms. The timing of the first modeset was
+effectively unchanged. These are individual trials. Trace setup
+and preflight precede the time origin.
+
+The first mode was uncompressed 5120×2160 at 71.998 Hz in RGB10
+SDR. A single temporary desktop color change selected BT.2100 PQ
+at the same timing. KMS reported type 1 metadata. The camera
+distinguished both patterns in each mode. The native EDID had
+three valid blocks. USB4 ran two 20 Gb/s lanes each way and the
+negotiated display link was HBR3 ×4. No FIFO, AER or DART error
+was observed. Peak luminance and brief display defects remain
+outside this check.
+
+Upon unplug the loss worker entered 3 microseconds before the
+single HPD withdrawal call, which preceded normal cleanup by
+521.119 ms. The first atomic disable followed DCP hotplug work by
+3456.704 ms. The matching release deselected the mux once,
+83.883 ms after disable began. The owner cleared and all nine
+observed power domains suspended.
