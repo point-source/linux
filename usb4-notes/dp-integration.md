@@ -2455,3 +2455,47 @@ and matching ownership until removal. Compare source to preparation
 separately from HPD to first modeset. The latter includes firmware,
 the AV service and desktop scheduling. A shorter first interval
 alone cannot establish a faster visible picture.
+
+### For Humans — reconnecting before the old CRTC is disabled
+
+This topic starts at the build 48 source and contains an offline
+follow-up. The staged build 48 does not contain this change.
+
+The build 47 measurement left a 3.4 second interval between
+hotplug and atomic disable. Test the order of events without
+depending on any particular interval. In an arm64 guest, connect
+a second source at each of these boundaries and keep it present.
+
+| Arrival relative to the old output | Prior worker | Shared worker |
+|---|---|---|
+| After withdrawal, connector still marked connected | Missed | Waits |
+| After disconnect, CRTC still enabled | Missed | Waits |
+| After disable, hardware completion pending | Missed | Waits |
+| Hardware done, final release notification pending | Missed | Can release and start |
+| Old route released | Starts | Starts |
+
+The first four cases left 64 of 64 replacements unprepared on the
+prior implementation. All 16 controls after release succeeded.
+The shared worker prepared each replacement exactly once across
+all 80 cases. A separate case held the loss callback until after
+an offer and hardware completion. The old mux stayed selected
+until the callback finished the withdrawal.
+
+An intermediate patch tried to start a saved ID from release while
+new offers could still claim the transmitter directly. Pausing just
+after that claim, disconnecting the saved input and attaching a
+third one lost the third offer. The shared worker passed this
+ordering. The last input started after the stale claim cleared.
+
+The local guest used the connection manager, extracted transmitter
+code, real kernel workqueues and DRM locks with simulated firmware,
+GPIO and mux operations. All 16 combined cases passed under KASAN
+and lockdep, including cancellation, busy HDMI, failed withdrawal,
+failed deselection and unbind. An independent sanitizer harness
+checked 512 reconnect sequences including both rate directions and
+a replacement disappearing before disable. The full Apple display
+driver compiled, as did 19 object configurations.
+
+The prototype retains only the newest pending offer on one shared
+transmitter. It does not implement arbitration between simultaneous
+displays. It has no test result from a physical fast reconnect.
