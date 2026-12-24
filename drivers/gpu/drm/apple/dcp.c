@@ -2898,6 +2898,12 @@ static void dcp_comp_unbind(struct device *dev, struct device *main, void *data)
 	if (dcp->shmem && !dcp_retirement_is_retired(dcp))
 		iomfb_shutdown(dcp);
 
+	/* Unbind can bypass normal claim release. Wait for firmware shutdown. */
+	scoped_guard(mutex, &dcp->hpd_mutex) {
+		if (dptxep_release_route(dcp))
+			dev_warn(dev, "failed to disconnect tunneled display route\n");
+	}
+
 	if (dcp->piodma) {
 		dcp->iommu_dom = NULL;
 		of_platform_device_destroy(&dcp->piodma->dev, NULL);

@@ -86,6 +86,7 @@ void iomfb_recv_msg(struct apple_dcp *dcp, u64 message);
 int systemep_init(struct apple_dcp *dcp);
 int dptxep_init(struct apple_dcp *dcp);
 void dptxep_remove_test(struct apple_dcp *dcp);
+int dptxep_release_route(struct apple_dcp *dcp);
 int ibootep_init(struct apple_dcp *dcp);
 int ibootep_set_surface(struct apple_dcp *dcp, dma_addr_t iova, u32 stride,
 			u32 width, u32 height, u32 drm_format);

@@ -7,7 +7,10 @@
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
 #include <linux/moduleparam.h>
+#include <linux/mux/apple-display-crossbar.h>
+#include <linux/mux/consumer.h>
 #include <linux/of.h>
+#include <linux/property.h>
 #include <linux/thunderbolt.h>
 
 #include "afk.h"
@@ -981,13 +984,30 @@ static int dptx_tunnel_withdraw(struct apple_dcp *dcp, struct apple_epic_service
 	return ret;
 }
 
-#ifdef TB_DP_SOURCE_PREPARE
+/* Deselect releases the mux lock even on error. Never repeat it. */
+int dptxep_release_route(struct apple_dcp *dcp)
+{
+	struct mux_control *mux = dcp->tunnel_mux;
+	int ret;
+
+	lockdep_assert_held(&dcp->hpd_mutex);
+	if (IS_ERR_OR_NULL(mux))
+		return PTR_ERR_OR_ZERO(mux);
+
+	ret = mux_control_deselect(mux);
+	mux_control_put(mux);
+	dcp->tunnel_mux = ret ? ERR_PTR(ret) : NULL;
+	return ret;
+}
+
+#if defined(TB_DP_SOURCE_ROUTE) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 static bool dptx_source_current(struct apple_dcp *dcp)
 {
 	struct dptx_loss_watch *watch = dcp->tunnel_watch;
 
 	lockdep_assert_held(&dcp->hpd_mutex);
-	return watch && watch->claim == dcp->tunnel_cookie && !watch->attempted &&
+	return !IS_ERR_OR_NULL(dcp->tunnel_mux) && watch &&
+	       watch->claim == dcp->tunnel_cookie && !watch->attempted &&
 	       tb_dp_source_is_current(watch->source, &watch->work);
 }
 
@@ -1016,11 +1036,15 @@ out:
 
 static int dptx_prepare_source(struct apple_dcp *dcp, u64 id)
 {
+	struct tb_dp_source_route route = {};
 	struct dptx_loss_watch *watch;
+	struct mux_control *mux;
 	int ret;
 
 	lockdep_assert_held(&dcp->hpd_mutex);
-	if (dcp->tunnel_watch || dcp->tunnel_phase != DCP_TUNNEL_CLAIMED ||
+	if (!dcp->xbar)
+		return -EOPNOTSUPP;
+	if (dcp->tunnel_watch || dcp->tunnel_mux || dcp->tunnel_phase != DCP_TUNNEL_CLAIMED ||
 	    dcp->tunnel_port || dcp->hdmi_phy_active || dcp->xbar_selected)
 		return -EBUSY;
 
@@ -1032,12 +1056,32 @@ static int dptx_prepare_source(struct apple_dcp *dcp, u64 id)
 	watch->claim = dcp->tunnel_cookie;
 	watch->source = id;
 	/* A queued unplug must take hpd_mutex before examining this watch. */
-	ret = tb_dp_source_prepare(id, &watch->work);
+	ret = tb_dp_source_prepare(id, &watch->work, &route);
 	if (ret) {
 		kfree(watch);
 		return ret;
 	}
+	/* Even a failed selection must drain the registered work at release. */
 	dcp->tunnel_watch = watch;
+	mux = apple_dpxbar_get_dpin(dcp->xbar, route.connector, route.input);
+	fwnode_handle_put(route.connector);
+	if (IS_ERR(mux))
+		return PTR_ERR(mux);
+
+	if (dcp->xbar_mux_index >= mux_control_states(mux))
+		ret = -EINVAL;
+	else if (!tb_dp_source_is_current(id, &watch->work))
+		ret = -ESTALE;
+	else
+		ret = mux_control_try_select(mux, dcp->xbar_mux_index);
+	if (ret) {
+		mux_control_put(mux);
+		return ret;
+	}
+
+	dcp->tunnel_mux = mux;
+	if (!dptx_source_current(dcp))
+		return dptxep_release_route(dcp) ?: -ESTALE;
 	return 0;
 }
 
@@ -1073,6 +1117,7 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim)
 {
 	struct apple_epic_service *service = dcp->dptxport[0].service;
 	struct drm_crtc_state *state = dcp->crtc->base.state;
+	int ret;
 
 	lockdep_assert_held(&dcp->hpd_mutex);
 
@@ -1091,6 +1136,9 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim)
 		if (dcp->tunnel_phase != DCP_TUNNEL_CLAIMED &&
 		    dcp->tunnel_phase != DCP_TUNNEL_DRAINING)
 			return -EBUSY;
+		ret = dptxep_release_route(dcp);
+		if (ret)
+			return ret;
 		WRITE_ONCE(dcp->tunnel_service, NULL);
 		return 0;
 	}
@@ -1098,7 +1146,7 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim)
 	if (!dcp->hdmi_hpd || dcp->main_display || dcp_typec_managed(dcp) ||
 	    dcp->fw_compat == DCP_FIRMWARE_V_26_6_T8140)
 		return -EOPNOTSUPP;
-	if (dcp->tunnel_service || READ_ONCE(dptx_bypass_phy) ||
+	if (dcp->tunnel_service || dcp->tunnel_mux || READ_ONCE(dptx_bypass_phy) ||
 	    dcp->hdmi_phy_active || dcp->xbar_selected ||
 	    gpiod_get_value_cansleep(dcp->hdmi_hpd) != 0)
 		return -EBUSY;
