@@ -2375,3 +2375,47 @@ Time source publication, preparation, HPD and the first modeset
 separately. On removal, check for one withdrawal, a notification
 after hardware completion, one kernel mux deselection and no
 userspace transmitter command. Hardware results are pending.
+
+### For Humans — direct hardware result on build 47
+
+The kernel released the display route on unplug with no userspace
+transmitter command. The loss worker entered the only HPD withdrawal
+call 4 microseconds after it started. The call succeeded. Two early
+release checks left the route with the existing owner. The desktop
+began disabling the CRTC 3434.524 ms after DCP hotplug work.
+
+The trace then showed the hardware completion helper, the notification
+from the atomic commit tail and a final release worker. That worker
+rechecked the claim and deselected the mux once, 12.573 ms after
+disable began. The owner cleared, the connector was disabled with
+an empty EDID cache and all nine observed power domains suspended.
+This was one physical removal of a direct display.
+
+The startup trace was ready before monitor power. Times below use
+function entries on the same monotonic clock. Source start means
+the connection manager called its new source hook. Cable detection,
+router discovery and the initial path setup precede this point.
+
+| Event | Time from source start (ms) |
+| --- | ---: |
+| Scoped preparation | 853.896 |
+| HPD assertion | 859.715 |
+| Receiver completion callback | 1363.322 |
+| AV service initialization | 1381.319 |
+| First atomic modeset | 3101.025 |
+
+Userspace still inspected the route, claimed the transmitter and
+requested one activation. All eleven entries through HPD fit in that
+call. The interval from preparation to HPD was 5.819 ms. Starting
+directly from the source event could reduce the preceding delay.
+The first modeset still took 2247.129 ms from preparation.
+
+The native three-block EDID passed validation. The host and receiver
+used HBR3 on four lanes, with two 20 Gb/s USB4 lanes each way. Four
+maximum-rate replies agreed with the accepted rate. The initial mode
+was uncompressed 5120×2160 at 71.998 Hz in RGB10 SDR. One temporary
+color change selected BT.2100 PQ at the same timing. KMS reported
+type 1 metadata with zero mastering and content light levels.
+The camera resolved both patterns in both modes. No FIFO, AER or
+DART error was observed. This test cannot rule out brief visual
+defects, establish brightness or validate a different receiver.
