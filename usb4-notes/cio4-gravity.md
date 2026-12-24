@@ -61,13 +61,27 @@ including when domain removal leaves a working tunnel programmed.
 Discovery of existing video does not start preparation.
 
 The CIO4 experiment records the cookie for its measured host input.
-The notification itself leaves hardware alone. With dp_lab enabled,
-the existing manual steps are checked against the activation and link
-rate. The additional dp_auto_clock option defaults to off. Enabling it
-lets the kernel perform both stages on the initial preparation request.
-It checks power, route, adapter state, receiver state and rate again
-before programming the clock. Separate clock and retry commands are
-rejected in this mode. A failed clock attempt cannot be replayed.
+The notification itself leaves hardware alone. The dp_auto_clock
+option defaults to off. When enabled with dp_lab, it requires a
+consumer to pass the original activation ID to tb_dp_source_prepare()
+along with dedicated work for physical path loss. This replaces the
+unscoped preparation write in automatic mode. A standalone build
+without a consumer will not start the clock automatically.
+
+The connection manager takes a reference to the domain, drops the
+source list lock, takes the domain lock and looks up the ID again.
+Only the original tunnel with active paths and a pending receiver
+can reach the host hook. The hook checks power, route, both adapters,
+receiver state and rate again before programming the clock. Starting
+the hook consumes this activation, even on failure.
+
+The connection manager attaches the work before releasing the domain
+lock on success. Removal of the corresponding path queues it once.
+Suspend, shutdown and unrelated removals must not withdraw live
+video. The consumer checks its subscription between firmware calls.
+That check is a snapshot. Loss can race a call in progress, so the
+consumer must serialize withdrawal with the result of the call.
+Detach with tb_dp_source_unwatch() outside locks needed by the work.
 
 Initial preparation leaves the input event and status words untouched.
 The previous lab sequence sampled both words and wrote both back.
@@ -78,20 +92,18 @@ read and wrote both words for every pair. Afterward it accessed neither.
 This tests software access order only. The effect on real receiver
 negotiation remains unmeasured.
 
-This is an intermediate step. The first request and the crossbar,
-display firmware and HPD sequence still need an external coordinator.
-The legacy split interface cannot identify a stale userspace command
-issued after another client has already prepared the replacement link.
-A future firmware worker must keep the cookie captured at dispatch and
-validate it on return. Firmware waits must stay outside the domain lock.
+The first request and the crossbar, display firmware and HPD sequence
+still need an external coordinator. Manual split preparation remains
+a lab diagnostic with no caller-supplied activation ID. Firmware waits
+must stay outside the domain lock.
 
 ## Controller and stream ownership
 
 The source now receives the original activation ID on stop. The
-lifetime test injects an old stop after arming a replacement on the
-same input. The replacement must complete exactly once. Omitting
-the ID comparison breaks this case. This test checks a potential
-race under simulated reuse. It does not show a physical link failure.
+lifetime test injects an old stop after publishing a replacement on
+the same input. The replacement keeps its ID. Omitting the ID
+comparison breaks this case. This test checks a potential race under
+simulated reuse. It does not show a physical link failure.
 
 The lab resolves a PHY from the ACIO node via the USB-C connector.
 The first link goes from ACIO port 1 to connector port 2. The second
@@ -199,11 +211,12 @@ variants only change machine identification. Built-in and module
 builds passed with the RTKit prerequisites above. The module build
 omits the experimental clock interface.
 
-The source tests simulate a delayed reply during reuse of the same
-input and verify that the replacement can still finish once. They
-also exercise rate changes and duplicate requests. The virt run
-passed with KASAN and lockdep enabled. Removing either the cookie
-check or the rate check failed the corresponding test in isolation.
+A fresh virt run with the scoped preparation changes passed all 51
+tests with KASAN and lockdep enabled. The source tests reject a stale
+request after input reuse, invalid paths, a completed receiver and
+a canceled receiver. They also check a failed hook, unsubscribe,
+rate changes, duplicate requests and delivery of a single unplug.
+The built-in and module configurations both compiled.
 
 QEMU does not model CIO4, the physical DP clock, Thunderbolt traffic
 or a monitor. A live test still needs direct and docked paths, unplug,
