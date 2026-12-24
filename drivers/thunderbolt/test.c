@@ -35,16 +35,14 @@ static void kunit_ida_init(struct kunit *test, struct ida *ida)
 	kunit_alloc_resource(test, __ida_init, __ida_destroy, GFP_KERNEL, ida);
 }
 
-static void tb_test_switch_release(struct device *dev)
+static void tb_test_device_release(struct device *dev)
 {
 	/* The memory is owned by KUnit, nothing to do here */
 }
 
-static void tb_test_switch_put(void *data)
+static void tb_test_device_put(void *data)
 {
-	struct tb_switch *sw = data;
-
-	put_device(&sw->dev);
+	put_device(data);
 }
 
 static struct tb_switch *alloc_switch(struct kunit *test, u64 route,
@@ -62,9 +60,9 @@ static struct tb_switch *alloc_switch(struct kunit *test, u64 route,
 	 * HopID allocations take a reference to their routers and those devices
 	 * have to be initialized for that to work.
 	 */
-	sw->dev.release = tb_test_switch_release;
+	sw->dev.release = tb_test_device_release;
 	device_initialize(&sw->dev);
-	if (kunit_add_action_or_reset(test, tb_test_switch_put, sw))
+	if (kunit_add_action_or_reset(test, tb_test_device_put, &sw->dev))
 		return NULL;
 
 	sw->config.upstream_port_number = upstream_port;
@@ -1796,7 +1794,8 @@ struct tb_test_dp_source {
 	struct work_struct loss;
 	unsigned int losses;
 	struct work_struct reply;
-	struct tb *tb;
+	unsigned int prepares;
+	int prepare_error;
 	u64 reply_cookie;
 	int result;
 	unsigned int starts;
@@ -1827,13 +1826,26 @@ static void tb_test_dp_source_reply(struct work_struct *work)
 {
 	struct tb_test_dp_source *source = container_of(work, typeof(*source), reply);
 
-	mutex_lock(&source->tb->lock);
-	source->result = apple_dp_source_clock(&source->state, source->reply_cookie, true);
-	mutex_unlock(&source->tb->lock);
+	source->result = tb_dp_source_prepare(source->reply_cookie, &source->loss);
+}
+
+static int tb_test_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie)
+{
+	struct tb_test_dp_source *source = container_of(nhi, typeof(*source), nhi);
+	int ret;
+
+	source->prepares++;
+	if (port != source->port)
+		return -EINVAL;
+	ret = apple_dp_source_begin(&source->state, cookie, true);
+	if (ret || source->prepare_error)
+		return ret ?: source->prepare_error;
+	return apple_dp_source_clock(&source->state, cookie, true);
 }
 
 static const struct tb_nhi_ops tb_test_dp_source_ops = {
 	.dp_source = tb_test_dp_source_notify,
+	.dp_prepare = tb_test_dp_source_prepare,
 };
 
 static void tb_test_dp_source_lifetime(struct kunit *test)
@@ -1854,8 +1866,10 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	KUNIT_ASSERT_NOT_NULL(test, tb);
 	source = kunit_kzalloc(test, sizeof(*source), GFP_KERNEL);
 	KUNIT_ASSERT_NOT_NULL(test, source);
+	tb->dev.release = tb_test_device_release;
+	device_initialize(&tb->dev);
+	KUNIT_ASSERT_EQ(test, kunit_add_action_or_reset(test, tb_test_device_put, &tb->dev), 0);
 	tb->nhi = &source->nhi;
-	source->tb = tb;
 	INIT_WORK(&source->loss, tb_test_dp_source_loss);
 	INIT_WORK(&source->reply, tb_test_dp_source_reply);
 
@@ -1890,24 +1904,34 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, source->port, in->port);
 	KUNIT_EXPECT_EQ(test, source->starts, 1);
 
-	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source->state, first, true), 0);
+	mutex_unlock(&tb->lock);
+
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(0, &source->loss), -EINVAL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, NULL), -EINVAL);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
+	tunnel->paths[0]->activated = false;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), -ENOLINK);
+	tunnel->paths[0]->activated = true;
+	tunnel->dprx_canceled = true;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), -ENOLINK);
+	tunnel->dprx_canceled = false;
+	tunnel->state = TB_TUNNEL_ACTIVE;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), -ENOLINK);
+	tunnel->state = TB_TUNNEL_ACTIVATING;
+	KUNIT_EXPECT_EQ(test, source->prepares, 0);
+
+	/* Replacing the tunnel must invalidate even a pending reply. */
+	mutex_lock(&tb->lock);
 	source->reply_cookie = first;
 	schedule_work(&source->reply);
-
-	KUNIT_EXPECT_EQ(test, tb_dp_source_watch(first, &source->loss), 0);
-	KUNIT_EXPECT_EQ(test, tb_dp_source_watch(first, &source->loss), -EBUSY);
-
-	/* Cancel before the source answers, then reuse the very same route. */
 	tb_dp_source_stop(tunnel, false);
 	tb_dp_source_stop(tunnel, false);
 	KUNIT_EXPECT_EQ(test, source->state.cookie, 0);
 	KUNIT_EXPECT_EQ(test, source->stops, 1);
-	KUNIT_EXPECT_EQ(test, tb_dp_source_watch(first, &source->loss), -ESTALE);
 	tb_dp_source_start(tunnel);
 	KUNIT_EXPECT_NE(test, source->state.cookie, first);
 	KUNIT_EXPECT_NE(test, source->state.cookie, 0);
 	KUNIT_EXPECT_EQ(test, source->starts, 2);
-	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source->state, source->state.cookie, true), 0);
 
 	/* A late stop for the same input must preserve the new activation. */
 	old.tb = tb;
@@ -1917,30 +1941,58 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	tb_dp_source_stop(&old, true);
 	KUNIT_EXPECT_EQ(test, old.dp_source_id, 0);
 	KUNIT_EXPECT_EQ(test, source->state.cookie, tunnel->dp_source_id);
-	KUNIT_EXPECT_TRUE(test, source->state.armed);
 	mutex_unlock(&tb->lock);
 	flush_work(&source->reply);
-	mutex_lock(&tb->lock);
-
-	tb_dp_source_unwatch(first, &source->loss);
-	KUNIT_EXPECT_EQ(test, source->losses, 0);
-	KUNIT_EXPECT_EQ(test, tb_dp_source_watch(source->state.cookie, &source->loss), 0);
-
-	/* The first reply must not consume the new source's preparation. */
 	KUNIT_EXPECT_EQ(test, source->result, -ESTALE);
-	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source->state, source->state.cookie, true), 0);
-	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source->state, source->state.cookie, true),
-			-EALREADY);
+	KUNIT_EXPECT_EQ(test, source->prepares, 0);
+	KUNIT_EXPECT_FALSE(test, source->state.armed);
 
-	tunnel->state = TB_TUNNEL_ACTIVE;
+	/* The hook may have failed after touching hardware. Never replay. */
 	first = source->state.cookie;
+	source->prepare_error = -EIO;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), -EIO);
+	source->prepare_error = 0;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), -EALREADY);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
+	KUNIT_EXPECT_EQ(test, source->prepares, 1);
+	mutex_lock(&tb->lock);
+	tb_dp_source_stop(tunnel, true);
+	tb_dp_source_start(tunnel);
+	mutex_unlock(&tb->lock);
+	flush_work(&source->loss);
+	KUNIT_EXPECT_EQ(test, source->losses, 0);
+
+	/* Unsubscribe cannot re-enable preparation on a live source. */
+	first = source->state.cookie;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), 0);
+	KUNIT_EXPECT_TRUE(test, tb_dp_source_is_current(first, &source->loss));
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->reply));
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), -EBUSY);
+	tb_dp_source_unwatch(first, &source->loss);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), -EALREADY);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
+	mutex_lock(&tb->lock);
+	tb_dp_source_stop(tunnel, true);
+	tb_dp_source_start(tunnel);
+	mutex_unlock(&tb->lock);
+	flush_work(&source->loss);
+	KUNIT_EXPECT_EQ(test, source->losses, 0);
+
+	/* A successful activation delivers exactly one physical loss. */
+	first = source->state.cookie;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), 0);
+	KUNIT_EXPECT_TRUE(test, source->state.consumed);
+	KUNIT_EXPECT_EQ(test, source->prepares, 3);
+	mutex_lock(&tb->lock);
+	tunnel->state = TB_TUNNEL_ACTIVE;
 	tb_dp_source_stop(tunnel, true);
 	tb_dp_source_stop(tunnel, true);
-	KUNIT_EXPECT_EQ(test, source->stops, 3);
+	KUNIT_EXPECT_EQ(test, source->stops, 5);
 	KUNIT_EXPECT_EQ(test, source->state.cookie, 0);
 	list_del_init(&tunnel->list);
 	mutex_unlock(&tb->lock);
 	flush_work(&source->loss);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
 	tb_dp_source_unwatch(first, &source->loss);
 	KUNIT_EXPECT_EQ(test, source->losses, 1);
 

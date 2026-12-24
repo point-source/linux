@@ -748,9 +748,10 @@ int tb_configfs_register_group(struct config_group *group);
 void tb_configfs_unregister_group(struct config_group *group);
 #endif
 
-/* Optional work item tied to a single software CM source activation. */
-#define TB_DP_SOURCE_WATCH
-int tb_dp_source_watch(u64 id, struct work_struct *loss);
+/* Optional preparation tied to a single software CM source activation. */
+#define TB_DP_SOURCE_PREPARE
+int tb_dp_source_prepare(u64 id, struct work_struct *loss);
+bool tb_dp_source_is_current(u64 id, const struct work_struct *loss);
 void tb_dp_source_unwatch(u64 id, struct work_struct *loss);
 
 #else /* CONFIG_USB4 */

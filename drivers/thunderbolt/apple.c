@@ -495,6 +495,8 @@ static bool apple_dp_host(struct device *dev)
 	       !strcmp(dev_name(dev->parent), "389ac0000.cio");
 }
 
+static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie);
+
 static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool active)
 {
 	struct apple_nhi *anhi = nhi_to_anhi(nhi);
@@ -508,6 +510,7 @@ static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool
 static const struct tb_nhi_ops apple_nhi_ops = {
 #if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
 	.dp_source = apple_dp_source_notify,
+	.dp_prepare = apple_dp_source_prepare,
 #endif
 	.request_ring_irq = apple_nhi_request_irq,
 	.release_ring_irq = apple_nhi_release_irq,
@@ -808,6 +811,25 @@ static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step, u64 co
 	return ret;
 }
 
+static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie)
+{
+	struct apple_nhi *anhi = nhi_to_anhi(nhi);
+	int ret;
+
+	lockdep_assert_held(&anhi->tb->lock);
+	if (!dp_auto_clock || port != 5)
+		return -EOPNOTSUPP;
+	if (anhi->dp_source.cookie != cookie)
+		return -ESTALE;
+
+	ret = apple_dp_link(anhi, APPLE_DP_ARM, cookie);
+	if (ret)
+		return ret;
+
+	/* Recheck the route, power, both adapters and rate before clocking. */
+	return apple_dp_link(anhi, APPLE_DP_CLOCK, cookie);
+}
+
 static ssize_t dp_prepare_store(struct device *dev, struct device_attribute *attr,
 				const char *buf, size_t count)
 {
@@ -825,7 +847,8 @@ static ssize_t dp_prepare_store(struct device *dev, struct device_attribute *att
 	else
 		return -EINVAL;
 
-	if (dp_auto_clock && step != APPLE_DP_ARM)
+	/* Automatic preparation requires the activation ID and loss work. */
+	if (dp_auto_clock)
 		return -EOPNOTSUPP;
 
 	/* dev_groups is removed before NHI teardown and ACIO power-off. */
@@ -833,10 +856,6 @@ static ssize_t dp_prepare_store(struct device *dev, struct device_attribute *att
 		return -EBUSY;
 	cookie = anhi->dp_source.cookie;
 	ret = apple_dp_link(anhi, step, cookie);
-
-	/* Recheck the route, power, both adapters and rate before clocking. */
-	if (!ret && step == APPLE_DP_ARM && dp_auto_clock)
-		ret = apple_dp_link(anhi, APPLE_DP_CLOCK, cookie);
 	mutex_unlock(&anhi->tb->lock);
 	if (ret)
 		return ret;

@@ -87,6 +87,9 @@ struct tb_nhi_ring_layout {
  *             set to false when the tunnel stops.
  *             Called with the domain lock held. Do not wait for firmware
  *             or for work which might acquire the domain lock.
+ * @dp_prepare: Prepare this host input for a specific activation. Called
+ *              once with the domain lock held, before receiver negotiation
+ *              completes. Do not enter the display driver from this hook.
  */
 struct tb_nhi_ops {
 	int (*init)(struct tb_nhi *nhi);
@@ -106,6 +109,7 @@ struct tb_nhi_ops {
 	int (*init_interrupts)(struct tb_nhi *nhi);
 	void (*reset_interface)(struct tb_nhi *nhi);
 	void (*dp_source)(struct tb_nhi *nhi, u8 port, u64 cookie, bool active);
+	int (*dp_prepare)(struct tb_nhi *nhi, u8 port, u64 cookie);
 };
 
 /*

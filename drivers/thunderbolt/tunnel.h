@@ -65,6 +65,7 @@ enum tb_tunnel_state {
  * @dp_source_id: Host DP activation cookie, zero if no source was notified
  * @dp_source_node: Active sources protected by the source list mutex
  * @dp_loss: Optional consumer work queued only for a live unplug
+ * @dp_prepare_started: A preparation attempt consumed this activation
  * @dprx_started: DPRX negotiation was started (tb_dp_dprx_start() was called for it)
  * @dprx_canceled: Was DPRX capabilities read poll canceled
  * @dprx_timeout: Deadline for DPRX negotiation or, for indefinite waits,
@@ -106,6 +107,7 @@ struct tb_tunnel {
 	u64 dp_source_id;
 	struct list_head dp_source_node;
 	struct work_struct *dp_loss;
+	bool dp_prepare_started;
 	bool dprx_started;
 	bool dprx_canceled;
 	ktime_t dprx_timeout;

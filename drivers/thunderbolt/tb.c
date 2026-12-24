@@ -90,6 +90,7 @@ struct tb *tb_test_alloc_domain(struct kunit *test, struct tb_switch *root,
 	mutex_init(&tb->lock);
 	tcm = tb_priv(tb);
 	INIT_LIST_HEAD(&tcm->tunnel_list);
+	tcm->hotplug_active = true;
 	*tunnels = &tcm->tunnel_list;
 	return tb;
 }
@@ -579,36 +580,122 @@ struct tb_port *tb_dp_tunnel_output(struct tb *tb, struct tb_port *in)
 static DEFINE_MUTEX(tb_dp_sources_lock);
 static LIST_HEAD(tb_dp_sources);
 
-/**
- * tb_dp_source_watch() - Subscribe to physical path loss for one activation
- * @id: Nonzero ID of the active host source
- * @loss: Initialized, dedicated work owned by the consumer
- *
- * The work may run as soon as the subscription is published. Keep it
- * alive until tb_dp_source_unwatch() returns, even after a disconnect.
- * Return: 0, -ESTALE for a retired ID or -EBUSY for an occupied source.
- */
-int tb_dp_source_watch(u64 id, struct work_struct *loss)
+static struct tb_tunnel *tb_dp_source_find(u64 id)
+{
+	struct tb_tunnel *tunnel;
+
+	lockdep_assert_held(&tb_dp_sources_lock);
+	list_for_each_entry(tunnel, &tb_dp_sources, dp_source_node) {
+		if (tunnel->dp_source_id == id)
+			return tunnel;
+	}
+	return NULL;
+}
+
+/* Pin only the domain while dropping the source lock to take its mutex. */
+static struct tb *tb_dp_source_get_domain(u64 id)
 {
 	struct tb_tunnel *tunnel;
 
 	guard(mutex)(&tb_dp_sources_lock);
-	list_for_each_entry(tunnel, &tb_dp_sources, dp_source_node) {
-		if (tunnel->dp_source_id != id)
-			continue;
+	tunnel = tb_dp_source_find(id);
+	return tunnel ? tb_domain_get(tunnel->tb) : NULL;
+}
+
+static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct *loss)
+{
+	struct tb_cm *tcm = tb_priv(tb);
+	struct tb_tunnel *tunnel;
+	struct tb_nhi *nhi;
+	int ret;
+
+	lockdep_assert_held(&tb->lock);
+	/* The route may have been replaced while waiting for the domain. */
+	scoped_guard(mutex, &tb_dp_sources_lock) {
+		tunnel = tb_dp_source_find(id);
+		if (!tunnel || tunnel->tb != tb)
+			return -ESTALE;
 		if (tunnel->dp_loss)
 			return -EBUSY;
-		tunnel->dp_loss = loss;
-		return 0;
 	}
-	return -ESTALE;
+
+	/* The domain lock now pins the activation through publication. */
+	if (!tcm->hotplug_active)
+		return -EHOSTDOWN;
+	if (tunnel->dp_prepare_started)
+		return -EALREADY;
+	if (tunnel->state != TB_TUNNEL_ACTIVATING || !tunnel->dprx_started ||
+	    tunnel->dprx_canceled || tb_dp_tunnel_output(tb, tunnel->src_port) != tunnel->dst_port)
+		return -ENOLINK;
+
+	nhi = tb->nhi;
+	if (!nhi->ops->dp_prepare)
+		return -EOPNOTSUPP;
+
+	/* Even a failed attempt may have changed the PHY. */
+	tunnel->dp_prepare_started = true;
+	ret = nhi->ops->dp_prepare(nhi, tunnel->src_port->port, id);
+	if (ret)
+		return ret;
+
+	guard(mutex)(&tb_dp_sources_lock);
+	tunnel->dp_loss = loss;
+	return 0;
 }
-EXPORT_SYMBOL_GPL(tb_dp_source_watch);
+
+/**
+ * tb_dp_source_prepare() - Prepare a host input and subscribe to path loss
+ * @id: Nonzero activation ID published by the host
+ * @loss: Initialized work dedicated to this activation
+ *
+ * Called from process context without the domain lock. On success the
+ * work may already be queued. Keep it alive until tb_dp_source_unwatch()
+ * returns, even if the source has since disconnected.
+ *
+ * Return: 0 on success or a negative error code. A retired ID never
+ * selects a replacement tunnel, even on the same pair of adapters.
+ */
+int tb_dp_source_prepare(u64 id, struct work_struct *loss)
+{
+	struct tb *tb;
+	int ret;
+
+	if (!id || !loss)
+		return -EINVAL;
+	tb = tb_dp_source_get_domain(id);
+	if (!tb)
+		return -ESTALE;
+
+	mutex_lock(&tb->lock);
+	ret = tb_dp_source_prepare_locked(tb, id, loss);
+	mutex_unlock(&tb->lock);
+	tb_domain_put(tb);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(tb_dp_source_prepare);
+
+/**
+ * tb_dp_source_is_current() - Check a prepared activation before advancing
+ * @id: ID passed to tb_dp_source_prepare()
+ * @loss: Work passed to tb_dp_source_prepare()
+ *
+ * Return: A snapshot of the subscription. An unplug may still race the
+ * next display operation and queue the loss work.
+ */
+bool tb_dp_source_is_current(u64 id, const struct work_struct *loss)
+{
+	struct tb_tunnel *tunnel;
+
+	guard(mutex)(&tb_dp_sources_lock);
+	tunnel = tb_dp_source_find(id);
+	return tunnel && loss && tunnel->dp_loss == loss;
+}
+EXPORT_SYMBOL_GPL(tb_dp_source_is_current);
 
 /**
  * tb_dp_source_unwatch() - Detach a consumer and drain any queued work
- * @id: ID passed to tb_dp_source_watch()
- * @loss: Work passed to tb_dp_source_watch()
+ * @id: ID passed to tb_dp_source_prepare()
+ * @loss: Work passed to tb_dp_source_prepare()
  *
  * Call without locks needed by the worker. Removal and queueing are
  * serialized so no new callback can be submitted after cancellation.
@@ -618,12 +705,9 @@ void tb_dp_source_unwatch(u64 id, struct work_struct *loss)
 	struct tb_tunnel *tunnel;
 
 	scoped_guard(mutex, &tb_dp_sources_lock) {
-		list_for_each_entry(tunnel, &tb_dp_sources, dp_source_node) {
-			if (tunnel->dp_source_id == id && tunnel->dp_loss == loss) {
-				tunnel->dp_loss = NULL;
-				break;
-			}
-		}
+		tunnel = tb_dp_source_find(id);
+		if (tunnel && tunnel->dp_loss == loss)
+			tunnel->dp_loss = NULL;
 	}
 	cancel_work_sync(loss);
 }
@@ -648,6 +732,7 @@ void tb_dp_source_start(struct tb_tunnel *tunnel)
 	    tb_dp_tunnel_output(tb, in) != tunnel->dst_port)
 		return;
 
+	tunnel->dp_prepare_started = false;
 	tunnel->dp_source_id = atomic64_inc_return(&next_id);
 	scoped_guard(mutex, &tb_dp_sources_lock)
 		list_add_tail(&tunnel->dp_source_node, &tb_dp_sources);
