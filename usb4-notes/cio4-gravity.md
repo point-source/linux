@@ -255,3 +255,22 @@ synthetic cases covering link rates, lane counts, video hop IDs,
 inactive domains, adapter state, invalid offsets, transport
 errors and receiver completion. Physical behavior remains to be
 verified on the lab platform.
+
+### For Humans — reporting prepared link limits
+
+The host returns the maximum per-lane signaling rate in Mb/s
+and lane count for the prepared DP input. The display driver
+needs both values before advertising transmitter capabilities.
+They apply to this activation only. The negotiated stream can
+use a lower rate. A failed preparation publishes no usable route.
+
+The current CIO4 path accepts HBR2 or HBR3 on four lanes. The
+pre-HPD check still compares both adapters with the prepared
+input. This change does not expand that set of host configurations.
+
+The updated source lifetime test checks delivery of both fields.
+All 51 Thunderbolt tests and four companion mux tests passed in
+an arm64 guest with KASAN and lockdep. The built-in and modular
+configurations compiled. A separate host harness exercised 96
+preparation cases, including clock and transport errors. Physical
+testing of a lower-rate receiver remains open.
