@@ -1912,3 +1912,38 @@ release IDs, so that case returns EBUSY. The current claim survived.
 Revalidate ownership before retrying a busy release. These checks
 cover the existing guards independently. They do not exercise an
 integrated worker, parallel execution or real firmware.
+
+### For Developers — build 42 withdrawal experiment
+
+The companion Thunderbolt change on usb4/cio4-dp-gravity-lab
+(3e1a84b56940) gives each live source an optional work item. The
+lab client on usb4/dp-integration-lab (7c6fe28acab8) can now bind
+one source activation to an existing transmitter claim after video
+has been confirmed. The lab controller supplies the association.
+Automatic route discovery and arbitration remain open work.
+
+Only a live switch unplug through a port on the invalidated path
+queues the work. Domain shutdown, suspend cleanup and other source
+retirements remove the subscription silently. The worker checks the
+current claim and port again under display locks. Cleanup and the
+worker share a single withdrawal result. A failed firmware request
+keeps ownership and requires investigation. The existing hotplug
+observer still handles route cleanup and the final claim release.
+
+The private build linked both halves with the previous configuration.
+The Thunderbolt KUnit objects compiled separately with test support
+enabled. KUnit has not run on the target. A host harness compiled
+the watch, source lifetime and display command functions with stubbed
+I/O and pthread workers under address and undefined behavior sanitizers.
+It passed 5,305 checks with 512 replacements and an injected failed
+withdrawal. A separate run exercised 256 concurrent source loss and
+consumer removal races. These simulations cannot validate kernel
+workqueue scheduling, suspend ordering or firmware behavior.
+
+For the first hardware trial, verify the same activation before
+preparation and after video, subscribe once, then observe removal.
+Require one firmware HPD call after worker entry and before ordinary
+cleanup, a successful reply, and eventual disable and release. Measure
+against control-channel stop separately from the delay to atomic
+disable. A successful fallback alone cannot establish an improvement.
+No build 42 hardware result is available yet.
