@@ -1866,3 +1866,34 @@ within one trace. The function names do not carry object IDs.
 The source callback is a candidate for queueing earlier withdrawal
 outside the domain lock. Keep the reservation until disable completes.
 Neither cycle tested overlapping attachments or simultaneous outputs.
+
+### For Developers — separating switch loss from source retirement
+
+On the second removal 469.915 ms elapsed from the Apple source
+callback to Type-C partner unregister. Control-channel stop followed
+2.520 ms later and the HPD call another 41.846 ms later. Most of
+the measured 514 ms interval precedes partner unregister. Speeding
+up the existing watcher after domain removal would miss that part.
+The separate 3723 ms wait for atomic disable would still need its
+own measurement. Neither interval establishes a FIFO fault cause.
+
+In the lab tree, tb_handle_hotplug marks the remote switch unplugged
+before tb_free_invalid_tunnels checks paths. This is a place to
+identify loss of a particular route. The common tb_dp_source_stop
+callback alone lacks that information. The same callback runs on
+DP resource loss, failed bandwidth reads and suspend teardown.
+tb_stop even retires the source for an active tunnel it leaves intact.
+
+For a first experiment, record switch loss for the affected source
+under the domain lock. Keep other retirement reasons separate. Pair
+the connection manager activation ID with the transmitter claim
+when binding the route. The two counters have independent origins.
+Copy IDs into work queued outside the critical path, without retaining
+a borrowed port pointer. Revalidate the pair before lowering HPD.
+A late event for a previous route must leave its successor alone.
+Keep the transmitter reserved through disconnect and DRM hw_done.
+
+Before a live change, exercise duplicate loss, stale work after
+replacement, suspend and shutdown with a retained tunnel. Compare
+the matched loss time, HPD call and disable completion separately
+on the next instrumented test.
