@@ -1993,3 +1993,51 @@ predict total release time or establish that FIFO errors are resolved.
 The source lifetime and rate tests passed in a 50-test Thunderbolt
 KUnit run on a four-CPU emulated arm64 machine with lock checking.
 The guest exercises the connection manager independently of the Mac.
+
+### For Humans — preparing the original activation on build 43
+
+Build 42 read the host activation ID before preparation, then sent
+a separate request that sampled the current ID inside the driver.
+A replacement in that interval could select the wrong tunnel. A
+later ID check could detect the change only after the PHY operation.
+Subscription to loss also happened after the video checks. This is
+a race identified by inspection. No physical failure has been
+attributed to it.
+
+The new lab command pairs the claimed transmitter with the original
+activation before the crossbar is selected. The companion Thunderbolt
+change in usb4/cio4-dp-gravity-lab resolves that ID again under the
+domain lock. A successful preparation installs loss work before
+the lock is released. The scoped test requires both changes.
+No monitor identity, timing or link-rate policy selects this path.
+
+The display driver checks the subscription before validation, connect,
+request and HPD assertion. It holds the display lifecycle and HPD
+locks while advancing. A firmware request can still be in progress at
+unplug. Withdrawal waits for that result without holding a Thunderbolt
+lock. If the request succeeded and HPD was never asserted, withdrawal
+releases the display request. The active path still withdraws HPD once.
+A failed withdrawal keeps the claim and returns the same error to
+later cleanup. The normal path waits for scanout disable and hardware
+completion before releasing the claim.
+
+A local harness compiled the source and transmitter functions with
+stubbed I/O and pthread workers under address and undefined behavior
+sanitizers. It passed 5,623 command checks. The scenarios included
+64 forced replacements between the domain reference and lock,
+physical loss before validation and inside each firmware operation,
+512 replacement cycles and 256 concurrent removal races. The stale
+requests never entered the simulated PHY hook. Injection of a failed
+HPD withdrawal and a failed pre-HPD release retained ownership without
+a second firmware call.
+
+The private kernel built with the previous configuration. An arm64
+guest with lock checking passed all 50 Thunderbolt tests. The
+standalone Gravity CIO4 tree passed 51 with KASAN and lock checking.
+Neither guest exercises the physical link or Apple display firmware.
+
+For the next direct hardware test, require a single connection manager
+preparation, host preparation, display request and HPD call in order.
+Check the first mode, fresh EDID, link parameters, video and removal
+as on build 42. The removal observer only verifies the earlier binding.
+It must not register a second time. The hardware result is pending.
