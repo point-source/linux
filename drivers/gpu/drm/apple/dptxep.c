@@ -849,16 +849,12 @@ static const struct apple_epic_service_ops dptxep_ops[] = {
 /*
  * EXPERIMENTAL USB4 DP tunnel test hook (not for upstream).
  *
- * Write "<validate-word> <connect-word> <target>" (hex) to
- * /sys/devices/.../<dcp>/dptx_tunnel_test to send validateConnection,
- * connectTo and requestDisplay on DPTX port 0 with exactly those words, as
- * seen in m1n1 hypervisor traces of macOS bringing up a USB4 DP tunnel
- * (e.g. "2101 170a2101 8011"). Write "hpd" to send setHPD(1), "nohpd" for
- * setHPD(0). For a scoped trial, prefix commands with a decimal ID and
- * colon. Follow "ID:claim" with "ID:prepare SOURCE" for the USB4
- * activation, then finish with "ID:release" after CRTC disable. Leave
- * the global PHY diagnostic off. Reading returns the owner ID, or zero
- * when idle. The older unscoped form is for legacy tests.
+ * Claim with "ID:claim", then write "ID:start SOURCE" to prepare the
+ * USB4 activation and request the display. Send "ID:hpd" separately
+ * once the receiver is ready. Withdraw with "ID:nohpd" and finish with
+ * "ID:release" after CRTC disable. Keep the global PHY diagnostic off.
+ * Reading returns the owner ID, or zero when idle. Only the unscoped
+ * legacy interface accepts three hexadecimal firmware arguments.
  */
 static bool lg_tunnel_wake;
 module_param(lg_tunnel_wake, bool, 0444);
@@ -1058,10 +1054,32 @@ static struct device *dptx_tunnel_direct(struct device_node *connector)
 }
 
 static struct mux_control *dptx_tunnel_mux(struct mux_control *source,
-					   const struct tb_dp_source_route *route)
+					   const struct tb_dp_source_route *route, u32 *target)
 {
 	struct device *dev __free(put_device) = dptx_tunnel_direct(to_of_node(route->connector));
+	struct device_node *np;
+	u32 atc, die = 0;
 
+	if (!dev)
+		return ERR_PTR(-ENODEV);
+
+	/* Only the core 1 destination for DP IN 0 is known. */
+	if (route->input)
+		return ERR_PTR(-EOPNOTSUPP);
+
+	/* Use the connector's PHY, not the fixed output supplying the stream. */
+	np = dev->of_node;
+	if (of_property_count_u32_elems(np, "apple,dptx-phy") != 1 ||
+	    of_property_read_u32(np, "apple,dptx-phy", &atc) ||
+	    !FIELD_FIT(DCPDPTX_REMOTE_PORT_ATC, atc))
+		return ERR_PTR(-EINVAL);
+	if (of_property_present(np, "apple,dptx-die") &&
+	    (of_property_count_u32_elems(np, "apple,dptx-die") != 1 ||
+	     of_property_read_u32(np, "apple,dptx-die", &die) ||
+	     !FIELD_FIT(DCPDPTX_REMOTE_PORT_DIE, die)))
+		return ERR_PTR(-EINVAL);
+
+	*target = dptxport_target(1, atc, die);
 	return apple_dpxbar_get_dpin(source, dev, route->input);
 }
 
@@ -1072,6 +1090,7 @@ static bool dptx_source_current(struct apple_dcp *dcp)
 	lockdep_assert_held(&dcp->hpd_mutex);
 	return !IS_ERR_OR_NULL(dcp->tunnel_mux) && watch &&
 	       watch->claim == dcp->tunnel_cookie && !watch->attempted &&
+	       dptx_tunnel_usable(dcp) &&
 	       tb_dp_source_is_current(watch->source, &watch->work);
 }
 
@@ -1098,7 +1117,7 @@ out:
 	dcp_lifecycle_unlock();
 }
 
-static int dptx_prepare_source(struct apple_dcp *dcp, u64 id)
+static int dptx_prepare_source(struct apple_dcp *dcp, u64 id, u32 *target)
 {
 	struct tb_dp_source_route route = {};
 	struct dptx_loss_watch *watch;
@@ -1127,14 +1146,14 @@ static int dptx_prepare_source(struct apple_dcp *dcp, u64 id)
 	}
 	/* Even a failed selection must drain the registered work at release. */
 	dcp->tunnel_watch = watch;
-	mux = dptx_tunnel_mux(dcp->xbar, &route);
+	mux = dptx_tunnel_mux(dcp->xbar, &route, target);
 	fwnode_handle_put(route.connector);
 	if (IS_ERR(mux))
 		return PTR_ERR(mux);
 
 	if (dcp->xbar_mux_index >= mux_control_states(mux))
 		ret = -EINVAL;
-	else if (!tb_dp_source_is_current(id, &watch->work))
+	else if (!dptx_tunnel_usable(dcp) || !tb_dp_source_is_current(id, &watch->work))
 		ret = -ESTALE;
 	else
 		ret = mux_control_try_select(mux, dcp->xbar_mux_index);
@@ -1144,8 +1163,6 @@ static int dptx_prepare_source(struct apple_dcp *dcp, u64 id)
 	}
 
 	dcp->tunnel_mux = mux;
-	if (!dptx_source_current(dcp))
-		return dptxep_release_route(dcp) ?: -ESTALE;
 	return 0;
 }
 
@@ -1162,7 +1179,7 @@ static bool dptx_source_current(struct apple_dcp *dcp)
 	return false;
 }
 
-static int dptx_prepare_source(struct apple_dcp *dcp, u64 id)
+static int dptx_prepare_source(struct apple_dcp *dcp, u64 id, u32 *target)
 {
 	return -EOPNOTSUPP;
 }
@@ -1251,6 +1268,61 @@ static int dptx_tunnel_change_owner(struct apple_dcp *dcp, u64 cookie, bool clai
 	return ret;
 }
 
+/* Opaque lab arguments. Do not derive them from USB4 adapter numbers. */
+#define DPTX_LAB_VALIDATE	0x2101
+#define DPTX_LAB_CONNECT	0x170a2101
+
+static int dptx_tunnel_request(struct apple_dcp *dcp, struct apple_epic_service *service,
+			       u32 vword, u32 cword, u32 target)
+{
+	bool scoped = dcp->tunnel_service;
+	int ret;
+
+	lockdep_assert_held(&dcp->hpd_mutex);
+	if (scoped && !dptx_source_current(dcp))
+		return -ESTALE;
+
+	dcp->lg_display_requested = false;
+	dptx_lg_set_hpd(dcp, false);
+	ret = dptxport_validate_target(service, vword, target);
+	if (ret)
+		return ret;
+	if (scoped && !dptx_source_current(dcp))
+		return -ESTALE;
+
+	ret = dptxport_connect_target(service, cword, target);
+	if (ret)
+		return ret;
+	if (scoped && !dptx_source_current(dcp))
+		return -ESTALE;
+
+	ret = dptxport_request_display(service);
+	if (scoped)
+		dcp->tunnel_phase = ret ? DCP_TUNNEL_WITHDRAW : DCP_TUNNEL_REQUESTED;
+	if (!ret && lg_tunnel_wake && vword == DPTX_LAB_VALIDATE &&
+	    cword == DPTX_LAB_CONNECT && target == dptxport_target(1, 1, 0))
+		dcp->lg_display_requested = true;
+	dev_info(dcp->dev, "dptx_tunnel_test: requestDisplay -> %d\n", ret);
+	return ret;
+}
+
+static int dptx_tunnel_start(struct apple_dcp *dcp, u64 id)
+{
+	u32 target;
+	int ret;
+
+	ret = dptx_prepare_source(dcp, id, &target);
+	if (ret)
+		return ret;
+
+	ret = dptx_tunnel_request(dcp, dcp->tunnel_service, DPTX_LAB_VALIDATE,
+				  DPTX_LAB_CONNECT, target);
+	/* Once requestDisplay has run even an error needs withdrawal. */
+	if (ret && dcp->tunnel_phase == DCP_TUNNEL_CLAIMED)
+		return dptxep_release_route(dcp) ?: ret;
+	return ret;
+}
+
 static ssize_t dptx_tunnel_test_show(struct device *dev,
 				     struct device_attribute *attr, char *buf)
 {
@@ -1310,15 +1382,6 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 		ret = -ENODEV;
 		goto out;
 	}
-	if (cookie && str_has_prefix(buf, "prepare ")) {
-		u64 id;
-
-		if (kstrtou64(buf + 8, 10, &id) || !id)
-			ret = -EINVAL;
-		else
-			ret = dptx_prepare_source(dcp, id);
-		goto out;
-	}
 	if (sysfs_streq(buf, "hpd") || sysfs_streq(buf, "nohpd")) {
 		bool on = sysfs_streq(buf, "hpd");
 
@@ -1340,41 +1403,20 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 		dev_info(dev, "dptx_tunnel_test: hpd_irq (8:9) -> %d\n", ret);
 		goto out;
 	}
-	if (sscanf(buf, "%x %x %x", &vword, &cword, &target) != 3) {
+	if (cookie) {
+		u64 id;
+
+		if (!str_has_prefix(buf, "start "))
+			ret = -EOPNOTSUPP;
+		else if (kstrtou64(buf + 6, 10, &id) || !id)
+			ret = -EINVAL;
+		else
+			ret = dptx_tunnel_start(dcp, id);
+	} else if (sscanf(buf, "%x %x %x", &vword, &cword, &target) == 3) {
+		ret = dptx_tunnel_request(dcp, service, vword, cword, target);
+	} else {
 		ret = -EINVAL;
-		goto out;
 	}
-	if (cookie && dcp->tunnel_phase != DCP_TUNNEL_CLAIMED) {
-		ret = -EBUSY;
-		goto out;
-	}
-	if (cookie && !dptx_source_current(dcp)) {
-		ret = -ESTALE;
-		goto out;
-	}
-	dcp->lg_display_requested = false;
-	dptx_lg_set_hpd(dcp, false);
-	ret = dptxport_validate_target(service, vword, target);
-	if (ret)
-		goto out;
-	if (cookie && !dptx_source_current(dcp)) {
-		ret = -ESTALE;
-		goto out;
-	}
-	ret = dptxport_connect_target(service, cword, target);
-	if (ret)
-		goto out;
-	if (cookie && !dptx_source_current(dcp)) {
-		ret = -ESTALE;
-		goto out;
-	}
-	ret = dptxport_request_display(service);
-	if (cookie)
-		dcp->tunnel_phase = ret ? DCP_TUNNEL_WITHDRAW : DCP_TUNNEL_REQUESTED;
-	if (!ret && lg_tunnel_wake && vword == 0x2101 &&
-	    cword == 0x170a2101 && target == 0x8011)
-		dcp->lg_display_requested = true;
-	dev_info(dev, "dptx_tunnel_test: requestDisplay -> %d\n", ret);
 out:
 	mutex_unlock(&dcp->hpd_mutex);
 	if (cookie)
