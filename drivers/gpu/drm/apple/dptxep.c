@@ -6,6 +6,7 @@
 #include <linux/phy/phy.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
+#include <linux/ktime.h>
 #include <linux/moduleparam.h>
 #include <linux/mux/apple-display-crossbar.h>
 #include <linux/mux/consumer.h>
@@ -943,7 +944,7 @@ struct dptx_loss_watch {
 	struct apple_dcp *dcp;
 	u64 source;
 	u64 claim;
-	bool unplugged;
+	bool retiring;
 	bool attempted;
 	int result;
 };
@@ -1165,7 +1166,7 @@ static void dptx_source_lost(struct work_struct *work)
 		goto out;
 
 	if (!dptx_tunnel_withdraw(dcp, service)) {
-		watch->unplugged = true;
+		watch->retiring = true;
 		dptxep_tunnel_idle(dcp);
 	}
 	if (watch->attempted)
@@ -1353,7 +1354,7 @@ static void dptx_tunnel_release_work(struct work_struct *work)
 	int ret;
 
 	scoped_guard(mutex, &dcp->hpd_mutex) {
-		if (!dcp->tunnel_watch || !dcp->tunnel_watch->unplugged)
+		if (!dcp->tunnel_watch || !dcp->tunnel_watch->retiring)
 			return;
 		cookie = dcp->tunnel_watch->claim;
 	}
@@ -1440,6 +1441,121 @@ static int dptx_tunnel_activate(struct apple_dcp *dcp, u64 id)
 	}
 
 	return dptx_tunnel_hpd(dcp, service, dcp->tunnel_cookie, true);
+}
+
+#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
+/* New input work runs without CM locks. Claim only an idle transmitter. */
+static void dptx_start_source(void *data, u64 id)
+{
+	struct apple_dcp *dcp = data;
+	struct apple_epic_service *service;
+	u64 cookie = ktime_get_ns();
+	int ret;
+
+	ret = dptx_tunnel_change_owner(dcp, cookie, true);
+	if (ret) {
+		dev_dbg(dcp->dev, "DP source unavailable: %d\n", ret);
+		return;
+	}
+
+	dcp_lifecycle_lock();
+	mutex_lock(&dcp->hpd_mutex);
+	service = dcp->dptxport[0].service;
+	if (!service || dcp->tunnel_service != service || dcp->tunnel_cookie != cookie ||
+	    dcp->tunnel_phase != DCP_TUNNEL_CLAIMED || dcp->tunnel_watch) {
+		ret = -ESTALE;
+	} else if (!dptx_tunnel_usable(dcp)) {
+		ret = -ENODEV;
+	} else {
+		ret = dptx_tunnel_activate(dcp, id);
+		/* A failed request or HPD can still have reached firmware. */
+		if (ret && dcp->tunnel_phase == DCP_TUNNEL_WITHDRAW &&
+		    dptx_tunnel_usable(dcp))
+			dptx_tunnel_withdraw(dcp, service);
+		if (ret && dcp->tunnel_phase == DCP_TUNNEL_DRAINING)
+			dcp->tunnel_watch->retiring = true;
+	}
+	mutex_unlock(&dcp->hpd_mutex);
+	dcp_lifecycle_unlock();
+
+	if (ret) {
+		dev_dbg(dcp->dev, "DP source activation failed: %d\n", ret);
+		/* Also covers failure before a loss watch could be installed. */
+		ret = dptx_tunnel_change_owner(dcp, cookie, false);
+		if (ret && ret != -EBUSY && ret != -ESTALE)
+			dev_warn(dcp->dev, "failed to drop unused DP source: %d\n", ret);
+	}
+}
+
+static void dptx_listen(struct apple_dcp *source, struct apple_dcp *native)
+{
+	struct device_node *connector __free(device_node) = NULL;
+	struct device_node *direct __free(device_node) = NULL;
+	struct tb_dp_source_listener *listener;
+	struct tb_dp_source_route route = {};
+	struct mux_control *mux;
+	u32 target;
+
+	connector = of_parse_phandle(native->dev->of_node, "apple,typec-connector", 0);
+	if (!connector)
+		return;
+	direct = of_graph_get_remote_node(connector, 3, 0);
+	if (!direct || direct != native->dev->of_node)
+		return;
+
+	/* Validate the shared fabric without selecting or powering the mux. */
+	route.connector = of_fwnode_handle(connector);
+	mux = dptx_tunnel_mux(source->xbar, &route, &target);
+	if (IS_ERR(mux))
+		return;
+	mux_control_put(mux);
+
+	listener = tb_dp_source_listen(route.connector, route.input, dptx_start_source, source);
+	if (IS_ERR(listener)) {
+		dev_warn(native->dev, "Cannot listen for DP sources: %pe\n", listener);
+		return;
+	}
+	native->tunnel_input = listener;
+}
+#endif
+
+void dptxep_register_inputs(struct drm_device *drm)
+{
+#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
+	struct apple_dcp *source = NULL;
+	struct drm_crtc *crtc;
+
+	/* Do not guess when more than one fixed output could supply the stream. */
+	drm_for_each_crtc(crtc, drm) {
+		struct apple_dcp *dcp = platform_get_drvdata(to_apple_crtc(crtc)->dcp);
+
+		if (!dcp->hdmi_hpd || dcp->main_display || dcp_typec_managed(dcp) ||
+		    dcp->fw_compat != DCP_FIRMWARE_V_26_6 || IS_ERR_OR_NULL(dcp->xbar))
+			continue;
+		if (source)
+			return;
+		source = dcp;
+	}
+
+	if (source) {
+		drm_for_each_crtc(crtc, drm)
+			dptx_listen(source, platform_get_drvdata(to_apple_crtc(crtc)->dcp));
+	}
+#endif
+}
+
+void dptxep_unregister_inputs(struct drm_device *drm)
+{
+#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
+	struct drm_crtc *crtc;
+
+	drm_for_each_crtc(crtc, drm) {
+		struct apple_dcp *dcp = platform_get_drvdata(to_apple_crtc(crtc)->dcp);
+
+		tb_dp_source_unlisten(dcp->tunnel_input);
+		dcp->tunnel_input = NULL;
+	}
+#endif
 }
 
 static ssize_t dptx_tunnel_test_show(struct device *dev,

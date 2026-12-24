@@ -821,6 +821,7 @@ static int apple_drm_init(struct device *dev)
 		goto err_unbind;
 
 	drm_client_setup_with_fourcc(&apple->drm, DRM_FORMAT_XRGB8888);
+	dptxep_register_inputs(&apple->drm);
 
 	return 0;
 
@@ -834,6 +835,9 @@ static void apple_drm_uninit(struct device *dev)
 	struct apple_drm_private *apple = dev_get_drvdata(dev);
 	struct drm_crtc *crtc;
 	int ret;
+
+	/* Drain callbacks using the shared transmitter before unbinding any CRTC. */
+	dptxep_unregister_inputs(&apple->drm);
 
 	/* Mark final teardown before blanking can enter retained display sleep. */
 	drm_for_each_crtc(crtc, &apple->drm) {

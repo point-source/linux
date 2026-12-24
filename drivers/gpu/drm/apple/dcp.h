@@ -86,6 +86,8 @@ void iomfb_recv_msg(struct apple_dcp *dcp, u64 message);
 int systemep_init(struct apple_dcp *dcp);
 int dptxep_init(struct apple_dcp *dcp);
 void dptxep_init_tunnel(struct apple_dcp *dcp);
+void dptxep_register_inputs(struct drm_device *drm);
+void dptxep_unregister_inputs(struct drm_device *drm);
 void dptxep_tunnel_idle(struct apple_dcp *dcp);
 void dptxep_remove_test(struct apple_dcp *dcp);
 int dptxep_release_route(struct apple_dcp *dcp);
