@@ -63,6 +63,8 @@ enum tb_tunnel_state {
  * @bw_mode: DP bandwidth allocation mode registers can be used to
  *	     determine consumed and allocated bandwidth
  * @dp_source_id: Host DP activation cookie, zero if no source was notified
+ * @dp_source_node: Active sources protected by the source list mutex
+ * @dp_loss: Optional consumer work queued only for a live unplug
  * @dprx_started: DPRX negotiation was started (tb_dp_dprx_start() was called for it)
  * @dprx_canceled: Was DPRX capabilities read poll canceled
  * @dprx_timeout: Deadline for DPRX negotiation or, for indefinite waits,
@@ -102,6 +104,8 @@ struct tb_tunnel {
 	int allocated_down;
 	bool bw_mode;
 	u64 dp_source_id;
+	struct list_head dp_source_node;
+	struct work_struct *dp_loss;
 	bool dprx_started;
 	bool dprx_canceled;
 	ktime_t dprx_timeout;
@@ -139,7 +143,7 @@ struct tb_tunnel *tb_tunnel_alloc_usb3(struct tb *tb, struct tb_port *up,
 				       int max_down);
 
 void tb_dp_source_start(struct tb_tunnel *tunnel);
-void tb_dp_source_stop(struct tb_tunnel *tunnel);
+void tb_dp_source_stop(struct tb_tunnel *tunnel, bool unplug);
 void tb_tunnel_put(struct tb_tunnel *tunnel);
 int tb_tunnel_activate(struct tb_tunnel *tunnel);
 void tb_tunnel_deactivate(struct tb_tunnel *tunnel);

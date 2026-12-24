@@ -1793,6 +1793,8 @@ static void tb_test_dp_tunnel_output(struct kunit *test)
 struct tb_test_dp_source {
 	struct tb_nhi nhi;
 	struct apple_dp_source state;
+	struct work_struct loss;
+	unsigned int losses;
 	struct work_struct reply;
 	struct tb *tb;
 	u64 reply_cookie;
@@ -1812,6 +1814,13 @@ static void tb_test_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bo
 		source->starts++;
 	else
 		source->stops++;
+}
+
+static void tb_test_dp_source_loss(struct work_struct *work)
+{
+	struct tb_test_dp_source *source = container_of(work, typeof(*source), loss);
+
+	source->losses++;
 }
 
 static void tb_test_dp_source_reply(struct work_struct *work)
@@ -1847,6 +1856,7 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	KUNIT_ASSERT_NOT_NULL(test, source);
 	tb->nhi = &source->nhi;
 	source->tb = tb;
+	INIT_WORK(&source->loss, tb_test_dp_source_loss);
 	INIT_WORK(&source->reply, tb_test_dp_source_reply);
 
 	in = &host->ports[5];
@@ -1884,11 +1894,15 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	source->reply_cookie = first;
 	schedule_work(&source->reply);
 
+	KUNIT_EXPECT_EQ(test, tb_dp_source_watch(first, &source->loss), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_watch(first, &source->loss), -EBUSY);
+
 	/* Cancel before the source answers, then reuse the very same route. */
-	tb_dp_source_stop(tunnel);
-	tb_dp_source_stop(tunnel);
+	tb_dp_source_stop(tunnel, false);
+	tb_dp_source_stop(tunnel, false);
 	KUNIT_EXPECT_EQ(test, source->state.cookie, 0);
 	KUNIT_EXPECT_EQ(test, source->stops, 1);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_watch(first, &source->loss), -ESTALE);
 	tb_dp_source_start(tunnel);
 	KUNIT_EXPECT_NE(test, source->state.cookie, first);
 	KUNIT_EXPECT_NE(test, source->state.cookie, 0);
@@ -1899,13 +1913,18 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	old.tb = tb;
 	old.src_port = in;
 	old.dp_source_id = first;
-	tb_dp_source_stop(&old);
+	INIT_LIST_HEAD(&old.dp_source_node);
+	tb_dp_source_stop(&old, true);
 	KUNIT_EXPECT_EQ(test, old.dp_source_id, 0);
 	KUNIT_EXPECT_EQ(test, source->state.cookie, tunnel->dp_source_id);
 	KUNIT_EXPECT_TRUE(test, source->state.armed);
 	mutex_unlock(&tb->lock);
 	flush_work(&source->reply);
 	mutex_lock(&tb->lock);
+
+	tb_dp_source_unwatch(first, &source->loss);
+	KUNIT_EXPECT_EQ(test, source->losses, 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_watch(source->state.cookie, &source->loss), 0);
 
 	/* The first reply must not consume the new source's preparation. */
 	KUNIT_EXPECT_EQ(test, source->result, -ESTALE);
@@ -1914,11 +1933,16 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 			-EALREADY);
 
 	tunnel->state = TB_TUNNEL_ACTIVE;
-	tb_dp_source_stop(tunnel);
+	first = source->state.cookie;
+	tb_dp_source_stop(tunnel, true);
+	tb_dp_source_stop(tunnel, true);
 	KUNIT_EXPECT_EQ(test, source->stops, 3);
 	KUNIT_EXPECT_EQ(test, source->state.cookie, 0);
 	list_del_init(&tunnel->list);
 	mutex_unlock(&tb->lock);
+	flush_work(&source->loss);
+	tb_dp_source_unwatch(first, &source->loss);
+	KUNIT_EXPECT_EQ(test, source->losses, 1);
 
 	tunnel->dprx_started = false;
 	tunnel->state = TB_TUNNEL_INACTIVE;

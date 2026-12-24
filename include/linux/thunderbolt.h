@@ -748,6 +748,11 @@ int tb_configfs_register_group(struct config_group *group);
 void tb_configfs_unregister_group(struct config_group *group);
 #endif
 
+/* Optional work item tied to a single software CM source activation. */
+#define TB_DP_SOURCE_WATCH
+int tb_dp_source_watch(u64 id, struct work_struct *loss);
+void tb_dp_source_unwatch(u64 id, struct work_struct *loss);
+
 #else /* CONFIG_USB4 */
 static inline bool usb4_usb3_port_match(struct device *usb4_port_dev,
 					const struct fwnode_handle *usb3_port_fwnode)

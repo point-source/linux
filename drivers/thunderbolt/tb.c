@@ -572,6 +572,64 @@ struct tb_port *tb_dp_tunnel_output(struct tb *tb, struct tb_port *in)
 }
 
 /*
+ * Source IDs are unique across domains. Never pass a tunnel or adapter
+ * reference to a consumer. The source lock nests inside the domain lock.
+ * No path holding the source lock waits for work or acquires a domain.
+ */
+static DEFINE_MUTEX(tb_dp_sources_lock);
+static LIST_HEAD(tb_dp_sources);
+
+/**
+ * tb_dp_source_watch() - Subscribe to physical path loss for one activation
+ * @id: Nonzero ID of the active host source
+ * @loss: Initialized, dedicated work owned by the consumer
+ *
+ * The work may run as soon as the subscription is published. Keep it
+ * alive until tb_dp_source_unwatch() returns, even after a disconnect.
+ * Return: 0, -ESTALE for a retired ID or -EBUSY for an occupied source.
+ */
+int tb_dp_source_watch(u64 id, struct work_struct *loss)
+{
+	struct tb_tunnel *tunnel;
+
+	guard(mutex)(&tb_dp_sources_lock);
+	list_for_each_entry(tunnel, &tb_dp_sources, dp_source_node) {
+		if (tunnel->dp_source_id != id)
+			continue;
+		if (tunnel->dp_loss)
+			return -EBUSY;
+		tunnel->dp_loss = loss;
+		return 0;
+	}
+	return -ESTALE;
+}
+EXPORT_SYMBOL_GPL(tb_dp_source_watch);
+
+/**
+ * tb_dp_source_unwatch() - Detach a consumer and drain any queued work
+ * @id: ID passed to tb_dp_source_watch()
+ * @loss: Work passed to tb_dp_source_watch()
+ *
+ * Call without locks needed by the worker. Removal and queueing are
+ * serialized so no new callback can be submitted after cancellation.
+ */
+void tb_dp_source_unwatch(u64 id, struct work_struct *loss)
+{
+	struct tb_tunnel *tunnel;
+
+	scoped_guard(mutex, &tb_dp_sources_lock) {
+		list_for_each_entry(tunnel, &tb_dp_sources, dp_source_node) {
+			if (tunnel->dp_source_id == id && tunnel->dp_loss == loss) {
+				tunnel->dp_loss = NULL;
+				break;
+			}
+		}
+	}
+	cancel_work_sync(loss);
+}
+EXPORT_SYMBOL_GPL(tb_dp_source_unwatch);
+
+/*
  * Notify only for a new host DP tunnel. A discovered tunnel may already
  * carry video. A borrowed adapter pointer must never escape the lock.
  */
@@ -591,10 +649,12 @@ void tb_dp_source_start(struct tb_tunnel *tunnel)
 		return;
 
 	tunnel->dp_source_id = atomic64_inc_return(&next_id);
+	scoped_guard(mutex, &tb_dp_sources_lock)
+		list_add_tail(&tunnel->dp_source_node, &tb_dp_sources);
 	nhi->ops->dp_source(nhi, in->port, tunnel->dp_source_id, true);
 }
 
-void tb_dp_source_stop(struct tb_tunnel *tunnel)
+void tb_dp_source_stop(struct tb_tunnel *tunnel, bool unplug)
 {
 	struct tb *tb = tunnel->tb;
 	struct tb_nhi *nhi = tb->nhi;
@@ -604,6 +664,12 @@ void tb_dp_source_stop(struct tb_tunnel *tunnel)
 	if (!tunnel->dp_source_id)
 		return;
 
+	scoped_guard(mutex, &tb_dp_sources_lock) {
+		list_del_init(&tunnel->dp_source_node);
+		if (unplug && tunnel->dp_loss)
+			queue_work(system_freezable_wq, tunnel->dp_loss);
+		tunnel->dp_loss = NULL;
+	}
 	nhi->ops->dp_source(nhi, tunnel->src_port->port, tunnel->dp_source_id, false);
 	tunnel->dp_source_id = 0;
 }
@@ -1826,7 +1892,7 @@ static void tb_discover_tunnels(struct tb *tb)
 	}
 }
 
-static void tb_deactivate_and_free_tunnel(struct tb_tunnel *tunnel)
+static void tb_deactivate_and_free_tunnel(struct tb_tunnel *tunnel, struct tb_port *unplug)
 {
 	struct tb_port *src_port, *dst_port;
 	struct tb *tb;
@@ -1834,7 +1900,8 @@ static void tb_deactivate_and_free_tunnel(struct tb_tunnel *tunnel)
 	if (!tunnel)
 		return;
 
-	tb_dp_source_stop(tunnel);
+	tb_dp_source_stop(tunnel, unplug && tunnel->dp_source_id &&
+			  tb_tunnel_port_on_path(tunnel, unplug));
 	tb_tunnel_deactivate(tunnel);
 	list_del(&tunnel->list);
 
@@ -1880,7 +1947,7 @@ static void tb_deactivate_and_free_tunnel(struct tb_tunnel *tunnel)
 /*
  * tb_free_invalid_tunnels() - destroy tunnels of devices that have gone away
  */
-static void tb_free_invalid_tunnels(struct tb *tb)
+static void tb_free_invalid_tunnels(struct tb *tb, struct tb_port *unplug)
 {
 	struct tb_cm *tcm = tb_priv(tb);
 	struct tb_tunnel *tunnel;
@@ -1888,7 +1955,7 @@ static void tb_free_invalid_tunnels(struct tb *tb)
 
 	list_for_each_entry_safe(tunnel, n, &tcm->tunnel_list, list) {
 		if (tb_tunnel_is_invalid(tunnel))
-			tb_deactivate_and_free_tunnel(tunnel);
+			tb_deactivate_and_free_tunnel(tunnel, unplug);
 	}
 }
 
@@ -2041,7 +2108,7 @@ static void tb_dp_tunnel_active(struct tb_tunnel *tunnel)
 		if (ret) {
 			tb_tunnel_warn(tunnel,
 				       "failed to read consumed bandwidth, tearing down\n");
-			tb_deactivate_and_free_tunnel(tunnel);
+			tb_deactivate_and_free_tunnel(tunnel, NULL);
 		} else {
 			tb_reclaim_usb3_bandwidth(tb, in, out);
 			/*
@@ -2312,7 +2379,7 @@ static void tb_dp_resource_unavailable(struct tb *tb, struct tb_port *port,
 
 	tunnel = tb_find_tunnel(tb, TB_TUNNEL_DP, in, out);
 	if (tunnel)
-		tb_deactivate_and_free_tunnel(tunnel);
+		tb_deactivate_and_free_tunnel(tunnel, NULL);
 	else
 		tb_enter_redrive(port);
 	list_del_init(&port->list);
@@ -2358,7 +2425,7 @@ static void tb_disconnect_and_release_dp(struct tb *tb)
 	 */
 	list_for_each_entry_safe_reverse(tunnel, n, &tcm->tunnel_list, list) {
 		if (tb_tunnel_is_dp(tunnel))
-			tb_deactivate_and_free_tunnel(tunnel);
+			tb_deactivate_and_free_tunnel(tunnel, NULL);
 	}
 
 	while (!list_empty(&tcm->dp_resources)) {
@@ -2505,7 +2572,7 @@ static void __tb_disconnect_xdomain_paths(struct tb *tb, struct tb_xdomain *xd,
 
 		if (tb_tunnel_match_dma(tunnel, transmit_path, transmit_ring,
 					receive_path, receive_ring))
-			tb_deactivate_and_free_tunnel(tunnel);
+			tb_deactivate_and_free_tunnel(tunnel, NULL);
 	}
 
 	/*
@@ -2580,7 +2647,7 @@ static void tb_handle_hotplug(struct work_struct *work)
 		if (tb_port_has_remote(port)) {
 			tb_port_dbg(port, "switch unplugged\n");
 			tb_sw_set_unplugged(port->remote->sw);
-			tb_free_invalid_tunnels(tb);
+			tb_free_invalid_tunnels(tb, port);
 			tb_remove_dp_resources(port->remote->sw);
 			tb_switch_tmu_disable(port->remote->sw);
 			tb_switch_unconfigure_link(port->remote->sw);
@@ -3073,7 +3140,7 @@ static void tb_stop(struct tb *tb)
 		 * the driver to be functional so we tear them down.
 		 * Other protocol tunnels can be left intact.
 		 */
-		tb_dp_source_stop(tunnel);
+		tb_dp_source_stop(tunnel, false);
 		if (tb_tunnel_is_dma(tunnel) ||
 		    (tb_tunnel_is_dp(tunnel) && !tb_tunnel_is_active(tunnel)))
 			tb_tunnel_deactivate(tunnel);
@@ -3312,7 +3379,7 @@ static int tb_resume_noirq(struct tb *tb)
 		tb_switch_reset(tb->root_switch);
 
 	tb_switch_resume(tb->root_switch, false);
-	tb_free_invalid_tunnels(tb);
+	tb_free_invalid_tunnels(tb, NULL);
 	tb_free_unplugged_children(tb->root_switch);
 	tb_free_unplugged_xdomains(tb->root_switch);
 	tb_restore_children(tb->root_switch);
@@ -3424,7 +3491,7 @@ static int tb_runtime_resume(struct tb *tb)
 
 	mutex_lock(&tb->lock);
 	tb_switch_resume(tb->root_switch, true);
-	tb_free_invalid_tunnels(tb);
+	tb_free_invalid_tunnels(tb, NULL);
 	tb_restore_children(tb->root_switch);
 	list_for_each_entry_safe(tunnel, n, &tcm->tunnel_list, list)
 		tb_tunnel_activate(tunnel);

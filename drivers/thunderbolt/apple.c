@@ -844,12 +844,24 @@ static ssize_t dp_prepare_store(struct device *dev, struct device_attribute *att
 }
 static DEVICE_ATTR_WO(dp_prepare);
 
+/* Snapshot only. The consumer must subscribe against this exact ID. */
+static ssize_t dp_source_id_show(struct device *dev, struct device_attribute *attr,
+				 char *buf)
+{
+	struct apple_nhi *anhi = dev_get_drvdata(dev);
+
+	guard(mutex)(&anhi->tb->lock);
+	return sysfs_emit(buf, "%llu\n", anhi->dp_source.cookie);
+}
+static DEVICE_ATTR_ADMIN_RO(dp_source_id);
+
 static umode_t apple_dp_visible(struct kobject *kobj, struct attribute *attr, int n)
 {
 	return apple_dp_host(kobj_to_dev(kobj)) ? attr->mode : 0;
 }
 
 static struct attribute *apple_dp_attrs[] = {
+	&dev_attr_dp_source_id.attr,
 	&dev_attr_dp_prepare.attr, NULL
 };
 
