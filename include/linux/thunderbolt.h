@@ -761,6 +761,8 @@ void tb_configfs_unregister_group(struct config_group *group);
 /* Optional preparation tied to a single software CM source activation. */
 #define TB_DP_SOURCE_ROUTE
 int tb_dp_source_prepare(u64 id, struct work_struct *loss, struct tb_dp_source_route *route);
+#define TB_DP_SOURCE_VALIDATE
+int tb_dp_source_validate(u64 id, const struct work_struct *loss);
 bool tb_dp_source_is_current(u64 id, const struct work_struct *loss);
 void tb_dp_source_unwatch(u64 id, struct work_struct *loss);
 

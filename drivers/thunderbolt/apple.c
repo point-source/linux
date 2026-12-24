@@ -496,6 +496,7 @@ static bool apple_dp_host(struct device *dev)
 	       !strcmp(dev_name(dev->parent), "389ac0000.cio");
 }
 
+static int apple_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie);
 static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 				   struct tb_dp_source_route *route);
 
@@ -513,6 +514,7 @@ static const struct tb_nhi_ops apple_nhi_ops = {
 #if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
 	.dp_source = apple_dp_source_notify,
 	.dp_prepare = apple_dp_source_prepare,
+	.dp_validate = apple_dp_source_validate,
 #endif
 	.request_ring_irq = apple_nhi_request_irq,
 	.release_ring_irq = apple_nhi_release_irq,
@@ -750,16 +752,16 @@ static int apple_dp_port(struct tb_port *port)
 	return 0;
 }
 
-static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step, u64 cookie)
+/* Both initial preparation and the pre-HPD check need live adapters. */
+static int apple_dp_read_link(struct apple_nhi *anhi, u32 *remote, u32 *common)
 {
 	struct dev_pm_domain_list *pds = anhi->acio->pd_list;
 	struct tb_switch *root = anhi->tb->root_switch;
-	struct apple_dp_source *source = &anhi->dp_source;
 	struct tb_port *in, *out;
-	u32 cap, common;
-	bool hbr3;
+	u32 cap, rate;
 	int ret, i;
 
+	lockdep_assert_held(&anhi->tb->lock);
 	/* Port 5 is physically wired to DP IN 0 on this controller. */
 	if (!apple_dp_host(anhi->tb->nhi->dev) || !root ||
 	    root->is_unplugged || root->config.max_port_number < 5)
@@ -787,16 +789,50 @@ static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step, u64 co
 	if (FIELD_GET(DP_COMMON_CAP_LANES_MASK, cap) != DP_COMMON_CAP_4_LANES ||
 	    cap & (DP_COMMON_CAP_UHBR10 | DP_COMMON_CAP_UHBR13_5 | DP_COMMON_CAP_UHBR20))
 		return -ERANGE;
-	cap = FIELD_GET(DP_COMMON_CAP_RATE_MASK, cap);
-	if (cap != DP_COMMON_CAP_RATE_HBR3 && cap != DP_COMMON_CAP_RATE_HBR2)
+	rate = FIELD_GET(DP_COMMON_CAP_RATE_MASK, cap);
+	if (rate != DP_COMMON_CAP_RATE_HBR3 && rate != DP_COMMON_CAP_RATE_HBR2)
 		return -ERANGE;
-	ret = tb_port_read(in, &common, TB_CFG_PORT, in->cap_adap + DP_COMMON_CAP, 1);
+	*remote = cap;
+	return tb_port_read(in, common, TB_CFG_PORT, in->cap_adap + DP_COMMON_CAP, 1);
+}
+
+static int apple_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie)
+{
+	struct apple_nhi *anhi = nhi_to_anhi(nhi);
+	struct apple_dp_source *source = &anhi->dp_source;
+	u32 remote, common, rate;
+	int ret;
+
+	if (port != 5 || !cookie || source->cookie != cookie)
+		return -ESTALE;
+	if (!source->armed || !source->consumed)
+		return -EAGAIN;
+
+	ret = apple_dp_read_link(anhi, &remote, &common);
+	if (ret)
+		return ret;
+	if (common & DP_COMMON_CAP_DPRX_DONE)
+		return -EALREADY;
+
+	/* Only the remote rate is authoritative until DPRX completes. */
+	rate = FIELD_GET(DP_COMMON_CAP_RATE_MASK, remote);
+	return source->hbr3 == (rate == DP_COMMON_CAP_RATE_HBR3) ? 0 : -ENOLINK;
+}
+
+static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step, u64 cookie)
+{
+	struct apple_dp_source *source = &anhi->dp_source;
+	u32 remote, common;
+	bool hbr3;
+	int ret;
+
+	ret = apple_dp_read_link(anhi, &remote, &common);
 	if (ret)
 		return ret;
 	if (step != APPLE_DP_REARM && (common & DP_COMMON_CAP_DPRX_DONE))
 		return -EALREADY;
 
-	hbr3 = cap == DP_COMMON_CAP_RATE_HBR3;
+	hbr3 = FIELD_GET(DP_COMMON_CAP_RATE_MASK, remote) == DP_COMMON_CAP_RATE_HBR3;
 	if (step == APPLE_DP_ARM) {
 		ret = apple_dp_source_begin(source, cookie, hbr3);
 		if (ret)

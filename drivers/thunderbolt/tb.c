@@ -602,34 +602,43 @@ static struct tb *tb_dp_source_get_domain(u64 id)
 	return tunnel ? tb_domain_get(tunnel->tb) : NULL;
 }
 
-static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct *loss,
-				       struct tb_dp_source_route *route)
+/* A NULL owner requires an unclaimed activation. */
+static struct tb_tunnel *tb_dp_source_pending(struct tb *tb, u64 id,
+					      const struct work_struct *owner)
 {
 	struct tb_cm *tcm = tb_priv(tb);
 	struct tb_tunnel *tunnel;
-	struct tb_nhi *nhi;
-	int ret;
 
 	lockdep_assert_held(&tb->lock);
 	/* The route may have been replaced while waiting for the domain. */
 	scoped_guard(mutex, &tb_dp_sources_lock) {
 		tunnel = tb_dp_source_find(id);
 		if (!tunnel || tunnel->tb != tb)
-			return -ESTALE;
-		if (tunnel->dp_loss)
-			return -EBUSY;
+			return ERR_PTR(-ESTALE);
+		if (tunnel->dp_loss != owner)
+			return ERR_PTR(owner ? -ESTALE : -EBUSY);
 	}
 
-	/* The domain lock now pins the activation through publication. */
 	if (!tcm->hotplug_active)
-		return -EHOSTDOWN;
-	if (tunnel->dp_prepare_started)
-		return -EALREADY;
+		return ERR_PTR(-EHOSTDOWN);
+	if (!owner && tunnel->dp_prepare_started)
+		return ERR_PTR(-EALREADY);
 	if (tunnel->state != TB_TUNNEL_ACTIVATING || !tunnel->dprx_started ||
 	    tunnel->dprx_canceled || tb_dp_tunnel_output(tb, tunnel->src_port) != tunnel->dst_port)
-		return -ENOLINK;
+		return ERR_PTR(-ENOLINK);
+	return tunnel;
+}
 
-	nhi = tb->nhi;
+static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct *loss,
+				       struct tb_dp_source_route *route)
+{
+	struct tb_nhi *nhi = tb->nhi;
+	struct tb_tunnel *tunnel;
+	int ret;
+
+	tunnel = tb_dp_source_pending(tb, id, NULL);
+	if (IS_ERR(tunnel))
+		return PTR_ERR(tunnel);
 	if (!nhi->ops->dp_prepare)
 		return -EOPNOTSUPP;
 
@@ -675,6 +684,44 @@ int tb_dp_source_prepare(u64 id, struct work_struct *loss, struct tb_dp_source_r
 	return ret;
 }
 EXPORT_SYMBOL_GPL(tb_dp_source_prepare);
+
+/**
+ * tb_dp_source_validate() - Recheck the receiver path before asserting HPD
+ * @id: Prepared activation ID
+ * @loss: Work subscribed by the same consumer
+ *
+ * Call in process context without the domain lock. The display request
+ * may have slept while the tunnel was canceled, replaced or completed.
+ * This check never starts preparation and does not reserve the tunnel
+ * against a subsequent unplug.
+ *
+ * Return: 0 if still pending on the prepared input, or a negative error.
+ */
+int tb_dp_source_validate(u64 id, const struct work_struct *loss)
+{
+	struct tb_tunnel *tunnel;
+	struct tb *tb;
+	int ret;
+
+	if (!id || !loss)
+		return -EINVAL;
+	tb = tb_dp_source_get_domain(id);
+	if (!tb)
+		return -ESTALE;
+
+	mutex_lock(&tb->lock);
+	tunnel = tb_dp_source_pending(tb, id, loss);
+	if (IS_ERR(tunnel))
+		ret = PTR_ERR(tunnel);
+	else if (!tb->nhi->ops->dp_validate)
+		ret = -EOPNOTSUPP;
+	else
+		ret = tb->nhi->ops->dp_validate(tb->nhi, tunnel->src_port->port, id);
+	mutex_unlock(&tb->lock);
+	tb_domain_put(tb);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(tb_dp_source_validate);
 
 /**
  * tb_dp_source_is_current() - Check a prepared activation before advancing

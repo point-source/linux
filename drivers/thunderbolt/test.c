@@ -1795,6 +1795,8 @@ struct tb_test_dp_source {
 	unsigned int losses;
 	struct work_struct reply;
 	unsigned int prepares;
+	unsigned int checks;
+	int check_error;
 	int prepare_error;
 	u64 reply_cookie;
 	int result;
@@ -1850,9 +1852,20 @@ static int tb_test_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 	return ret;
 }
 
+static int tb_test_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie)
+{
+	struct tb_test_dp_source *source = container_of(nhi, typeof(*source), nhi);
+
+	if (port != source->port || cookie != source->state.cookie)
+		return -ESTALE;
+	source->checks++;
+	return source->check_error;
+}
+
 static const struct tb_nhi_ops tb_test_dp_source_ops = {
 	.dp_source = tb_test_dp_source_notify,
 	.dp_prepare = tb_test_dp_source_prepare,
+	.dp_validate = tb_test_dp_source_validate,
 };
 
 static void tb_test_dp_source_lifetime(struct kunit *test)
@@ -1917,6 +1930,9 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(0, &source->loss, &route), -EINVAL);
 	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, NULL, &route), -EINVAL);
 	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, NULL), -EINVAL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(0, &source->loss), -EINVAL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, NULL), -EINVAL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->loss), -ESTALE);
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
 	tunnel->paths[0]->activated = false;
 	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -ENOLINK);
@@ -1979,7 +1995,26 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	KUNIT_EXPECT_TRUE(test, tb_dp_source_is_current(first, &source->loss));
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->reply));
 	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -EBUSY);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->reply), -ESTALE);
+	tunnel->paths[0]->activated = false;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->loss), -ENOLINK);
+	tunnel->paths[0]->activated = true;
+	tunnel->dprx_canceled = true;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->loss), -ENOLINK);
+	tunnel->dprx_canceled = false;
+	tunnel->state = TB_TUNNEL_ACTIVE;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->loss), -ENOLINK);
+	tunnel->state = TB_TUNNEL_ACTIVATING;
+	KUNIT_EXPECT_EQ(test, source->checks, 0);
+	source->check_error = -EIO;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->loss), -EIO);
+	source->check_error = 0;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->loss), 0);
+	KUNIT_EXPECT_EQ(test, source->checks, 2);
+	KUNIT_EXPECT_EQ(test, source->prepares, 2);
 	tb_dp_source_unwatch(first, &source->loss);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->loss), -ESTALE);
+	KUNIT_EXPECT_EQ(test, source->checks, 2);
 	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -EALREADY);
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
 	mutex_lock(&tb->lock);
