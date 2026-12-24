@@ -274,3 +274,26 @@ an arm64 guest with KASAN and lockdep. The built-in and modular
 configurations compiled. A separate host harness exercised 96
 preparation cases, including clock and transport errors. Physical
 testing of a lower-rate receiver remains open.
+
+### For Humans — an optional notification for new display paths
+
+When the destination is waiting for DPRX, the Apple host can offer
+a new source ID to a listener for that connector and local input.
+It does so only on the supported first input with both dp_auto_clock
+and dp_auto_start enabled. The latter defaults to off. It controls
+new offers only. Turning it off leaves existing ownership intact.
+
+Registration never replays discovery or adopts a running tunnel.
+The connection manager queues work during publication. The worker
+drops the source registry lock before calling into the display
+driver. Preparation checks the ID again under the domain lock.
+A replacement can supersede an offer, including while an older
+callback waits for the domain. The consumer can stop listening and
+drain startup work independently of a prepared path's loss work.
+
+The companion lab changes build on the four Gravity WIP branches.
+All 52 Thunderbolt and four crossbar tests passed in a virtual
+arm64 kernel with KASAN and lockdep. The listener test covers a
+duplicate subscriber, mismatched connector or input, a stale ID
+at preparation, a replacement and loss after unregister. The
+modular build also passed. This is an experimental interface.
