@@ -933,6 +933,158 @@ static struct platform_driver apple_dpxbar_driver = {
 };
 module_platform_driver(apple_dpxbar_driver);
 
+#if IS_ENABLED(CONFIG_MUX_APPLE_DPXBAR_KUNIT_TEST)
+#include <kunit/device.h>
+#include <kunit/test.h>
+
+struct apple_dpxbar_fake {
+	struct mux_control *contender;
+	int result;
+	int error;
+	unsigned int enables;
+};
+
+static int apple_dpxbar_fake_set(struct mux_control *mux, int state)
+{
+	struct apple_dpxbar *xbar = mux_chip_priv(mux->chip);
+	struct apple_dpxbar_fake *fake = dev_get_drvdata(xbar->dev);
+
+	if (state != MUX_IDLE_DISCONNECT) {
+		fake->enables++;
+		if (fake->contender)
+			fake->result = mux_control_try_select(fake->contender, state);
+	}
+	return fake->error;
+}
+
+static const struct mux_control_ops apple_dpxbar_fake_ops = {
+	.set = apple_dpxbar_fake_set,
+};
+
+static const struct apple_dpxbar_hw apple_dpxbar_fake_hw = {
+	.n_ufp = 9,
+	.ops = &apple_dpxbar_fake_ops,
+};
+
+static struct apple_dpxbar *apple_dpxbar_test_chip(struct kunit *test, const char *name,
+						   struct device *fabric)
+{
+	struct apple_dpxbar_fake *fake;
+	struct apple_dpxbar *xbar;
+	struct mux_chip *chip;
+	struct device *dev;
+
+	dev = kunit_device_register_with_driver(test, name, test->priv);
+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, dev);
+	fake = devm_kzalloc(dev, sizeof(*fake), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, fake);
+	dev_set_drvdata(dev, fake);
+
+	chip = devm_mux_chip_alloc(dev, MUX_MAX, sizeof(*xbar));
+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, chip);
+	xbar = mux_chip_priv(chip);
+	xbar->dev = dev;
+	xbar->hw = &apple_dpxbar_fake_hw;
+	xbar->mux_chip = chip;
+	for (int i = 0; i < MUX_MAX; i++) {
+		chip->mux[i].states = xbar->hw->n_ufp;
+		chip->mux[i].idle_state = MUX_IDLE_DISCONNECT;
+	}
+	KUNIT_ASSERT_EQ(test, apple_dpxbar_share_streams(xbar, fabric), 0);
+	KUNIT_ASSERT_EQ(test, devm_mux_chip_register(dev, chip), 0);
+	return xbar;
+}
+
+static void apple_dpxbar_test_contention(struct kunit *test)
+{
+	struct apple_dpxbar *a = apple_dpxbar_test_chip(test, "tunnel", NULL);
+	struct apple_dpxbar *b = apple_dpxbar_test_chip(test, "physical", NULL);
+	struct apple_dpxbar *c = apple_dpxbar_test_chip(test, "other", b->dev);
+	struct mux_control *in = &a->mux_chip->mux[MUX_DPIN0];
+	struct mux_control *phy = &b->mux_chip->mux[MUX_DPPHY];
+	struct mux_control *peer = &c->mux_chip->mux[MUX_DPIN1];
+	struct apple_dpxbar_fake *first = dev_get_drvdata(a->dev);
+	struct apple_dpxbar_fake *second = dev_get_drvdata(b->dev);
+
+	/* Contend from inside the first set, before it has returned. */
+	first->contender = phy;
+	KUNIT_ASSERT_EQ(test, mux_control_try_select(in, 0), 0);
+	KUNIT_EXPECT_EQ(test, first->result, -EBUSY);
+	KUNIT_EXPECT_EQ(test, mux_control_try_select(phy, 0), -EBUSY);
+	KUNIT_EXPECT_EQ(test, second->enables, 0);
+	KUNIT_EXPECT_EQ(test, mux_control_try_select(&a->mux_chip->mux[MUX_DPIN1], 0), -EBUSY);
+	KUNIT_ASSERT_EQ(test, mux_control_try_select(peer, 0), 0);
+	KUNIT_ASSERT_EQ(test, mux_control_try_select(phy, 2), 0);
+	KUNIT_EXPECT_EQ(test, mux_control_deselect(peer), 0);
+	KUNIT_EXPECT_EQ(test, mux_control_deselect(phy), 0);
+	KUNIT_EXPECT_EQ(test, mux_control_deselect(in), 0);
+
+	KUNIT_ASSERT_EQ(test, mux_control_try_select(phy, 0), 0);
+	KUNIT_EXPECT_EQ(test, mux_control_try_select(in, 0), -EBUSY);
+	KUNIT_EXPECT_EQ(test, first->enables, 1);
+	KUNIT_EXPECT_EQ(test, mux_control_deselect(phy), 0);
+}
+
+static void apple_dpxbar_test_failure(struct kunit *test)
+{
+	struct apple_dpxbar *a = apple_dpxbar_test_chip(test, "first", NULL);
+	struct apple_dpxbar *b = apple_dpxbar_test_chip(test, "second", NULL);
+	struct mux_control *in = &a->mux_chip->mux[MUX_DPIN1];
+	struct mux_control *phy = &b->mux_chip->mux[MUX_DPPHY];
+	struct apple_dpxbar_fake *fake = dev_get_drvdata(a->dev);
+
+	fake->error = -EIO;
+	KUNIT_EXPECT_EQ(test, mux_control_try_select(in, 4), -EIO);
+	KUNIT_ASSERT_EQ(test, mux_control_try_select(phy, 4), 0);
+	KUNIT_EXPECT_EQ(test, mux_control_deselect(phy), 0);
+
+	fake->error = 0;
+	KUNIT_ASSERT_EQ(test, mux_control_try_select(in, 4), 0);
+	fake->error = -EIO;
+	KUNIT_EXPECT_EQ(test, mux_control_deselect(in), -EIO);
+	KUNIT_EXPECT_EQ(test, mux_control_try_select(phy, 4), -EBUSY);
+
+	/* On selection failure the mux core retries the idle state. */
+	fake->error = 0;
+	KUNIT_EXPECT_EQ(test, mux_control_try_select(in, 2), -EBUSY);
+	KUNIT_ASSERT_EQ(test, mux_control_try_select(phy, 4), 0);
+	KUNIT_EXPECT_EQ(test, mux_control_deselect(phy), 0);
+}
+
+static void apple_dpxbar_test_remove(struct kunit *test)
+{
+	struct apple_dpxbar *a = apple_dpxbar_test_chip(test, "old", NULL);
+	struct apple_dpxbar *b = apple_dpxbar_test_chip(test, "new", NULL);
+	struct mux_control *phy = &b->mux_chip->mux[MUX_DPPHY];
+
+	KUNIT_ASSERT_EQ(test, mux_control_try_select(&a->mux_chip->mux[MUX_DPIN0], 6), 0);
+	kunit_device_unregister(test, a->dev);
+	KUNIT_ASSERT_EQ(test, mux_control_try_select(phy, 6), 0);
+	KUNIT_EXPECT_EQ(test, mux_control_deselect(phy), 0);
+}
+
+static struct kunit_case apple_dpxbar_cases[] = {
+	KUNIT_CASE(apple_dpxbar_test_contention),
+	KUNIT_CASE(apple_dpxbar_test_failure),
+	KUNIT_CASE(apple_dpxbar_test_remove),
+	{}
+};
+
+static int apple_dpxbar_test_init(struct kunit *test)
+{
+	test->priv = kunit_driver_create(test, "dpxbar");
+	return PTR_ERR_OR_ZERO(test->priv);
+}
+
+static struct kunit_suite apple_dpxbar_suite = {
+	.name = "apple-display-crossbar",
+	.init = apple_dpxbar_test_init,
+	.test_cases = apple_dpxbar_cases,
+};
+
+kunit_test_suite(apple_dpxbar_suite);
+#endif
+
 MODULE_DESCRIPTION("Apple Silicon display crossbar multiplexer driver");
 MODULE_AUTHOR("Sven Peter <sven@svenpeter.dev>");
 MODULE_LICENSE("GPL v2");
