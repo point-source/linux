@@ -1897,3 +1897,18 @@ Before a live change, exercise duplicate loss, stale work after
 replacement, suspend and shutdown with a retained tunnel. Compare
 the matched loss time, HPD call and disable completion separately
 on the next instrumented test.
+
+The build 41 source and transmitter guards were also exercised
+offline over 256 sequential replacements with distinct activation
+and claim counters, stubbed I/O and address and undefined behavior
+sanitizers. An old stop preserved the current source. A stale HPD
+withdrawal returned ESTALE. A duplicate withdrawal after a successful
+low returned EINVAL without a second firmware call. Release and new
+claim both stayed blocked while hardware completion was pending.
+
+The first harness expectation for a stale release during active
+scanout was wrong. The driver checks busy state before comparing
+release IDs, so that case returns EBUSY. The current claim survived.
+Revalidate ownership before retrying a busy release. These checks
+cover the existing guards independently. They do not exercise an
+integrated worker, parallel execution or real firmware.
