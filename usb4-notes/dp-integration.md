@@ -2080,3 +2080,57 @@ estimated desktop timer deadline by 21.524 ms. The corresponding
 residual on build 42 was 19.530 ms. The timer phase can account
 for most of the difference in total teardown time. This test did
 not exercise a physical unplug during the preparation request.
+
+### For Humans — kernel crossbar ownership in build 44
+
+The direct test previously set a mux through a separate debug write
+after preparing the host and cleared it before releasing the claim.
+A delayed write could select the wrong activation. The lab consumer
+now asks for the host connector and input during preparation, then
+resolves the mux outside the USB4 domain lock. This requires the
+matching host wiring change on usb4/cio4-dp-gravity-lab.
+
+Two different parts of the wiring matter. The connector's native
+display path identifies the target crossbar. The engine that owns
+the transmitter supplies the stream number. In the live device tree
+the native route at the test connector uses stream 4. The claimed
+engine supplies stream 0. The selection uses neither a display name
+nor an EDID match. The tested host input and the available transmitter
+are still restricted by the lab implementation.
+
+Require reciprocal wiring, matching connector and PHY references,
+and a shared T6040 display fabric. A try-select avoids waiting on a
+busy output. Recheck the activation before and after selection. A
+failed lookup or conflict cannot authorize a firmware request. A
+lost activation after selection unwinds the unused route. On normal
+removal, retain the mux until the withdrawing owner has an idle CRTC
+and hardware completion. Deselect consumes the mux lock even on
+failure, so remember errors and keep the claim. Component removal
+has a separate cleanup point after firmware shutdown.
+
+The static board audit found 18 assigned paths and six without a
+native display link among 24 enabled controllers in nine configurations.
+The three remaining controllers were disabled. A static assignment
+does not imply that an engine is enabled at runtime. All three native
+paths on the lab machine were enabled in its live Linux tree.
+
+An arm64 guest with KASAN and lockdep passed 50 Thunderbolt and four
+crossbar cases. A local guest fixture exercised the lookup with three
+valid and 21 invalid synthetic paths. It exposed missing checks for a
+disabled port, an ambiguous endpoint and a broken reverse lane link.
+All 24 cases passed after the checks were added. The separate Gravity
+host build passed 51 Thunderbolt and the same four mux cases.
+
+A local harness ran the preparation, claim and loss paths against
+simulated providers. It exercised loss during lookup, selection and
+firmware calls, busy outputs, hardware completion, stale owners,
+teardown races and failed deselection. It recorded one release for
+each of 783 successful selections. One additional selection failed
+with a simulated conflict and caused no deselect by the consumer.
+
+Hardware validation is pending. Check one host preparation, crossbar
+lookup and kernel selection before the display request and HPD. The
+debug owner mask must remain clear. Verify native EDID, first mode,
+visible output and link health, then one kernel deselect during the
+matching claim release after atomic disable. Keep the generic display
+and dock coverage separate from results on one direct route.
