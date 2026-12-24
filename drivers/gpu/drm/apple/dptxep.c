@@ -849,9 +849,9 @@ static const struct apple_epic_service_ops dptxep_ops[] = {
 /*
  * EXPERIMENTAL USB4 DP tunnel test hook (not for upstream).
  *
- * Claim with "ID:claim", then write "ID:start SOURCE" to prepare the
- * USB4 activation and request the display. Send "ID:hpd" separately
- * once the receiver is ready. Withdraw with "ID:nohpd" and finish with
+ * Claim with "ID:claim", then write "ID:activate SOURCE" to prepare
+ * the USB4 activation, request the display and raise HPD only after
+ * rechecking the path. Withdraw with "ID:nohpd" and finish with
  * "ID:release" after CRTC disable. Keep the global PHY diagnostic off.
  * Reading returns the owner ID, or zero when idle. Only the unscoped
  * legacy interface accepts three hexadecimal firmware arguments.
@@ -998,7 +998,7 @@ int dptxep_release_route(struct apple_dcp *dcp)
 	return ret;
 }
 
-#if defined(TB_DP_SOURCE_ROUTE) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
+#if defined(TB_DP_SOURCE_VALIDATE) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 /* Require a single, reciprocal path from this connector to peer port 0. */
 static struct device_node *dptx_tunnel_peer(struct device_node *connector, u32 index)
 {
@@ -1094,6 +1094,22 @@ static bool dptx_source_current(struct apple_dcp *dcp)
 	       tb_dp_source_is_current(watch->source, &watch->work);
 }
 
+static int dptx_validate_source(struct apple_dcp *dcp)
+{
+	struct dptx_loss_watch *watch = dcp->tunnel_watch;
+	int ret;
+
+	if (!dptx_source_current(dcp))
+		return -ESTALE;
+
+	ret = tb_dp_source_validate(watch->source, &watch->work);
+	if (ret)
+		return ret;
+
+	/* The domain can disappear as soon as the check drops its lock. */
+	return dptx_source_current(dcp) ? 0 : -ESTALE;
+}
+
 /* No domain lock or borrowed Thunderbolt objects enter the DCP path. */
 static void dptx_source_lost(struct work_struct *work)
 {
@@ -1177,6 +1193,11 @@ static void dptx_unwatch_source(struct dptx_loss_watch *watch)
 static bool dptx_source_current(struct apple_dcp *dcp)
 {
 	return false;
+}
+
+static int dptx_validate_source(struct apple_dcp *dcp)
+{
+	return -EOPNOTSUPP;
 }
 
 static int dptx_prepare_source(struct apple_dcp *dcp, u64 id, u32 *target)
@@ -1306,8 +1327,9 @@ static int dptx_tunnel_request(struct apple_dcp *dcp, struct apple_epic_service 
 	return ret;
 }
 
-static int dptx_tunnel_start(struct apple_dcp *dcp, u64 id)
+static int dptx_tunnel_activate(struct apple_dcp *dcp, u64 id)
 {
+	struct apple_epic_service *service = dcp->tunnel_service;
 	u32 target;
 	int ret;
 
@@ -1315,12 +1337,23 @@ static int dptx_tunnel_start(struct apple_dcp *dcp, u64 id)
 	if (ret)
 		return ret;
 
-	ret = dptx_tunnel_request(dcp, dcp->tunnel_service, DPTX_LAB_VALIDATE,
-				  DPTX_LAB_CONNECT, target);
-	/* Once requestDisplay has run even an error needs withdrawal. */
-	if (ret && dcp->tunnel_phase == DCP_TUNNEL_CLAIMED)
-		return dptxep_release_route(dcp) ?: ret;
-	return ret;
+	ret = dptx_tunnel_request(dcp, service, DPTX_LAB_VALIDATE, DPTX_LAB_CONNECT, target);
+	if (ret) {
+		/* Once requestDisplay has run even an error needs withdrawal. */
+		if (dcp->tunnel_phase == DCP_TUNNEL_CLAIMED)
+			return dptxep_release_route(dcp) ?: ret;
+		return ret;
+	}
+
+	ret = dptx_validate_source(dcp);
+	if (ret) {
+		/* No HPD was sent. Share the unwind with any pending loss work. */
+		if (dptx_tunnel_usable(dcp))
+			return dptx_tunnel_withdraw(dcp, service) ?: ret;
+		return ret;
+	}
+
+	return dptx_tunnel_hpd(dcp, service, dcp->tunnel_cookie, true);
 }
 
 static ssize_t dptx_tunnel_test_show(struct device *dev,
@@ -1385,12 +1418,12 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 	if (sysfs_streq(buf, "hpd") || sysfs_streq(buf, "nohpd")) {
 		bool on = sysfs_streq(buf, "hpd");
 
-		if (cookie && !on)
-			ret = dptx_tunnel_withdraw(dcp, service);
-		else if (cookie && !dptx_source_current(dcp))
-			ret = -ESTALE;
+		if (!cookie)
+			ret = dptx_tunnel_hpd(dcp, service, 0, on);
+		else if (on)
+			ret = -EOPNOTSUPP;
 		else
-			ret = dptx_tunnel_hpd(dcp, service, cookie, on);
+			ret = dptx_tunnel_withdraw(dcp, service);
 		goto out;
 	}
 	if (sysfs_streq(buf, "hpdirq")) {
@@ -1404,14 +1437,15 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 		goto out;
 	}
 	if (cookie) {
+		size_t len = str_has_prefix(buf, "activate ");
 		u64 id;
 
-		if (!str_has_prefix(buf, "start "))
+		if (!len)
 			ret = -EOPNOTSUPP;
-		else if (kstrtou64(buf + 6, 10, &id) || !id)
+		else if (kstrtou64(buf + len, 10, &id) || !id)
 			ret = -EINVAL;
 		else
-			ret = dptx_tunnel_start(dcp, id);
+			ret = dptx_tunnel_activate(dcp, id);
 	} else if (sscanf(buf, "%x %x %x", &vword, &cword, &target) == 3) {
 		ret = dptx_tunnel_request(dcp, service, vword, cword, target);
 	} else {
