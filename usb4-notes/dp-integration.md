@@ -1947,3 +1947,49 @@ cleanup, a successful reply, and eventual disable and release. Measure
 against control-channel stop separately from the delay to atomic
 disable. A successful fallback alone cannot establish an improvement.
 No build 42 hardware result is available yet.
+
+### For Humans — first watched withdrawal on build 42
+
+The first direct run reached uncompressed 5120×2160 at 71.998 Hz,
+RGB10, HBR3 ×4. USB4 used two 20 Gb/s lanes in each direction.
+All three EDID blocks passed checksums. The first modeset was SDR.
+A temporary BT.2100 PQ selection kept the same timing and reported
+type 1 HDR metadata. The camera detected both patterns in both modes
+and restored its settings. No FIFO, PCIe AER or DART error was
+observed during this attachment or removal.
+
+With monitor power off at boot, the front port still showed a
+partner without a PD contract or online supply. A separate passive
+check saw that partner replaced on power-up and removed on power-off.
+This retained all 42,934 filtered configuration records. The fresh
+video run retained all 3,136 of its records.
+
+The observer matched the same connection manager activation before
+preparation and after the first modeset. After validating video it
+subscribed the matching transmitter claim. On switch loss, the kernel
+worker withdrew HPD once. Firmware returned success. The connector had
+zero cached EDID bytes by the time ordinary cleanup began. The route
+remained reserved until display disable. All four crossbars returned
+to idle and nine power domains suspended.
+
+| Kernel source time from switch loss, ms | 41 first | 41 reconnect | 42 watched |
+| --- | ---: | ---: | ---: |
+| Firmware logs HPD removal | 527.613 | 516.397 | 2.070 |
+| DCP hotplug work | 592.575 | 588.555 | 87.303 |
+| HPD call returns | 601.356 | 597.623 | 95.813 |
+| Control channel stopped | 476.307 | 473.164 | 480.359 |
+| DCP poweroff path | 3930.087 | 4312.024 | 3771.908 |
+| Crossbar idle | 4007.126 | 4403.851 | 3834.233 |
+
+The 23-entry function trace measured 5 microseconds from worker
+entry to the only HPD call. That call started 479.752 ms before
+control stop and 528.236 ms before the first userspace cleanup
+command. Atomic disable followed DCP hotplug work by 3684.599 ms.
+On the journal receipt clock, the disable message arrived 19.530 ms
+after the estimated desktop recheck deadline. See the timer analysis
+above. A single watched run establishes the changed order. It cannot
+predict total release time or establish that FIFO errors are resolved.
+
+The source lifetime and rate tests passed in a 50-test Thunderbolt
+KUnit run on a four-CPU emulated arm64 machine with lock checking.
+The guest exercises the connection manager independently of the Mac.
