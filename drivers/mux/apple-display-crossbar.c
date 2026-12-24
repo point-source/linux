@@ -20,7 +20,6 @@
 #include <linux/mux/driver.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
-#include <linux/of_graph.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 #include <linux/rwsem.h>
@@ -788,60 +787,6 @@ static const struct mux_control_ops apple_dpxbar_shared_ops = {
 	.set = apple_dpxbar_set_shared,
 };
 
-/* Require a single, reciprocal path from this connector to peer port 0. */
-static struct device_node *apple_dpxbar_peer(struct device_node *connector, u32 index)
-{
-	struct device_node *port __free(device_node) = of_graph_get_port_by_id(connector, index);
-	struct device_node *local __free(device_node) = NULL;
-	struct device_node *remote __free(device_node) = NULL;
-	struct device_node *back __free(device_node) = NULL;
-	struct device_node *peer __free(device_node) = NULL;
-	struct of_endpoint ep;
-
-	if (!of_device_is_available(port) || of_get_child_count(port) != 1)
-		return NULL;
-	local = of_graph_get_next_port_endpoint(port, NULL);
-	if (!of_device_is_available(local) || of_graph_parse_endpoint(local, &ep) || ep.id)
-		return NULL;
-	remote = of_graph_get_remote_endpoint(local);
-	if (!of_device_is_available(remote) || !of_node_name_eq(remote, "endpoint") ||
-	    of_graph_parse_endpoint(remote, &ep) || ep.port || ep.id)
-		return NULL;
-	peer = of_get_parent(remote);
-	if (!of_device_is_available(peer) || of_get_child_count(peer) != 1)
-		return NULL;
-	back = of_graph_get_remote_endpoint(remote);
-	if (back != local)
-		return NULL;
-
-	return of_graph_get_port_parent(remote);
-}
-
-/* Resolve the connector's native display path without binding to its driver. */
-static struct device *apple_dpxbar_direct(struct device_node *connector)
-{
-	struct device_node *direct __free(device_node) = NULL;
-	struct device_node *port __free(device_node) = NULL;
-	struct device_node *phy __free(device_node) = NULL;
-	struct device_node *lanes __free(device_node) = NULL;
-
-	if (!of_device_is_available(connector) ||
-	    !of_device_is_compatible(connector, "usb-c-connector"))
-		return NULL;
-
-	/* Port 3 carries display HPD, port 1 the SuperSpeed lanes. */
-	direct = apple_dpxbar_peer(connector, 3);
-	if (!of_device_is_available(direct) || !of_device_is_compatible(direct, "apple,dcpext"))
-		return NULL;
-	port = of_parse_phandle(direct, "apple,typec-connector", 0);
-	phy = of_parse_phandle(direct, "phys", 0);
-	lanes = apple_dpxbar_peer(connector, 1);
-	if (port != connector || !of_device_is_available(lanes) || phy != lanes)
-		return NULL;
-
-	return bus_find_device_by_of_node(&platform_bus_type, direct);
-}
-
 static struct mux_control *apple_dpxbar_dpin(struct mux_control *source,
 					     struct mux_control *phy, unsigned int input)
 {
@@ -866,7 +811,7 @@ static struct mux_control *apple_dpxbar_dpin(struct mux_control *source,
 /**
  * apple_dpxbar_get_dpin() - Find the DP IN output on a connector's crossbar
  * @source: Native output of the display engine supplying the stream
- * @connector: Type-C connector of the host router
+ * @dev: Native display device wired to the destination Type-C connector
  * @input: Router input index
  *
  * The native display wiring identifies the target chip. Its stream number
@@ -875,10 +820,9 @@ static struct mux_control *apple_dpxbar_dpin(struct mux_control *source,
  * Return: A mux control to release with mux_control_put(), or an error pointer.
  */
 struct mux_control *apple_dpxbar_get_dpin(struct mux_control *source,
-					  struct fwnode_handle *connector,
+					  struct device *dev,
 					  unsigned int input)
 {
-	struct device *dev __free(put_device) = apple_dpxbar_direct(to_of_node(connector));
 	struct mux_control *phy, *dpin;
 
 	if (!dev)

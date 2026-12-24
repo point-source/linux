@@ -10,6 +10,8 @@
 #include <linux/mux/apple-display-crossbar.h>
 #include <linux/mux/consumer.h>
 #include <linux/of.h>
+#include <linux/of_graph.h>
+#include <linux/platform_device.h>
 #include <linux/property.h>
 #include <linux/thunderbolt.h>
 
@@ -1001,6 +1003,68 @@ int dptxep_release_route(struct apple_dcp *dcp)
 }
 
 #if defined(TB_DP_SOURCE_ROUTE) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
+/* Require a single, reciprocal path from this connector to peer port 0. */
+static struct device_node *dptx_tunnel_peer(struct device_node *connector, u32 index)
+{
+	struct device_node *port __free(device_node) = of_graph_get_port_by_id(connector, index);
+	struct device_node *local __free(device_node) = NULL;
+	struct device_node *remote __free(device_node) = NULL;
+	struct device_node *back __free(device_node) = NULL;
+	struct device_node *peer __free(device_node) = NULL;
+	struct of_endpoint ep;
+
+	if (!of_device_is_available(port) || of_get_child_count(port) != 1)
+		return NULL;
+	local = of_graph_get_next_port_endpoint(port, NULL);
+	if (!of_device_is_available(local) || of_graph_parse_endpoint(local, &ep) || ep.id)
+		return NULL;
+	remote = of_graph_get_remote_endpoint(local);
+	if (!of_device_is_available(remote) || !of_node_name_eq(remote, "endpoint") ||
+	    of_graph_parse_endpoint(remote, &ep) || ep.port || ep.id)
+		return NULL;
+	peer = of_get_parent(remote);
+	if (!of_device_is_available(peer) || of_get_child_count(peer) != 1)
+		return NULL;
+	back = of_graph_get_remote_endpoint(remote);
+	if (back != local)
+		return NULL;
+
+	return of_graph_get_port_parent(remote);
+}
+
+/* Resolve the connector's native display path without binding to its driver. */
+static struct device *dptx_tunnel_direct(struct device_node *connector)
+{
+	struct device_node *direct __free(device_node) = NULL;
+	struct device_node *port __free(device_node) = NULL;
+	struct device_node *phy __free(device_node) = NULL;
+	struct device_node *lanes __free(device_node) = NULL;
+
+	if (!of_device_is_available(connector) ||
+	    !of_device_is_compatible(connector, "usb-c-connector"))
+		return NULL;
+
+	/* Port 3 carries display HPD, port 1 the SuperSpeed lanes. */
+	direct = dptx_tunnel_peer(connector, 3);
+	if (!of_device_is_available(direct) || !of_device_is_compatible(direct, "apple,dcpext"))
+		return NULL;
+	port = of_parse_phandle(direct, "apple,typec-connector", 0);
+	phy = of_parse_phandle(direct, "phys", 0);
+	lanes = dptx_tunnel_peer(connector, 1);
+	if (port != connector || !of_device_is_available(lanes) || phy != lanes)
+		return NULL;
+
+	return bus_find_device_by_of_node(&platform_bus_type, direct);
+}
+
+static struct mux_control *dptx_tunnel_mux(struct mux_control *source,
+					   const struct tb_dp_source_route *route)
+{
+	struct device *dev __free(put_device) = dptx_tunnel_direct(to_of_node(route->connector));
+
+	return apple_dpxbar_get_dpin(source, dev, route->input);
+}
+
 static bool dptx_source_current(struct apple_dcp *dcp)
 {
 	struct dptx_loss_watch *watch = dcp->tunnel_watch;
@@ -1063,7 +1127,7 @@ static int dptx_prepare_source(struct apple_dcp *dcp, u64 id)
 	}
 	/* Even a failed selection must drain the registered work at release. */
 	dcp->tunnel_watch = watch;
-	mux = apple_dpxbar_get_dpin(dcp->xbar, route.connector, route.input);
+	mux = dptx_tunnel_mux(dcp->xbar, &route);
 	fwnode_handle_put(route.connector);
 	if (IS_ERR(mux))
 		return PTR_ERR(mux);

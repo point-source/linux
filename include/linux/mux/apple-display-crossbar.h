@@ -5,16 +5,16 @@
 #include <linux/err.h>
 #include <linux/kconfig.h>
 
-struct fwnode_handle;
+struct device;
 struct mux_control;
 
 #if IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 struct mux_control *apple_dpxbar_get_dpin(struct mux_control *source,
-					  struct fwnode_handle *connector,
+					  struct device *dev,
 					  unsigned int input);
 #else
 static inline struct mux_control *apple_dpxbar_get_dpin(struct mux_control *source,
-							struct fwnode_handle *connector,
+							struct device *dev,
 							unsigned int input)
 {
 	return ERR_PTR(-EOPNOTSUPP);
