@@ -4,6 +4,8 @@
 Supply one complete attachment from one host, DCP and crossbar. Use
 journalctl -k -o json with the source timestamps included. The journal
 receipt time and the observer's exit time are not kernel event bounds.
+Include the DP source loss result when using a watched transmitter.
+The regular cleanup path still requires control stop before hotplug.
 """
 
 import json
@@ -19,6 +21,7 @@ EVENTS = {
     },
     "apple-dcp": {
         "hotplug": r"^dcp_hotplug\(\) connected:0\b",
+        "withdraw": r"^DP source loss: withdrawal returned (.*)$",
         "disable": r"^keeping IOMFB alive across external connector disconnect$",
     },
     "apple-display-crossbar": {
@@ -56,15 +59,33 @@ def measure(lines):
             if not isinstance(stamp, str) or not stamp.isdecimal():
                 raise ValueError("invalid kernel timestamp")
             stamps[name] = int(stamp)
-            if match.groups():
+            if name == "withdraw" and match.group(1) != "0":
+                raise ValueError("source withdrawal failed")
+            if name in ("activate", "deactivate"):
                 paths[name] = match.group(1)
 
     order = ("activate", "unplug", "deactivate", "stop", "hotplug", "disable", "idle")
-    if set(stamps) != set(order) or paths["activate"] != paths["deactivate"]:
+    watched = "withdraw" in stamps
+    required = set(order) | ({"withdraw"} if watched else set())
+    if set(stamps) != required or paths["activate"] != paths["deactivate"]:
         raise ValueError("incomplete or mismatched direct attachment")
-    times = [stamps[name] for name in order]
-    if times != sorted(times):
-        raise ValueError("unexpected event order")
+
+    if watched:
+        # The worker can run alongside path teardown. Check each sequence
+        # independently and merge the intervals on the kernel clock.
+        sequences = (
+            ("activate", "unplug", "deactivate", "stop", "idle"),
+            ("unplug", "hotplug", "disable", "idle"),
+            ("unplug", "withdraw", "idle"),
+        )
+    else:
+        sequences = (order,)
+    for sequence in sequences:
+        times = [stamps[name] for name in sequence]
+        if times != sorted(times):
+            raise ValueError("unexpected event order")
+    if watched:
+        order = sorted((*order, "withdraw"), key=stamps.get)
     return {b: stamps[b] - stamps[a] for a, b in zip(order[1:], order[2:])}
 
 
