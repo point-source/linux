@@ -17,6 +17,16 @@ struct config_group;
 struct fwnode_handle;
 struct device;
 
+/**
+ * struct tb_dp_source_route - Wiring for one host DP input
+ * @connector: Referenced Type-C connector of the host router
+ * @input: Local input index on that router
+ */
+struct tb_dp_source_route {
+	struct fwnode_handle *connector;
+	unsigned int input;
+};
+
 #if IS_REACHABLE(CONFIG_USB4)
 
 #include <linux/device.h>
@@ -749,8 +759,8 @@ void tb_configfs_unregister_group(struct config_group *group);
 #endif
 
 /* Optional preparation tied to a single software CM source activation. */
-#define TB_DP_SOURCE_PREPARE
-int tb_dp_source_prepare(u64 id, struct work_struct *loss);
+#define TB_DP_SOURCE_ROUTE
+int tb_dp_source_prepare(u64 id, struct work_struct *loss, struct tb_dp_source_route *route);
 bool tb_dp_source_is_current(u64 id, const struct work_struct *loss);
 void tb_dp_source_unwatch(u64 id, struct work_struct *loss);
 

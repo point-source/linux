@@ -85,6 +85,7 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
+#include <linux/of_graph.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/pm_domain.h>
@@ -495,7 +496,8 @@ static bool apple_dp_host(struct device *dev)
 	       !strcmp(dev_name(dev->parent), "389ac0000.cio");
 }
 
-static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie);
+static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
+				   struct tb_dp_source_route *route);
 
 static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool active)
 {
@@ -811,9 +813,11 @@ static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step, u64 co
 	return ret;
 }
 
-static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie)
+static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
+				   struct tb_dp_source_route *route)
 {
 	struct apple_nhi *anhi = nhi_to_anhi(nhi);
+	struct device_node *connector __free(device_node) = NULL;
 	int ret;
 
 	lockdep_assert_held(&anhi->tb->lock);
@@ -822,12 +826,24 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie)
 	if (anhi->dp_source.cookie != cookie)
 		return -ESTALE;
 
+	/* The PHY checks both directions of the same path during preparation. */
+	connector = of_graph_get_remote_node(anhi->acio->np, 1, 0);
+	if (!of_device_is_compatible(connector, "usb-c-connector"))
+		return -ENODEV;
+
 	ret = apple_dp_link(anhi, APPLE_DP_ARM, cookie);
 	if (ret)
 		return ret;
 
 	/* Recheck the route, power, both adapters and rate before clocking. */
-	return apple_dp_link(anhi, APPLE_DP_CLOCK, cookie);
+	ret = apple_dp_link(anhi, APPLE_DP_CLOCK, cookie);
+	if (ret)
+		return ret;
+
+	/* Only the first input (adapter 5) is supported by this PHY path. */
+	route->connector = of_fwnode_handle(no_free_ptr(connector));
+	route->input = 0;
+	return 0;
 }
 
 static ssize_t dp_prepare_store(struct device *dev, struct device_attribute *attr,

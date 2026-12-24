@@ -602,7 +602,8 @@ static struct tb *tb_dp_source_get_domain(u64 id)
 	return tunnel ? tb_domain_get(tunnel->tb) : NULL;
 }
 
-static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct *loss)
+static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct *loss,
+				       struct tb_dp_source_route *route)
 {
 	struct tb_cm *tcm = tb_priv(tb);
 	struct tb_tunnel *tunnel;
@@ -634,7 +635,7 @@ static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct
 
 	/* Even a failed attempt may have changed the PHY. */
 	tunnel->dp_prepare_started = true;
-	ret = nhi->ops->dp_prepare(nhi, tunnel->src_port->port, id);
+	ret = nhi->ops->dp_prepare(nhi, tunnel->src_port->port, id, route);
 	if (ret)
 		return ret;
 
@@ -647,6 +648,7 @@ static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct
  * tb_dp_source_prepare() - Prepare a host input and subscribe to path loss
  * @id: Nonzero activation ID published by the host
  * @loss: Initialized work dedicated to this activation
+ * @route: Host wiring on success. Release its connector with fwnode_handle_put().
  *
  * Called from process context without the domain lock. On success the
  * work may already be queued. Keep it alive until tb_dp_source_unwatch()
@@ -655,19 +657,19 @@ static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct
  * Return: 0 on success or a negative error code. A retired ID never
  * selects a replacement tunnel, even on the same pair of adapters.
  */
-int tb_dp_source_prepare(u64 id, struct work_struct *loss)
+int tb_dp_source_prepare(u64 id, struct work_struct *loss, struct tb_dp_source_route *route)
 {
 	struct tb *tb;
 	int ret;
 
-	if (!id || !loss)
+	if (!id || !loss || !route)
 		return -EINVAL;
 	tb = tb_dp_source_get_domain(id);
 	if (!tb)
 		return -ESTALE;
 
 	mutex_lock(&tb->lock);
-	ret = tb_dp_source_prepare_locked(tb, id, loss);
+	ret = tb_dp_source_prepare_locked(tb, id, loss, route);
 	mutex_unlock(&tb->lock);
 	tb_domain_put(tb);
 	return ret;

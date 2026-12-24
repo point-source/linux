@@ -1825,11 +1825,13 @@ static void tb_test_dp_source_loss(struct work_struct *work)
 static void tb_test_dp_source_reply(struct work_struct *work)
 {
 	struct tb_test_dp_source *source = container_of(work, typeof(*source), reply);
+	struct tb_dp_source_route route;
 
-	source->result = tb_dp_source_prepare(source->reply_cookie, &source->loss);
+	source->result = tb_dp_source_prepare(source->reply_cookie, &source->loss, &route);
 }
 
-static int tb_test_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie)
+static int tb_test_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
+				     struct tb_dp_source_route *route)
 {
 	struct tb_test_dp_source *source = container_of(nhi, typeof(*source), nhi);
 	int ret;
@@ -1840,7 +1842,12 @@ static int tb_test_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie)
 	ret = apple_dp_source_begin(&source->state, cookie, true);
 	if (ret || source->prepare_error)
 		return ret ?: source->prepare_error;
-	return apple_dp_source_clock(&source->state, cookie, true);
+	ret = apple_dp_source_clock(&source->state, cookie, true);
+	if (!ret) {
+		route->connector = NULL;
+		route->input = 1;
+	}
+	return ret;
 }
 
 static const struct tb_nhi_ops tb_test_dp_source_ops = {
@@ -1850,6 +1857,7 @@ static const struct tb_nhi_ops tb_test_dp_source_ops = {
 
 static void tb_test_dp_source_lifetime(struct kunit *test)
 {
+	struct tb_dp_source_route route = {};
 	struct tb_tunnel old = {};
 	struct tb_test_dp_source *source;
 	struct tb_switch *host, *dock;
@@ -1906,17 +1914,18 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 
 	mutex_unlock(&tb->lock);
 
-	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(0, &source->loss), -EINVAL);
-	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, NULL), -EINVAL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(0, &source->loss, &route), -EINVAL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, NULL, &route), -EINVAL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, NULL), -EINVAL);
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
 	tunnel->paths[0]->activated = false;
-	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), -ENOLINK);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -ENOLINK);
 	tunnel->paths[0]->activated = true;
 	tunnel->dprx_canceled = true;
-	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), -ENOLINK);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -ENOLINK);
 	tunnel->dprx_canceled = false;
 	tunnel->state = TB_TUNNEL_ACTIVE;
-	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), -ENOLINK);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -ENOLINK);
 	tunnel->state = TB_TUNNEL_ACTIVATING;
 	KUNIT_EXPECT_EQ(test, source->prepares, 0);
 
@@ -1950,9 +1959,10 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	/* The hook may have failed after touching hardware. Never replay. */
 	first = source->state.cookie;
 	source->prepare_error = -EIO;
-	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), -EIO);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -EIO);
+	KUNIT_EXPECT_EQ(test, route.input, 0);
 	source->prepare_error = 0;
-	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), -EALREADY);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -EALREADY);
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
 	KUNIT_EXPECT_EQ(test, source->prepares, 1);
 	mutex_lock(&tb->lock);
@@ -1964,12 +1974,13 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 
 	/* Unsubscribe cannot re-enable preparation on a live source. */
 	first = source->state.cookie;
-	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), 0);
+	KUNIT_EXPECT_EQ(test, route.input, 1);
 	KUNIT_EXPECT_TRUE(test, tb_dp_source_is_current(first, &source->loss));
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->reply));
-	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), -EBUSY);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -EBUSY);
 	tb_dp_source_unwatch(first, &source->loss);
-	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), -EALREADY);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -EALREADY);
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
 	mutex_lock(&tb->lock);
 	tb_dp_source_stop(tunnel, true);
@@ -1980,7 +1991,8 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 
 	/* A successful activation delivers exactly one physical loss. */
 	first = source->state.cookie;
-	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), 0);
+	KUNIT_EXPECT_EQ(test, route.input, 1);
 	KUNIT_EXPECT_TRUE(test, source->state.consumed);
 	KUNIT_EXPECT_EQ(test, source->prepares, 3);
 	mutex_lock(&tb->lock);
