@@ -2245,7 +2245,7 @@ request next and HPD sent separately after readiness checks.
 The interval from mux selection to request fell from 31.869 to
 1.226 ms. Most of the intervening checks still ran in the test
 harness after the reply. The gap from reply to the HPD write grew
-from 39.329 to 78.748 ms. The timing of the first modeset was
+from 39.328 to 78.748 ms. The timing of the first modeset was
 effectively unchanged. These are individual trials. Trace setup
 and preflight precede the time origin.
 
@@ -2264,3 +2264,33 @@ single HPD withdrawal call, which preceded normal cleanup by
 3456.704 ms. The matching release deselected the mux once,
 83.883 ms after disable began. The owner cleared and all nine
 observed power domains suspended.
+
+### For Humans — raising HPD from the same activation
+
+The display side can now submit preparation, the display request,
+a receiver check and HPD as a single operation. The older scoped
+start and standalone HPD commands are rejected. A separate claim
+still excludes native output users and preserves the scanout
+retirement checks at release.
+
+After requestDisplay returns, the connection manager rechecks the
+same loss subscription, the path and both adapters. The display
+driver rechecks its own state and the source again after the
+domain lock drops. A pending unplug can still race an in-flight
+firmware call. Both the loss worker and explicit cleanup use the
+same recorded withdrawal result.
+
+A local harness exercised unplug during each firmware call,
+replacement while waiting for the domain, and loss immediately
+after final validation. A missing, failed or stale check withheld
+HPD. Failed withdrawal retained ownership without a retry. All
+808 successful simulated mux selections had one matching release.
+Object tests covered the optional providers as built-ins, modules
+and absent, including builds without the companion host interface.
+
+Hardware validation is pending. Check that the entire sequence,
+including the HPD entry, fits inside one activation. Compare the
+time to HPD separately from the intervals to the AV announcement,
+first display properties and first modeset. On build 45 the AV
+announcement preceded the first properties by about 1.58 seconds.
+The cause of that interval is still open.
