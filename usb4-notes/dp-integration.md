@@ -1781,3 +1781,37 @@ generation check must cover the table as a whole and copied modes.
 Tagging late callbacks with the current generation alone could still
 misidentify replies. Keep ordinary link retraining distinct from a
 new attachment.
+
+### For Humans — transmitter ownership before hardware validation
+
+Private build 41 includes the timing generation and per-service PHY
+changes. The existing single-output lab hook acquires the transmitter
+before validation. It checks for a native claim, pending scanout or
+an unfinished DRM hardware commit. After HPD withdrawal it retains
+the service until scanout is disabled. The global PHY diagnostic
+stays off. Native outputs can continue using their own PHY callbacks.
+
+Offline checks used extracted driver functions with simulated I/O.
+
+- The parser and table replacement path handled 4,096 replacements
+  with three concurrent lookup threads under ASan and UBSan. A table
+  crossing a detach and reconnect was discarded. A copied old mode
+  failed before submission, while the current mode could be submitted
+  and receive a new table inside the simulated firmware call.
+- Across 51 command and ownership checks, a two-lane native port kept
+  its lane count and PHY operations while a different service used a
+  tunnel. This also held for two services sharing one display engine.
+  Failed HPD withdrawal, unfinished disable, duplicate requests and
+  stale release commands did not free an active owner.
+- The separate lab release watcher passed 483 simulated timing and
+  replacement cases. Six more cases exercised pending hardware commit,
+  ownership changes and I/O errors. Only the ownership drop can retry
+  on a busy result. HPD and route writes stayed single-shot.
+
+The private EFI payload, signed module inventory, embedded modules
+and rollback copy were verified offline. The next direct test should
+check the first mode, native EDID, negotiated link, visible output and
+release with the global PHY diagnostic still off. The host cannot
+attribute a firmware transfer that begins entirely after a transition
+to an earlier request without additional evidence. Rapid reuse and
+simultaneous displays remain unverified on hardware.
