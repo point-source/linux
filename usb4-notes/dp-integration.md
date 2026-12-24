@@ -2179,3 +2179,44 @@ four crossbars returned to idle and nine power domains suspended.
 The test exercised a single direct route. Transmitter ownership,
 the target commands, HPD assertion and final release still depended
 on a coordinator. Rapid reuse, other ports and docks remain open.
+
+### For Humans — one display request per source activation
+
+On build 44 the caller supplied the firmware target separately from
+the source identifier. Even after a successful mux selection, the
+caller could supply the wrong target. The interval between mux
+selection and the display request was 31.869 ms on one attachment.
+
+Build 45 takes only the activation identifier for the scoped start
+operation. The connector's native display device supplies the PHY
+number and optional die. The claiming DCP still supplies the stream.
+Only DP IN 0 has a known core mapping. The two firmware command words
+remain experimental. Their meaning across other topologies is open.
+
+The kernel checks the current activation and local state before
+validation, connection and requestDisplay. It holds no USB4 domain
+lock during these calls. A failure before requestDisplay releases the
+new mux. Once the firmware may have seen the request, the owner must
+withdraw and wait for scanout to stop before releasing the mux. HPD
+remains a separate operation after receiver checks.
+
+Local tests exercised the following paths.
+
+* An arm64 guest ran the driver graph helpers over 36 synthetic
+  paths. Three produced the expected targets. The other 33 failed,
+  including missing, malformed and out-of-range port information,
+  invalid endpoints, mismatched crossbars and an unsupported input.
+* A host harness with address and undefined behavior sanitizers
+  exercised unplug during each firmware call, replacement during
+  domain acquisition, concurrent removal and failed withdrawal.
+  Each of 801 successful selections had one matching deselect.
+* Object builds covered built-in, modular and absent providers,
+  including the display branch without the companion host interface.
+  Unreachable combinations had no references to the optional APIs.
+
+Hardware validation is pending. Compare the same call boundaries as
+build 44 and check that validation and connection each occur once
+between mux selection and the display request. Retain the independent
+checks for receiver readiness, first mode, native EDID, visible RGB10
+and PQ output, and both stages of removal. Timing on one route cannot
+establish a general performance improvement.
