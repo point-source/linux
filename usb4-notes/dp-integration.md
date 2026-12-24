@@ -2041,3 +2041,42 @@ preparation, host preparation, display request and HPD call in order.
 Check the first mode, fresh EDID, link parameters, video and removal
 as on build 42. The removal observer only verifies the earlier binding.
 It must not register a second time. The hardware result is pending.
+
+### For Humans — direct hardware result on build 43
+
+The activation selected before preparation still owned the display
+after modesetting. Both the connection manager and host preparation
+functions ran once. The firmware display request followed the first
+function entry by 57.165 ms and the only HPD assertion by 75.293 ms.
+No loss worker ran during startup. The clock path and subscription
+shared one operation. Userspace still selected the crossbar.
+
+The receiver negotiated HBR3 ×4. The USB4 link used two 20 Gb/s
+lanes each way. All three native EDID blocks passed checksums. The
+first modeset was uncompressed RGB10 SDR at 5120×2160, 71.998 Hz.
+The mode report arrived 2452.390 ms after the software HPD request.
+The only subsequent change selected BT.2100 PQ temporarily and
+retained the same timing. KMS reported type 1 HDR metadata. The
+camera detected both test patterns in both modes and restored its
+settings. These checks establish visible output and signaling.
+They do not measure luminance or rule out transient artifacts.
+
+A separate passive observation before this attempt recorded replacement
+of the powered-off partner without a PD contract on power-up and
+complete removal on power-off. It retained 25,274 of 25,274 filtered
+records. The direct video trial retained 3,138 of 3,138.
+
+On removal the worker entered 2 microseconds before the single HPD
+withdrawal call. That call preceded control-channel stop by 479.491 ms
+and normal cleanup by 521.851 ms in the function trace. Firmware
+returned success. The kernel source timestamps put the return 80.719
+ms after switch loss and crossbar release at 2926.928 ms. All four
+crossbars were idle and nine power domains suspended. No FIFO, AER
+or DART error appeared during this trial.
+
+Atomic disable followed the DCP hotplug worker by 2837.146 ms.
+On the journal receipt clock the disable message followed the
+estimated desktop timer deadline by 21.524 ms. The corresponding
+residual on build 42 was 19.530 ms. The timer phase can account
+for most of the difference in total teardown time. This test did
+not exercise a physical unplug during the preparation request.
