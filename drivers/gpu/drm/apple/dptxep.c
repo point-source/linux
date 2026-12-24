@@ -13,6 +13,7 @@
 #include "dcp.h"
 #include "dptxep.h"
 #include "parser.h"
+#include "retirement.h"
 #include "trace.h"
 
 /*
@@ -24,6 +25,13 @@
 static bool dptx_bypass_phy;
 module_param_named(dptx_bypass_phy, dptx_bypass_phy, bool, 0644);
 MODULE_PARM_DESC(dptx_bypass_phy, "Acknowledge DPTX PHY callbacks without MMIO");
+
+/* The global diagnostic remains available independently of the tunnel. */
+static bool dptx_skip_phy(struct apple_epic_service *service)
+{
+	return READ_ONCE(dptx_bypass_phy) ||
+	       READ_ONCE(service->ep->dcp->tunnel_service) == service;
+}
 
 /* Diagnostic: <0 = derive from the connector (default), 0/1 = forced answer */
 static int dptx_hpd_support = -1;
@@ -316,7 +324,7 @@ static int dptxport_call_get_max_link_rate(struct apple_epic_service *service,
 	}
 
 	/* A PHY may support less than DCP itself (e.g. CIO4 Type-C bring-up). */
-	if (dcp->phy) {
+	if (dcp->phy && READ_ONCE(dcp->tunnel_service) != service) {
 		limits.dp.link_rate = le32_to_cpu(reply->link_rate) * 270;
 		ret = phy_validate(dcp->phy, PHY_MODE_DP, 0, &limits);
 		if (ret)
@@ -340,7 +348,7 @@ static int dptxport_call_get_max_lane_count(struct apple_epic_service *service,
 		return -EINVAL;
 
 	/* A Type-C engine's DPTX port has no PHY until its first HPD. */
-	if (dptx_bypass_phy || (!dptx->atcphy && dcp_typec_managed(dcp))) {
+	if (dptx_skip_phy(service) || (!dptx->atcphy && dcp_typec_managed(dcp))) {
 		dptx->lane_count = 4;
 		reply->retcode = cpu_to_le32(0);
 		reply->lane_count = cpu_to_le64(dptx->lane_count);
@@ -410,7 +418,7 @@ static int dptxport_call_set_active_lane_count(struct apple_epic_service *servic
 	}
 
 	if (dptx->phy_ops.dp.set_lanes) {
-		if (dptx->atcphy && !dptx_bypass_phy) {
+		if (dptx->atcphy && !dptx_skip_phy(service)) {
 			ret = phy_configure(dptx->atcphy, &dptx->phy_ops);
 			if (ret) {
 				dev_warn(service->ep->dcp->dev,
@@ -513,7 +521,7 @@ static int dptxport_call_set_link_rate(struct apple_epic_service *service,
 	/* Legacy DP link rate codes are in units of 270 Mb/s. */
 	opts.dp.link_rate = link_rate * 270;
 	opts.dp.set_rate = 1;
-	if (dptx->atcphy && !dptx_bypass_phy) {
+	if (dptx->atcphy && !dptx_skip_phy(service)) {
 		ret = phy_configure(dptx->atcphy, &opts);
 		if (ret) {
 			dev_warn(service->ep->dcp->dev,
@@ -587,7 +595,7 @@ dptxport_call_activate(struct apple_epic_service *service,
 	// TODO: hack, use phy_set_mode to select the correct DCP(EXT) input
 	// for standalone phy (i.e. not atc phy).
 	dev_info(dcp->dev, "DPTXPort: activating PHY\n");
-	if (!dcp->typec_mux && !dptx_bypass_phy) {
+	if (!dcp->typec_mux && !dptx_skip_phy(service)) {
 		ret = phy_set_mode_ext(dptx->atcphy, PHY_MODE_DP,
 				       dcp->dptx_phy > 3 ?
 				       dcp->index : 0);
@@ -614,7 +622,7 @@ dptxport_call_deactivate(struct apple_epic_service *service,
 	dptxport_reset_link(service);
 
 	/* deactivate phy */
-	if (!dptx_bypass_phy && !dcp_typec_managed(service->ep->dcp))
+	if (!dptx_skip_phy(service) && !dcp_typec_managed(service->ep->dcp))
 		phy_set_mode_ext(dptx->atcphy, PHY_MODE_INVALID, 0);
 
 	memcpy(reply, data, min(reply_size, data_size));
@@ -840,9 +848,10 @@ static const struct apple_epic_service_ops dptxep_ops[] = {
  * connectTo and requestDisplay on DPTX port 0 with exactly those words, as
  * seen in m1n1 hypervisor traces of macOS bringing up a USB4 DP tunnel
  * (e.g. "2101 170a2101 8011"). Write "hpd" to send setHPD(1), "nohpd" for
- * setHPD(0), "hpdirq" for the HPD IRQ indication (8:9). Use together with
- * appledrm.dptx_bypass_phy=1 so that the DCP's ACTIVATE callback does not
- * switch the ATC PHY out of USB4 mode.
+ * setHPD(0). For a scoped trial, prefix commands with a decimal ID and
+ * colon. Start with "ID:claim" and finish with "ID:release" after CRTC
+ * disable. Leave the global PHY diagnostic off. Reading returns the owner
+ * ID, or zero when idle. The older unscoped form is for legacy tests.
  */
 static bool lg_tunnel_wake;
 module_param(lg_tunnel_wake, bool, 0444);
@@ -858,7 +867,8 @@ static void dptx_lg_set_hpd(struct apple_dcp *dcp, bool on)
 
 	if (!lg_tunnel_wake)
 		return;
-	if (on && (!dcp->lg_display_requested || !READ_ONCE(dptx_bypass_phy) ||
+	if (on && (!dcp->lg_display_requested ||
+		   !dptx_skip_phy(dcp->dptxport[0].service) ||
 		   !of_machine_is_compatible("apple,j614c") ||
 		   strcmp(dev_name(dcp->dev), "3a2e00000.dcp") ||
 		   !dcp->hdmi_hpd || gpiod_get_value_cansleep(dcp->hdmi_hpd) != 0))
@@ -889,24 +899,137 @@ static void dptx_set_tunnel_port(struct apple_dcp *dcp, struct dptx_port *port)
 	smp_store_release(&dcp->tunnel_generation, dcp->tunnel_generation + 1);
 }
 
+/*
+ * Lab access to the fixed-output transmitter. Claim before validation
+ * and keep callbacks assigned until the old scanout has actually stopped.
+ * Caller holds the CRTC, lifecycle and HPD locks, in that order.
+ */
+static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim)
+{
+	struct apple_epic_service *service = dcp->dptxport[0].service;
+	struct drm_crtc_state *state = dcp->crtc->base.state;
+
+	lockdep_assert_held(&dcp->hpd_mutex);
+
+	if (!service || !dcp->dptxport[0].enabled || !dcp->connector ||
+	    !dcp->active || dcp->unbinding || dcp->crashed || dcp_lifecycle_sleeping() ||
+	    dcp_retirement_is_retired(dcp) || dcp_retirement_failed(dcp))
+		return -ENODEV;
+	if (!state || state->enable || state->active ||
+	    (state->commit && !completion_done(&state->commit->hw_done)) ||
+	    READ_ONCE(dcp->connector->connected) || dcp->tunnel_port)
+		return -EBUSY;
+
+	if (!claim) {
+		if (dcp->tunnel_service != service || cookie != dcp->tunnel_cookie)
+			return -ESTALE;
+		if (dcp->tunnel_phase != DCP_TUNNEL_CLAIMED &&
+		    dcp->tunnel_phase != DCP_TUNNEL_DRAINING)
+			return -EBUSY;
+		WRITE_ONCE(dcp->tunnel_service, NULL);
+		return 0;
+	}
+
+	if (!dcp->hdmi_hpd || dcp->main_display || dcp_typec_managed(dcp) ||
+	    dcp->fw_compat == DCP_FIRMWARE_V_26_6_T8140)
+		return -EOPNOTSUPP;
+	if (dcp->tunnel_service || READ_ONCE(dptx_bypass_phy) ||
+	    dcp->hdmi_phy_active || dcp->xbar_selected ||
+	    gpiod_get_value_cansleep(dcp->hdmi_hpd) != 0)
+		return -EBUSY;
+	for (int i = 0; i < ARRAY_SIZE(dcp->dptxport); i++)
+		if (dcp->dptxport[i].connected)
+			return -EBUSY;
+
+	if (cookie <= dcp->tunnel_cookie)
+		return -ESTALE;
+	dcp->tunnel_cookie = cookie;
+	dcp->tunnel_phase = DCP_TUNNEL_CLAIMED;
+	WRITE_ONCE(dcp->tunnel_service, service);
+	return 0;
+}
+
+static int dptx_tunnel_change_owner(struct apple_dcp *dcp, u64 cookie, bool claim)
+{
+	int ret;
+
+	if (!dcp->crtc || !cookie)
+		return -EINVAL;
+
+	ret = drm_modeset_lock(&dcp->crtc->base.mutex, NULL);
+	if (ret)
+		return ret;
+	dcp_lifecycle_lock();
+	mutex_lock(&dcp->hpd_mutex);
+	ret = dptx_tunnel_claim(dcp, cookie, claim);
+	mutex_unlock(&dcp->hpd_mutex);
+	dcp_lifecycle_unlock();
+	drm_modeset_unlock(&dcp->crtc->base.mutex);
+	return ret;
+}
+
+static ssize_t dptx_tunnel_test_show(struct device *dev,
+				     struct device_attribute *attr, char *buf)
+{
+	struct apple_dcp *dcp = dev_get_drvdata(dev);
+
+	if (!dcp)
+		return -ENODEV;
+	guard(mutex)(&dcp->hpd_mutex);
+	return sysfs_emit(buf, "%llu\n", dcp->tunnel_service ? dcp->tunnel_cookie : 0);
+}
+
+/* Prefix every scoped test command with the same increasing decimal ID. */
 static ssize_t dptx_tunnel_test_store(struct device *dev,
 				      struct device_attribute *attr,
 				      const char *buf, size_t count)
 {
 	struct apple_dcp *dcp = dev_get_drvdata(dev);
 	struct apple_epic_service *service;
+	const char *sep = strchr(buf, ':');
 	u32 vword, cword, target;
+	u64 cookie = 0;
 	int ret;
 
-	if (!dcp || !dcp->dptxport[0].service)
+	if (!dcp)
 		return -ENODEV;
-	service = dcp->dptxport[0].service;
+	if (sep) {
+		char id[21];
+		size_t len = sep - buf;
+
+		if (!len || len >= sizeof(id))
+			return -EINVAL;
+		memcpy(id, buf, len);
+		id[len] = '\0';
+		if (kstrtou64(id, 10, &cookie) || !cookie)
+			return -EINVAL;
+		buf = sep + 1;
+		if (sysfs_streq(buf, "claim") || sysfs_streq(buf, "release")) {
+			ret = dptx_tunnel_change_owner(dcp, cookie, sysfs_streq(buf, "claim"));
+			return ret ? ret : count;
+		}
+	}
 
 	mutex_lock(&dcp->hpd_mutex);
+	service = dcp->dptxport[0].service;
+	if (!service || dcp->unbinding) {
+		ret = -ENODEV;
+		goto out;
+	}
+	if (cookie != (dcp->tunnel_service ? dcp->tunnel_cookie : 0) ||
+	    (cookie && dcp->tunnel_service != service)) {
+		ret = -ESTALE;
+		goto out;
+	}
 	if (sysfs_streq(buf, "hpd") || sysfs_streq(buf, "nohpd")) {
 		struct dptx_port *old = READ_ONCE(dcp->tunnel_port);
 		bool on = sysfs_streq(buf, "hpd");
 
+		if (cookie && dcp->tunnel_phase !=
+		    (on ? DCP_TUNNEL_REQUESTED : DCP_TUNNEL_WITHDRAW)) {
+			ret = -EINVAL;
+			goto out;
+		}
 		if (!on)
 			dptx_lg_set_hpd(dcp, false);
 
@@ -918,6 +1041,9 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 			dptxport_reset_link(service);
 			dptx_set_tunnel_port(dcp, ret ? old : NULL);
 		}
+		/* Even a failed assertion needs a confirmed low before reuse. */
+		if (cookie)
+			dcp->tunnel_phase = on || ret ? DCP_TUNNEL_WITHDRAW : DCP_TUNNEL_DRAINING;
 		if (!ret && on)
 			dptx_lg_set_hpd(dcp, true);
 		dev_info(dev, "dptx_tunnel_test: setHPD(%d) -> %d\n", on, ret);
@@ -925,12 +1051,20 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 	}
 	if (sysfs_streq(buf, "hpdirq")) {
 		/* run50: macOS sends 8:9 after clearing atc1-dpin0 +0x4 bit 1 */
+		if (cookie) {
+			ret = -EOPNOTSUPP;
+			goto out;
+		}
 		ret = dptxport_hpd_irq(service);
 		dev_info(dev, "dptx_tunnel_test: hpd_irq (8:9) -> %d\n", ret);
 		goto out;
 	}
 	if (sscanf(buf, "%x %x %x", &vword, &cword, &target) != 3) {
 		ret = -EINVAL;
+		goto out;
+	}
+	if (cookie && dcp->tunnel_phase != DCP_TUNNEL_CLAIMED) {
+		ret = -EBUSY;
 		goto out;
 	}
 	dcp->lg_display_requested = false;
@@ -942,6 +1076,8 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 	if (ret)
 		goto out;
 	ret = dptxport_request_display(service);
+	if (cookie)
+		dcp->tunnel_phase = ret ? DCP_TUNNEL_WITHDRAW : DCP_TUNNEL_REQUESTED;
 	if (!ret && lg_tunnel_wake && vword == 0x2101 &&
 	    cword == 0x170a2101 && target == 0x8011)
 		dcp->lg_display_requested = true;
@@ -950,7 +1086,12 @@ out:
 	mutex_unlock(&dcp->hpd_mutex);
 	return ret ? ret : count;
 }
-static DEVICE_ATTR_WO(dptx_tunnel_test);
+static DEVICE_ATTR_RW(dptx_tunnel_test);
+
+void dptxep_remove_test(struct apple_dcp *dcp)
+{
+	device_remove_file(dcp->dev, &dev_attr_dptx_tunnel_test);
+}
 
 int dptxep_init(struct apple_dcp *dcp)
 {

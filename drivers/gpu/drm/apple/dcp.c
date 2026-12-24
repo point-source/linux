@@ -628,6 +628,10 @@ static int dcp_dptx_connect(struct apple_dcp *dcp, u32 port)
 	dev_info(dcp->dev, "%s(port=%d)\n", __func__, port);
 
 	mutex_lock(&dcp->hpd_mutex);
+	if (dcp->tunnel_service) {
+		ret = -EBUSY;
+		goto out_unlock;
+	}
 	if (!dcp->dptxport[port].enabled) {
 		dev_warn(dcp->dev, "dcp_dptx_connect: dptx service for port %d not enabled\n", port);
 		ret = -ENODEV;
@@ -2766,6 +2770,8 @@ int dcp_prepare_unbind(struct platform_device *pdev)
 	if (!dcp)
 		return 0;
 
+	/* Drain lab users before the DRM objects can be destroyed. */
+	dptxep_remove_test(dcp);
 	ret = neo_diag_resume_one(dcp);
 	if (ret)
 		return ret;
@@ -2790,6 +2796,7 @@ static void dcp_comp_unbind(struct device *dev, struct device *main, void *data)
 	if (!dcp)
 		return;
 
+	dptxep_remove_test(dcp);
 	dcp_retirement_stop(dcp);
 	dcp_typec_set_ready(dcp, false);
 	if (dcp->typec_hpd_mux) {
@@ -2869,6 +2876,8 @@ static void dcp_comp_unbind(struct device *dev, struct device *main, void *data)
 	if (dcp->dptxep) {
 		afk_shutdown(dcp->dptxep);
 		dcp->dptxep = NULL;
+		WRITE_ONCE(dcp->tunnel_service, NULL);
+		WRITE_ONCE(dcp->tunnel_port, NULL);
 	}
 
 	if (dcp->ibootep) {

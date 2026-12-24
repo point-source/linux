@@ -133,6 +133,13 @@ enum dcp_lg_hpd {
 	DCP_LG_CONNECT_PENDING,
 };
 
+enum dcp_tunnel_phase {
+	DCP_TUNNEL_CLAIMED,
+	DCP_TUNNEL_REQUESTED,
+	DCP_TUNNEL_WITHDRAW,
+	DCP_TUNNEL_DRAINING,
+};
+
 struct apple_dcp {
 	struct device *dev;
 	struct platform_device *piodma;
@@ -214,6 +221,10 @@ struct apple_dcp {
 	bool sink_hdr10;
 	/* Port carrying the uncompressed test tunnel, if any. */
 	struct dptx_port *tunnel_port;
+	/* The service owns PHY callbacks from validation through CRTC disable. */
+	struct apple_epic_service *tunnel_service;
+	u64 tunnel_cookie;
+	enum dcp_tunnel_phase tunnel_phase;
 	/* Changed under hpd_mutex and modes_lock on tunnel ownership changes. */
 	u64 tunnel_generation;
 	/*

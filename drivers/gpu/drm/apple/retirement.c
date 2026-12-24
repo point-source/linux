@@ -277,7 +277,7 @@ static bool idle_eligible(struct apple_dcp *dcp)
 	/* A fixed-port engine is unused only once its port says no sink is there. */
 	if (idle && idle->expects_port && !dcp_fixed_dp_settled(dcp))
 		return false;
-	return idle && !idle->stopping &&
+	return idle && !idle->stopping && !READ_ONCE(dcp->tunnel_service) &&
 		(idle->primary ? (READ_ONCE(idle->logical_off) &&
 		 idle_crtc_inactive(dcp)) :
 		 (dcp_has_fixed_output(dcp) ? (!dcp_fixed_output_hpd(dcp) &&
