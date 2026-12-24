@@ -92,10 +92,17 @@ read and wrote both words for every pair. Afterward it accessed neither.
 This tests software access order only. The effect on real receiver
 negotiation remains unmeasured.
 
-The first request and the crossbar, display firmware and HPD sequence
-still need an external coordinator. Manual split preparation remains
-a lab diagnostic with no caller-supplied activation ID. Firmware waits
-must stay outside the domain lock.
+The host hook now returns the connector and local DP input for the
+prepared activation. The consumer passes a tb_dp_source_route and
+must put its connector reference on success. Consume it after the
+domain lock is dropped. A reference keeps the node alive but cannot
+guarantee that the activation remains current.
+
+The matching DP integration lab consumer resolves and selects the
+crossbar itself. The initial request, transmitter commands and HPD
+sequence still need an external coordinator. Firmware waits must stay
+outside the domain lock. Manual split preparation remains a lab
+diagnostic with no caller-supplied activation ID.
 
 ## Controller and stream ownership
 
@@ -221,3 +228,11 @@ The built-in and module configurations both compiled.
 QEMU does not model CIO4, the physical DP clock, Thunderbolt traffic
 or a monitor. A live test still needs direct and docked paths, unplug,
 resume, image checks and simultaneous USB data transfer.
+
+### For Humans — host wiring build checks
+
+The host wiring changes passed all 51 Thunderbolt tests with KASAN
+and lockdep on arm64 virt. An additional four mux tests from the
+DP integration lab passed in the same guest. The host, PHY, USB4 and
+mux drivers also built as modules. This checks the host side of the
+interface. The guest has no physical display controller or DP link.
