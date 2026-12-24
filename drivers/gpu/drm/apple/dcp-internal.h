@@ -224,6 +224,7 @@ struct apple_dcp {
 	/* The service owns PHY callbacks from validation through CRTC disable. */
 	struct apple_epic_service *tunnel_service;
 	u64 tunnel_cookie;
+	struct dptx_loss_watch *tunnel_watch;
 	enum dcp_tunnel_phase tunnel_phase;
 	/* Changed under hpd_mutex and modes_lock on tunnel ownership changes. */
 	u64 tunnel_generation;
