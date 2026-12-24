@@ -11,8 +11,10 @@
 #include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/io.h>
+#include <linux/list.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/mux/consumer.h>
 #include <linux/mux/driver.h>
 #include <linux/of.h>
@@ -112,6 +114,12 @@ struct apple_dpxbar_hw {
 	const struct mux_control_ops *ops;
 };
 
+struct apple_dpxbar_claim {
+	struct list_head node;
+	struct device *fabric;
+	int stream;
+};
+
 struct apple_dpxbar {
 	struct device *dev;
 	struct mux_chip *mux_chip;
@@ -120,6 +128,7 @@ struct apple_dpxbar {
 	bool is_t6020;
 	int selected_dispext[MUX_MAX];
 	unsigned long debug_held;
+	struct apple_dpxbar_claim claims[MUX_MAX];
 	spinlock_t lock;
 };
 
@@ -722,6 +731,83 @@ static const struct attribute_group apple_dpxbar_debug_group = {
 	.attrs = apple_dpxbar_debug_attrs,
 };
 
+/*
+ * T6040 crossbars on the same SoC bus share the display streams. The
+ * mux core serializes each output, but two different outputs can select
+ * the same stream concurrently. Reserve it before powering up and keep
+ * it reserved until the hardware has disconnected.
+ */
+static LIST_HEAD(apple_dpxbar_claims);
+static DEFINE_MUTEX(apple_dpxbar_claim_lock);
+
+static int apple_dpxbar_set_shared(struct mux_control *mux, int state)
+{
+	struct apple_dpxbar *xbar = mux_chip_priv(mux->chip);
+	struct apple_dpxbar_claim *claim = &xbar->claims[mux_control_get_index(mux)];
+	struct apple_dpxbar_claim *other;
+	bool enable = state != MUX_IDLE_DISCONNECT;
+	int ret;
+
+	if (enable) {
+		guard(mutex)(&apple_dpxbar_claim_lock);
+
+		list_for_each_entry(other, &apple_dpxbar_claims, node) {
+			if (other->fabric == claim->fabric && other->stream == state)
+				return -EBUSY;
+		}
+
+		/* A previous disconnect may have failed on this output. */
+		if (!list_empty(&claim->node))
+			return -EBUSY;
+
+		claim->stream = state;
+		list_add(&claim->node, &apple_dpxbar_claims);
+	}
+
+	ret = xbar->hw->ops->set(mux, state);
+	if ((enable && ret < 0) || (!enable && ret >= 0)) {
+		guard(mutex)(&apple_dpxbar_claim_lock);
+
+		list_del_init(&claim->node);
+	}
+
+	return ret;
+}
+
+static const struct mux_control_ops apple_dpxbar_shared_ops = {
+	.set = apple_dpxbar_set_shared,
+};
+
+static void apple_dpxbar_drop_claims(void *data)
+{
+	struct apple_dpxbar *xbar = data;
+
+	for (int i = 0; i < MUX_MAX; i++) {
+		struct apple_dpxbar_claim *claim = &xbar->claims[i];
+		struct mux_control *mux = &xbar->mux_chip->mux[i];
+
+		/* The mux chip has already been unregistered. */
+		if (list_empty(&claim->node))
+			continue;
+		if (xbar->hw->ops->set(mux, MUX_IDLE_DISCONNECT) < 0)
+			dev_warn(xbar->dev, "failed to disconnect output %d\n", i);
+
+		guard(mutex)(&apple_dpxbar_claim_lock);
+		list_del(&claim->node);
+	}
+}
+
+static int apple_dpxbar_share_streams(struct apple_dpxbar *xbar, struct device *fabric)
+{
+	for (int i = 0; i < MUX_MAX; i++) {
+		INIT_LIST_HEAD(&xbar->claims[i].node);
+		xbar->claims[i].fabric = fabric;
+	}
+
+	xbar->mux_chip->ops = &apple_dpxbar_shared_ops;
+	return devm_add_action_or_reset(xbar->dev, apple_dpxbar_drop_claims, xbar);
+}
+
 static int apple_dpxbar_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -766,6 +852,12 @@ static int apple_dpxbar_probe(struct platform_device *pdev)
 	ret = devm_pm_runtime_enable(dev);
 	if (ret < 0)
 		return ret;
+
+	if (of_device_is_compatible(dev->of_node, "apple,t6040-display-crossbar")) {
+		ret = apple_dpxbar_share_streams(dpxbar, dev->parent);
+		if (ret)
+			return ret;
+	}
 
 	ret = devm_mux_chip_register(dev, mux_chip);
 	if (ret < 0)
