@@ -225,6 +225,7 @@ struct apple_dcp {
 	struct apple_epic_service *tunnel_service;
 	u64 tunnel_cookie;
 	struct dptx_loss_watch *tunnel_watch;
+	struct work_struct tunnel_release_work;
 	struct mux_control *tunnel_mux;
 	enum dcp_tunnel_phase tunnel_phase;
 	/* Changed under hpd_mutex and modes_lock on tunnel ownership changes. */

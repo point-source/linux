@@ -425,12 +425,28 @@ static const struct drm_mode_config_funcs apple_mode_config_funcs = {
 static void apple_atomic_commit_tail(struct drm_atomic_commit *state)
 {
 	struct drm_device *dev = state->dev;
+	struct drm_crtc_state *new_state;
+	struct drm_crtc *crtc;
+	u32 disabled = 0;
+	int i;
 
 	drm_atomic_helper_commit_modeset_disables(dev, state);
 	drm_atomic_helper_commit_modeset_enables(dev, state);
 	drm_atomic_helper_commit_planes(dev, state, DRM_PLANE_COMMIT_ACTIVE_ONLY);
 	drm_atomic_helper_fake_vblank(state);
+
+	/* Do not touch the new state after publishing hw_done. */
+	for_each_new_crtc_in_state(state, crtc, new_state, i)
+		if (!new_state->enable && !new_state->active)
+			disabled |= drm_crtc_mask(crtc);
+
 	drm_atomic_helper_commit_hw_done(state);
+	if (disabled) {
+		drm_for_each_crtc(crtc, dev) {
+			if (disabled & drm_crtc_mask(crtc))
+				dptxep_tunnel_idle(platform_get_drvdata(to_apple_crtc(crtc)->dcp));
+		}
+	}
 
 	/* DCP reports presentation through swap_complete, without a vblank
 	 * interrupt source. Waiting for vblanks can therefore return before

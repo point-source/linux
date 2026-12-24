@@ -997,6 +997,7 @@ void dcp_hotplug(struct work_struct *work)
 	if (!connector->connected) {
 		drm_edid_free(connector->drm_edid);
 		connector->drm_edid = NULL;
+		dptxep_tunnel_idle(dcp);
 	} else {
 		/*
 		 * HPD clears valid_mode even on first connect. Only a connector

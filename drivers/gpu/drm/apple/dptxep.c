@@ -851,8 +851,9 @@ static const struct apple_epic_service_ops dptxep_ops[] = {
  *
  * Claim with "ID:claim", then write "ID:activate SOURCE" to prepare
  * the USB4 activation, request the display and raise HPD only after
- * rechecking the path. Withdraw with "ID:nohpd" and finish with
- * "ID:release" after CRTC disable. Keep the global PHY diagnostic off.
+ * rechecking the path. Losing this source withdraws HPD and releases
+ * the claim after scanout stops. Explicit shutdown uses "ID:nohpd"
+ * then "ID:release". Keep the global PHY diagnostic off.
  * Reading returns the owner ID, or zero when idle. Only the unscoped
  * legacy interface accepts three hexadecimal firmware arguments.
  */
@@ -907,6 +908,7 @@ struct dptx_loss_watch {
 	struct apple_dcp *dcp;
 	u64 source;
 	u64 claim;
+	bool unplugged;
 	bool attempted;
 	int result;
 };
@@ -1125,7 +1127,10 @@ static void dptx_source_lost(struct work_struct *work)
 	    dcp->tunnel_phase == DCP_TUNNEL_CLAIMED)
 		goto out;
 
-	dptx_tunnel_withdraw(dcp, service);
+	if (!dptx_tunnel_withdraw(dcp, service)) {
+		watch->unplugged = true;
+		dptxep_tunnel_idle(dcp);
+	}
 	if (watch->attempted)
 		dev_info(dcp->dev, "DP source loss: withdrawal returned %d\n", watch->result);
 out:
@@ -1287,6 +1292,40 @@ static int dptx_tunnel_change_owner(struct apple_dcp *dcp, u64 cookie, bool clai
 	drm_modeset_unlock(&dcp->crtc->base.mutex);
 	dptx_unwatch_source(watch);
 	return ret;
+}
+
+/*
+ * HPD withdrawal, the disconnected callback and the commit disabling
+ * scanout can arrive in any order. Each gives the same worker a chance
+ * to finish. Never wait for a modeset while holding the HPD lock.
+ */
+static void dptx_tunnel_release_work(struct work_struct *work)
+{
+	struct apple_dcp *dcp = container_of(work, struct apple_dcp, tunnel_release_work);
+	u64 cookie;
+	int ret;
+
+	scoped_guard(mutex, &dcp->hpd_mutex) {
+		if (!dcp->tunnel_watch || !dcp->tunnel_watch->unplugged)
+			return;
+		cookie = dcp->tunnel_watch->claim;
+	}
+
+	/* Recheck the claim and hardware completion under the CRTC lock. */
+	ret = dptx_tunnel_change_owner(dcp, cookie, false);
+	if (ret && ret != -EBUSY && ret != -ESTALE)
+		dev_warn(dcp->dev, "failed to release lost DP source: %d\n", ret);
+}
+
+void dptxep_tunnel_idle(struct apple_dcp *dcp)
+{
+	if (dcp && READ_ONCE(dcp->tunnel_service))
+		queue_work(system_freezable_wq, &dcp->tunnel_release_work);
+}
+
+void dptxep_init_tunnel(struct apple_dcp *dcp)
+{
+	INIT_WORK(&dcp->tunnel_release_work, dptx_tunnel_release_work);
 }
 
 /* Opaque lab arguments. Do not derive them from USB4 adapter numbers. */
@@ -1464,6 +1503,8 @@ void dptxep_remove_test(struct apple_dcp *dcp)
 	struct dptx_loss_watch *watch;
 
 	device_remove_file(dcp->dev, &dev_attr_dptx_tunnel_test);
+	/* Disconnect and commit callbacks can still run during shutdown. */
+	disable_work_sync(&dcp->tunnel_release_work);
 	mutex_lock(&dcp->hpd_mutex);
 	watch = dcp->tunnel_watch;
 	dcp->tunnel_watch = NULL;
