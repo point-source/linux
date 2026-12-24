@@ -512,6 +512,8 @@ u8 dcp_host_prop_start(void *dcp_ptr, u32 len)
 		dev_warn(dcp->dev, "ignoring spurious transfer start\n");
 		return 0;
 	}
+	/* Pair with dptx_set_tunnel_port() before parsing any modes. */
+	dcp->chunks.tunnel_generation = smp_load_acquire(&dcp->tunnel_generation);
 	dcp->chunks.length = len;
 	dcp->chunks.data = devm_kzalloc(dcp->dev, len, GFP_KERNEL);
 	if (!dcp->chunks.data) {
@@ -572,9 +574,13 @@ u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
 		}
 
 		guard(mutex)(&dcp->modes_lock);
-		kfree(dcp->modes);
-		dcp->modes = modes;
-		WRITE_ONCE(dcp->nr_modes, count);
+		if (dcp->chunks.tunnel_generation == dcp->tunnel_generation) {
+			kfree(dcp->modes);
+			dcp->modes = modes;
+			WRITE_ONCE(dcp->nr_modes, count);
+		} else {
+			kfree(modes);
+		}
 	} else if (!strcmp(key, "DisplayAttributes")) {
 		ret = parse_display_attributes(&ctx, &dcp->width_mm,
 					       &dcp->height_mm);
@@ -1346,6 +1352,7 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	struct dcp_rs_modeset_snap snap = {};
 	struct drm_connector_state *conn_state;
 	bool modeset, hdr10;
+	u64 tunnel_generation;
 	u32 color_id;
 	int ret;
 
@@ -1371,6 +1378,7 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 			return -EIO;
 		}
 		selected = *match;
+		tunnel_generation = dcp->tunnel_generation;
 	}
 
 	hdr10 = false;
@@ -1417,6 +1425,18 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 			 cmode->depth, cmode->format, cmode->colorimetry,
 			 cmode->eotf, cmode->range, mode->vrr);
 
+	/*
+	 * Keep the tunnel owner stable through the firmware call. The modes
+	 * lock must remain available to incoming TimingElements callbacks.
+	 */
+	if (mode->tunnel_port) {
+		mutex_lock(&dcp->hpd_mutex);
+		if (tunnel_generation != dcp->tunnel_generation) {
+			mutex_unlock(&dcp->hpd_mutex);
+			return -ENOLINK;
+		}
+	}
+
 	dcp->mode = (struct dcp_set_digital_out_mode_req){
 		.color_mode_id = color_id,
 		.timing_mode_id = mode->timing_mode_id,
@@ -1432,6 +1452,8 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	ret = dcp_rs_iomfb_modeset(dcp->iomfb_rs, &snap);
 	if (!ret)
 		dcp->hdr10_active = hdr10;
+	if (mode->tunnel_port)
+		mutex_unlock(&dcp->hpd_mutex);
 	return ret;
 }
 

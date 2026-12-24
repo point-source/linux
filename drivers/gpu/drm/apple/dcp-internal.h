@@ -64,6 +64,7 @@ enum {
 
 /* Temporary backing for a chunked transfer via setDCPAVPropStart/Chunk/End */
 struct dcp_chunks {
+	u64 tunnel_generation;
 	size_t length;
 	void *data;
 };
@@ -213,6 +214,8 @@ struct apple_dcp {
 	bool sink_hdr10;
 	/* Port carrying the uncompressed test tunnel, if any. */
 	struct dptx_port *tunnel_port;
+	/* Changed under hpd_mutex and modes_lock on tunnel ownership changes. */
+	u64 tunnel_generation;
 	/*
 	 * Diagnostic 26.6 external-hotplug path: the link can disappear while
 	 * IOMFB remains powered.  Remember that atomic_disable deliberately

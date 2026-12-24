@@ -869,6 +869,26 @@ static void dptx_lg_set_hpd(struct apple_dcp *dcp, bool on)
 	spin_unlock_irqrestore(&dcp->lg_hpd_lock, flags);
 }
 
+/*
+ * A port can be reused by a different sink. Retire the whole table,
+ * including any transfer that started under the previous owner.
+ */
+static void dptx_set_tunnel_port(struct apple_dcp *dcp, struct dptx_port *port)
+{
+	lockdep_assert_held(&dcp->hpd_mutex);
+
+	if (dcp->tunnel_port == port)
+		return;
+
+	guard(mutex)(&dcp->modes_lock);
+	WRITE_ONCE(dcp->nr_modes, 0);
+	kfree(dcp->modes);
+	dcp->modes = NULL;
+	WRITE_ONCE(dcp->tunnel_port, port);
+	/* Publish the port before dcp_host_prop_start() snapshots its generation. */
+	smp_store_release(&dcp->tunnel_generation, dcp->tunnel_generation + 1);
+}
+
 static ssize_t dptx_tunnel_test_store(struct device *dev,
 				      struct device_attribute *attr,
 				      const char *buf, size_t count)
@@ -892,11 +912,11 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 
 		/* TimingElements may arrive before the HPD call returns. */
 		if (on)
-			WRITE_ONCE(dcp->tunnel_port, service->cookie);
+			dptx_set_tunnel_port(dcp, service->cookie);
 		ret = dptxport_set_hpd(service, on);
 		if (ret || !on) {
 			dptxport_reset_link(service);
-			WRITE_ONCE(dcp->tunnel_port, ret ? old : NULL);
+			dptx_set_tunnel_port(dcp, ret ? old : NULL);
 		}
 		if (!ret && on)
 			dptx_lg_set_hpd(dcp, true);
