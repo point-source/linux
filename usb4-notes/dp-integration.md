@@ -2333,3 +2333,45 @@ after entry and 520.503 ms before explicit cleanup. DCP hotplug
 work preceded atomic disable by 2979.250 ms. The matching final
 release deselected the mux once, 59.060 ms after disable began.
 All claims cleared and all nine observed power domains suspended.
+
+### For Humans — releasing the route after scanout stops
+
+On build 46 the desktop kept the disconnected output enabled for
+nearly three seconds. Userspace waited for disable and asked the
+driver to release the mux. The new driver can finish a physical
+unplug itself. It needs three things to be true at the same time.
+
+* The source was lost and the withdrawal succeeded.
+* The display controller reported the connector disconnected.
+* The CRTC is inactive and disabled, with hardware programming
+  complete for the current state.
+
+Each event gives the release worker a chance to check the claim.
+The worker takes a snapshot of the owner under the HPD mutex.
+It then drops that mutex and checks again under the CRTC,
+lifecycle and HPD locks in that order. This allows the display
+server to finish a modeset and protects a replacement claim.
+A failed withdrawal or mux deselection retains the owner.
+
+The scoped HPD path now follows the validated source and claim.
+The older lab path still uses its original platform checks.
+A native disconnect must leave a claimed transmitter alone.
+The host also supplies the prepared rate per lane and lane count.
+The display driver uses those limits for capability queries and
+rejects settings above them. Mode checks still use the settings
+actually accepted. The host currently prepares HBR2 or HBR3 on
+four lanes. This does not establish hardware coverage of HBR2.
+
+A local harness exercised 192 event schedules, 128 replacements
+while a release was blocked and 256 unplug and unbind races.
+All 1,321 simulated mux selections had one matching release.
+The callback tests used 12 synthetic rate and lane combinations.
+Six release tests also passed in an arm64 guest with real DRM
+locks, workqueues and completions. Hardware calls were simulated.
+
+The next direct trial still requires a userspace claim and one
+activation. Install the trace filters before powering the monitor.
+Time source publication, preparation, HPD and the first modeset
+separately. On removal, check for one withdrawal, a notification
+after hardware completion, one kernel mux deselection and no
+userspace transmitter command. Hardware results are pending.
