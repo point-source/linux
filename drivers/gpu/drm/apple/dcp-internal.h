@@ -223,6 +223,8 @@ struct apple_dcp {
 	struct dptx_port *tunnel_port;
 	/* The service owns PHY callbacks from validation through CRTC disable. */
 	struct apple_epic_service *tunnel_service;
+	/* Prepared maximum, distinct from the link accepted by firmware. */
+	struct dptx_link tunnel_limit;
 	u64 tunnel_cookie;
 	struct dptx_loss_watch *tunnel_watch;
 	struct work_struct tunnel_release_work;

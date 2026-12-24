@@ -305,16 +305,42 @@ dptxport_call_set_drive_settings(struct apple_epic_service *service,
 	return 0;
 }
 
+/* A claimed transmitter has no bandwidth until its input is ready. */
+static bool dptx_tunnel_limit(struct apple_epic_service *service, struct dptx_link *limit)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+
+	guard(spinlock_irqsave)(&dcp->link_lock);
+	if (READ_ONCE(dcp->tunnel_service) != service)
+		return false;
+
+	*limit = dcp->tunnel_limit;
+	return true;
+}
+
+static bool dptx_8b10b_rate(u32 code)
+{
+	return code == LINK_RATE_RBR || code == LINK_RATE_HBR ||
+	       code == LINK_RATE_HBR2 || code == LINK_RATE_HBR3;
+}
+
 static int dptxport_call_get_max_link_rate(struct apple_epic_service *service,
 					   void *reply_, size_t reply_size)
 {
 	struct dptxport_apcall_link_rate *reply = reply_;
 	struct apple_dcp *dcp = service->ep->dcp;
 	union phy_configure_opts limits = { .dp = { .set_rate = 1 } };
+	struct dptx_link limit;
 	int ret;
 
 	if (reply_size < sizeof(*reply))
 		return -EINVAL;
+
+	if (dptx_tunnel_limit(service, &limit)) {
+		reply->retcode = cpu_to_le32(!limit.rate);
+		reply->link_rate = cpu_to_le32(limit.rate);
+		return 0;
+	}
 
 	reply->retcode = cpu_to_le32(0);
 	if (dptx_max_link_rate_raw) {
@@ -330,7 +356,7 @@ static int dptxport_call_get_max_link_rate(struct apple_epic_service *service,
 	}
 
 	/* A PHY may support less than DCP itself (e.g. CIO4 Type-C bring-up). */
-	if (dcp->phy && READ_ONCE(dcp->tunnel_service) != service) {
+	if (dcp->phy) {
 		limits.dp.link_rate = le32_to_cpu(reply->link_rate) * 270;
 		ret = phy_validate(dcp->phy, PHY_MODE_DP, 0, &limits);
 		if (ret)
@@ -348,10 +374,18 @@ static int dptxport_call_get_max_lane_count(struct apple_epic_service *service,
 	struct dptx_port *dptx = service->cookie;
 	struct apple_dcp *dcp = service->ep->dcp;
 	union phy_configure_opts phy_ops = {};
+	struct dptx_link limit;
 	int ret;
 
 	if (reply_size < sizeof(*reply))
 		return -EINVAL;
+
+	if (dptx_tunnel_limit(service, &limit)) {
+		dptx->lane_count = limit.lanes;
+		reply->retcode = cpu_to_le32(!limit.lanes);
+		reply->lane_count = cpu_to_le64(limit.lanes);
+		return 0;
+	}
 
 	/* A Type-C engine's DPTX port has no PHY until its first HPD. */
 	if (dptx_skip_phy(service) || (!dptx->atcphy && dcp_typec_managed(dcp))) {
@@ -387,6 +421,7 @@ static int dptxport_call_set_active_lane_count(struct apple_epic_service *servic
 	struct apple_dcp *dcp = service->ep->dcp;
 	const struct dptxport_apcall_set_active_lane_count *request = data;
 	struct dptxport_apcall_set_active_lane_count *reply = reply_;
+	struct dptx_link limit;
 	int ret = 0;
 	int retcode = 0;
 
@@ -401,8 +436,9 @@ static int dptxport_call_set_active_lane_count(struct apple_epic_service *servic
 		dev_err(dcp->dev, "set_active_lane_count: unexpected lane "
 			"count:%llu phy: %d\n", lane_count, dptx->lane_count);
 
-	/* A two-lane DP assignment cannot accept a cached four-lane request. */
-	if (dcp->fixed_dp && lane_count > dptx->lane_count) {
+	/* Check the current path even if the cached lane count is higher. */
+	if ((dcp->fixed_dp && lane_count > dptx->lane_count) ||
+	    (dptx_tunnel_limit(service, &limit) && lane_count > limit.lanes)) {
 		retcode = 1;
 		lane_count = 0;
 		goto reply;
@@ -499,6 +535,7 @@ static int dptxport_call_set_link_rate(struct apple_epic_service *service,
 	const struct dptxport_apcall_link_rate *request = data;
 	struct dptxport_apcall_link_rate *reply = reply_;
 	union phy_configure_opts opts = dptx->phy_ops;
+	struct dptx_link limit;
 	u32 link_rate;
 	int ret;
 
@@ -510,19 +547,14 @@ static int dptxport_call_set_link_rate(struct apple_epic_service *service,
 	link_rate = le32_to_cpu(request->link_rate);
 	trace_dptxport_call_set_link_rate(dptx, link_rate);
 
-	switch (link_rate) {
-	case 0:
-	case LINK_RATE_RBR:
-	case LINK_RATE_HBR:
-	case LINK_RATE_HBR2:
-	case LINK_RATE_HBR3:
-		break;
-	default:
+	if (link_rate && !dptx_8b10b_rate(link_rate)) {
 		dev_err(service->ep->dcp->dev,
 			"DPTXPort: Unsupported link rate 0x%x requested\n",
 			link_rate);
 		goto reject;
 	}
+	if (dptx_tunnel_limit(service, &limit) && link_rate > limit.rate)
+		goto reject;
 
 	/* Legacy DP link rate codes are in units of 270 Mb/s. */
 	opts.dp.link_rate = link_rate * 270;
@@ -997,13 +1029,15 @@ int dptxep_release_route(struct apple_dcp *dcp)
 	if (IS_ERR_OR_NULL(mux))
 		return PTR_ERR_OR_ZERO(mux);
 
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+		dcp->tunnel_limit = (struct dptx_link){};
 	ret = mux_control_deselect(mux);
 	mux_control_put(mux);
 	dcp->tunnel_mux = ret ? ERR_PTR(ret) : NULL;
 	return ret;
 }
 
-#if defined(TB_DP_SOURCE_VALIDATE) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
+#if defined(TB_DP_SOURCE_LIMITS) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 /* Require a single, reciprocal path from this connector to peer port 0. */
 static struct device_node *dptx_tunnel_peer(struct device_node *connector, u32 index)
 {
@@ -1175,7 +1209,10 @@ static int dptx_prepare_source(struct apple_dcp *dcp, u64 id, u32 *target)
 	if (IS_ERR(mux))
 		return PTR_ERR(mux);
 
-	if (dcp->xbar_mux_index >= mux_control_states(mux))
+	if (route.max_rate % 270 || !dptx_8b10b_rate(route.max_rate / 270) ||
+	    (route.max_lanes != 1 && route.max_lanes != 2 && route.max_lanes != 4))
+		ret = -ERANGE;
+	else if (dcp->xbar_mux_index >= mux_control_states(mux))
 		ret = -EINVAL;
 	else if (!dptx_tunnel_usable(dcp) || !tb_dp_source_is_current(id, &watch->work))
 		ret = -ESTALE;
@@ -1187,6 +1224,10 @@ static int dptx_prepare_source(struct apple_dcp *dcp, u64 id, u32 *target)
 	}
 
 	dcp->tunnel_mux = mux;
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		dcp->tunnel_limit.rate = route.max_rate / 270;
+		dcp->tunnel_limit.lanes = route.max_lanes;
+	}
 	return 0;
 }
 
@@ -1268,7 +1309,10 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim)
 		return -ESTALE;
 	dcp->tunnel_cookie = cookie;
 	dcp->tunnel_phase = DCP_TUNNEL_CLAIMED;
-	WRITE_ONCE(dcp->tunnel_service, service);
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		dcp->tunnel_limit = (struct dptx_link){};
+		WRITE_ONCE(dcp->tunnel_service, service);
+	}
 	return 0;
 }
 
