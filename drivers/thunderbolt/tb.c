@@ -14,6 +14,7 @@
 #include <linux/errno.h>
 #include <linux/delay.h>
 #include <linux/pm_runtime.h>
+#include <linux/property.h>
 #include <linux/platform_data/x86/apple.h>
 
 #include "tb.h"
@@ -590,6 +591,125 @@ static struct tb_tunnel *tb_dp_source_find(u64 id)
 			return tunnel;
 	}
 	return NULL;
+}
+
+struct tb_dp_source_listener {
+	struct list_head node;
+	struct fwnode_handle *connector;
+	unsigned int input;
+	void (*start)(void *data, u64 id);
+	void *data;
+	struct work_struct work;
+	u64 pending;
+};
+
+static LIST_HEAD(tb_dp_source_listeners);
+
+static struct tb_dp_source_listener *tb_dp_source_lookup(struct fwnode_handle *connector,
+							unsigned int input)
+{
+	struct tb_dp_source_listener *listener;
+
+	lockdep_assert_held(&tb_dp_sources_lock);
+	list_for_each_entry(listener, &tb_dp_source_listeners, node) {
+		if (listener->connector == connector && listener->input == input)
+			return listener;
+	}
+	return NULL;
+}
+
+static void tb_dp_source_dispatch(struct work_struct *work)
+{
+	struct tb_dp_source_listener *listener = container_of(work, typeof(*listener), work);
+	u64 id;
+
+	scoped_guard(mutex, &tb_dp_sources_lock) {
+		id = listener->pending;
+		listener->pending = 0;
+		if (!id || !tb_dp_source_find(id))
+			return;
+	}
+
+	/* Preparation rechecks the ID after taking the domain lock. */
+	listener->start(listener->data, id);
+}
+
+/**
+ * tb_dp_source_listen() - Listen for new host DP inputs on one connector
+ * @connector: Firmware node of the host Type-C connector
+ * @input: Local DP input on that router
+ * @start: Called in process context with no connection manager locks held
+ * @data: Consumer context, valid through tb_dp_source_unlisten()
+ *
+ * Only new activations are offered. An ID may already be stale by the time
+ * @start runs. The consumer must use tb_dp_source_prepare() before driving
+ * the input. Loss of a prepared source uses its own subscription.
+ *
+ * Return: Listener handle or an error pointer.
+ */
+struct tb_dp_source_listener *
+tb_dp_source_listen(struct fwnode_handle *connector, unsigned int input,
+		    void (*start)(void *data, u64 id), void *data)
+{
+	struct tb_dp_source_listener *listener __free(kfree) = NULL;
+
+	if (!connector || !start)
+		return ERR_PTR(-EINVAL);
+	listener = kzalloc_obj(*listener);
+	if (!listener)
+		return ERR_PTR(-ENOMEM);
+	INIT_WORK(&listener->work, tb_dp_source_dispatch);
+	listener->start = start;
+	listener->data = data;
+	listener->input = input;
+
+	guard(mutex)(&tb_dp_sources_lock);
+	if (tb_dp_source_lookup(connector, input))
+		return ERR_PTR(-EBUSY);
+	listener->connector = fwnode_handle_get(connector);
+	if (!listener->connector)
+		return ERR_PTR(-ENODEV);
+	list_add_tail(&listener->node, &tb_dp_source_listeners);
+	return no_free_ptr(listener);
+}
+EXPORT_SYMBOL_GPL(tb_dp_source_listen);
+
+/**
+ * tb_dp_source_unlisten() - Stop new offers and drain the start callback
+ * @listener: Handle from tb_dp_source_listen() or NULL
+ *
+ * Call without any locks needed by the callback. This leaves an already
+ * prepared source and its loss subscription alone.
+ */
+void tb_dp_source_unlisten(struct tb_dp_source_listener *listener)
+{
+	if (!listener)
+		return;
+
+	scoped_guard(mutex, &tb_dp_sources_lock) {
+		list_del(&listener->node);
+		listener->pending = 0;
+	}
+	cancel_work_sync(&listener->work);
+	fwnode_handle_put(listener->connector);
+	kfree(listener);
+}
+EXPORT_SYMBOL_GPL(tb_dp_source_unlisten);
+
+/* Called once by the host while publishing a new activation under tb->lock. */
+bool tb_dp_source_offer(struct fwnode_handle *connector, unsigned int input, u64 id)
+{
+	struct tb_dp_source_listener *listener;
+
+	guard(mutex)(&tb_dp_sources_lock);
+	listener = tb_dp_source_lookup(connector, input);
+	if (!listener || !id || !tb_dp_source_find(id))
+		return false;
+
+	/* A replacement on this same input supersedes a pending offer. */
+	listener->pending = id;
+	queue_work(system_freezable_wq, &listener->work);
+	return true;
 }
 
 /* Pin only the domain while dropping the source lock to take its mutex. */

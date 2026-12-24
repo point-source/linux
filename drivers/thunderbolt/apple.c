@@ -489,6 +489,10 @@ static bool dp_auto_clock;
 module_param(dp_auto_clock, bool, 0444);
 MODULE_PARM_DESC(dp_auto_clock, "Program the lab clock after initial source preparation");
 
+static bool dp_auto_start;
+module_param(dp_auto_start, bool, 0644);
+MODULE_PARM_DESC(dp_auto_start, "Offer new lab DP inputs to their display driver");
+
 static bool apple_dp_host(struct device *dev)
 {
 	return dp_lab && of_machine_is_compatible("apple,j614c") &&
@@ -502,11 +506,21 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 
 static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool active)
 {
+	struct device_node *connector __free(device_node) = NULL;
 	struct apple_nhi *anhi = nhi_to_anhi(nhi);
 
 	/* The lab clock is wired only to the first DP input. */
-	if (port == 5 && apple_dp_host(nhi->dev))
-		apple_dp_source_change(&anhi->dp_source, cookie, active);
+	if (port != 5 || !apple_dp_host(nhi->dev))
+		return;
+
+	apple_dp_source_change(&anhi->dp_source, cookie, active);
+	if (!active || !dp_auto_clock || !READ_ONCE(dp_auto_start))
+		return;
+
+	connector = of_graph_get_remote_node(anhi->acio->np, 1, 0);
+	if (of_device_is_available(connector) &&
+	    of_device_is_compatible(connector, "usb-c-connector"))
+		tb_dp_source_offer(of_fwnode_handle(connector), 0, cookie);
 }
 #endif
 
