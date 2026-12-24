@@ -2134,3 +2134,48 @@ debug owner mask must remain clear. Verify native EDID, first mode,
 visible output and link health, then one kernel deselect during the
 matching claim release after atomic disable. Keep the generic display
 and dock coverage separate from results on one direct route.
+
+### For Humans — first kernel-owned crossbar on build 44
+
+The direct test passed. The display path made no userspace route
+writes. The selected output carried stream 0 with the debug owner
+mask clear. The activation and transmitter owner matched before
+and after preparation. The startup trace contained these entries
+once each, relative to the start of connection manager preparation.
+
+| Operation | Elapsed time (ms) |
+| --- | ---: |
+| Connection manager preparation | 0.000 |
+| Host preparation | 0.002 |
+| Crossbar lookup | 2.361 |
+| Mux try-select | 2.392 |
+| Firmware display request | 34.261 |
+| Software HPD assertion | 77.274 |
+
+No loss worker ran during startup. Both USB4 directions used two
+20 Gb/s lanes. The receiver accepted HBR3 ×4. Three native EDID
+blocks passed their checksums. The first selection used 5120×2160
+at 71.998 Hz, uncompressed RGB10 SDR. A single temporary desktop
+change selected BT.2100 PQ at the same timing. KMS reported type 1
+metadata. A camera distinguished both test patterns in each mode
+and its previous settings were restored. This establishes visible
+output and signaling. Luminance and transient defects remain untested.
+
+On removal the loss worker entered 3 microseconds before the only
+HPD withdrawal call. Normal cleanup followed that call by 522.117 ms.
+The firmware call returned success. Atomic disable began 3073.837 ms
+after the DCP hotplug worker. The one mux deselect from the owner
+release path followed disable entry by 72.199 ms. On the kernel
+message clock, HPD removal, withdrawal return and crossbar idle
+followed switch loss by 2.052, 90.028 and 3227.347 ms respectively.
+
+The disable message arrived 23.519 ms after the estimated desktop
+timer deadline on the journal receipt clock. The delay to disable
+still dominates the total. The direct trace retained 3192 of 3192
+records. A separate passive powered-off partner check retained
+25956 of 25956. No FIFO, AER or DART errors were observed. All
+four crossbars returned to idle and nine power domains suspended.
+
+The test exercised a single direct route. Transmitter ownership,
+the target commands, HPD assertion and final release still depended
+on a coordinator. Rapid reuse, other ports and docks remain open.
