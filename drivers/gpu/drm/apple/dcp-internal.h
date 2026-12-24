@@ -229,7 +229,9 @@ struct apple_dcp {
 	struct dptx_loss_watch *tunnel_watch;
 	/* Subscription for the Type-C connector wired to this native path. */
 	struct tb_dp_source_listener *tunnel_input;
-	struct work_struct tunnel_release_work;
+	/* Newest offered USB4 source ID, protected by hpd_mutex. */
+	u64 tunnel_pending;
+	struct work_struct tunnel_work;
 	struct mux_control *tunnel_mux;
 	enum dcp_tunnel_phase tunnel_phase;
 	/* Changed under hpd_mutex and modes_lock on tunnel ownership changes. */

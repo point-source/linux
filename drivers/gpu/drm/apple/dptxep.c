@@ -1342,38 +1342,49 @@ static int dptx_tunnel_change_owner(struct apple_dcp *dcp, u64 cookie, bool clai
 	return ret;
 }
 
+#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
+static void dptx_start_pending(struct apple_dcp *dcp);
+#else
+static inline void dptx_start_pending(struct apple_dcp *dcp) { }
+#endif
+
 /*
  * HPD withdrawal, the disconnected callback and the commit disabling
  * scanout can arrive in any order. Each gives the same worker a chance
  * to finish. Never wait for a modeset while holding the HPD lock.
  */
-static void dptx_tunnel_release_work(struct work_struct *work)
+static void dptx_tunnel_work(struct work_struct *work)
 {
-	struct apple_dcp *dcp = container_of(work, struct apple_dcp, tunnel_release_work);
-	u64 cookie;
+	struct apple_dcp *dcp = container_of(work, struct apple_dcp, tunnel_work);
+	u64 cookie = 0;
 	int ret;
 
 	scoped_guard(mutex, &dcp->hpd_mutex) {
-		if (!dcp->tunnel_watch || !dcp->tunnel_watch->retiring)
-			return;
-		cookie = dcp->tunnel_watch->claim;
+		if (dcp->tunnel_watch && dcp->tunnel_watch->retiring)
+			cookie = dcp->tunnel_watch->claim;
 	}
 
-	/* Recheck the claim and hardware completion under the CRTC lock. */
-	ret = dptx_tunnel_change_owner(dcp, cookie, false);
-	if (ret && ret != -EBUSY && ret != -ESTALE)
-		dev_warn(dcp->dev, "failed to release lost DP source: %d\n", ret);
+	if (cookie) {
+		/* Revalidate the old claim and completion under the CRTC lock. */
+		ret = dptx_tunnel_change_owner(dcp, cookie, false);
+		if (ret && ret != -EBUSY && ret != -ESTALE)
+			dev_warn(dcp->dev, "failed to release lost DP source: %d\n", ret);
+		if (ret)
+			return;
+	}
+
+	dptx_start_pending(dcp);
 }
 
 void dptxep_tunnel_idle(struct apple_dcp *dcp)
 {
 	if (dcp && READ_ONCE(dcp->tunnel_service))
-		queue_work(system_freezable_wq, &dcp->tunnel_release_work);
+		queue_work(system_freezable_wq, &dcp->tunnel_work);
 }
 
 void dptxep_init_tunnel(struct apple_dcp *dcp)
 {
-	INIT_WORK(&dcp->tunnel_release_work, dptx_tunnel_release_work);
+	INIT_WORK(&dcp->tunnel_work, dptx_tunnel_work);
 }
 
 /* Opaque lab arguments. Do not derive them from USB4 adapter numbers. */
@@ -1444,14 +1455,44 @@ static int dptx_tunnel_activate(struct apple_dcp *dcp, u64 id)
 }
 
 #if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
-/* New input work runs without CM locks. Claim only an idle transmitter. */
-static void dptx_start_source(void *data, u64 id)
+/* Serialize offers from different connectors with the old route release. */
+static void dptx_offer_source(void *data, u64 id)
 {
 	struct apple_dcp *dcp = data;
+
+	scoped_guard(mutex, &dcp->hpd_mutex)
+		dcp->tunnel_pending = max(dcp->tunnel_pending, id);
+	queue_work(system_freezable_wq, &dcp->tunnel_work);
+}
+
+static void dptx_start_pending(struct apple_dcp *dcp)
+{
 	struct apple_epic_service *service;
-	u64 cookie = ktime_get_ns();
+	struct dptx_loss_watch *watch;
+	u64 cookie, id;
 	int ret;
 
+	scoped_guard(mutex, &dcp->hpd_mutex) {
+		id = dcp->tunnel_pending;
+		if (!id)
+			return;
+
+		/*
+		 * An unplug removes the source before the loss callback runs.
+		 * Let that callback and the final commit finish the old claim.
+		 * Keep a live stream or a failed withdrawal undisturbed.
+		 */
+		watch = dcp->tunnel_watch;
+		if (watch && id > watch->source && !watch->result &&
+		    !tb_dp_source_is_current(watch->source, &watch->work))
+			return;
+
+		dcp->tunnel_pending = 0;
+		if (dcp->tunnel_service)
+			return;
+	}
+
+	cookie = ktime_get_ns();
 	ret = dptx_tunnel_change_owner(dcp, cookie, true);
 	if (ret) {
 		dev_dbg(dcp->dev, "DP source unavailable: %d\n", ret);
@@ -1510,7 +1551,7 @@ static void dptx_listen(struct apple_dcp *source, struct apple_dcp *native)
 		return;
 	mux_control_put(mux);
 
-	listener = tb_dp_source_listen(route.connector, route.input, dptx_start_source, source);
+	listener = tb_dp_source_listen(route.connector, route.input, dptx_offer_source, source);
 	if (IS_ERR(listener)) {
 		dev_warn(native->dev, "Cannot listen for DP sources: %pe\n", listener);
 		return;
@@ -1554,6 +1595,17 @@ void dptxep_unregister_inputs(struct drm_device *drm)
 
 		tb_dp_source_unlisten(dcp->tunnel_input);
 		dcp->tunnel_input = NULL;
+	}
+
+	/* No listener can add more offers. Drain work already in flight. */
+	drm_for_each_crtc(crtc, drm) {
+		struct apple_dcp *dcp = platform_get_drvdata(to_apple_crtc(crtc)->dcp);
+
+		if (!dcp->hdmi_hpd)
+			continue;
+		scoped_guard(mutex, &dcp->hpd_mutex)
+			dcp->tunnel_pending = 0;
+		flush_work(&dcp->tunnel_work);
 	}
 #endif
 }
@@ -1667,7 +1719,7 @@ void dptxep_remove_test(struct apple_dcp *dcp)
 
 	device_remove_file(dcp->dev, &dev_attr_dptx_tunnel_test);
 	/* Disconnect and commit callbacks can still run during shutdown. */
-	disable_work_sync(&dcp->tunnel_release_work);
+	disable_work_sync(&dcp->tunnel_work);
 	mutex_lock(&dcp->hpd_mutex);
 	watch = dcp->tunnel_watch;
 	dcp->tunnel_watch = NULL;
