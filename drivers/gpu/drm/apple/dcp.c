@@ -763,7 +763,11 @@ static int dcp_dptx_disconnect(struct apple_dcp *dcp, u32 port)
 
 	dev_info(dcp->dev, "%s(port=%d)\n", __func__, port);
 
-	mutex_lock(&dcp->hpd_mutex);
+	guard(mutex)(&dcp->hpd_mutex);
+	/* A native disconnect must not race the tunnel's own withdrawal. */
+	if (dcp->tunnel_service)
+		return -EBUSY;
+
 	if (dcp->dptxport[port].enabled && dcp->dptxport[port].connected) {
 		ret = dptxport_release_display(dcp->dptxport[port].service);
 		if (!ret)
@@ -775,7 +779,6 @@ static int dcp_dptx_disconnect(struct apple_dcp *dcp, u32 port)
 		mux_control_deselect(dcp->xbar);
 		dcp->xbar_selected = false;
 	}
-	mutex_unlock(&dcp->hpd_mutex);
 
 	return ret;
 }
@@ -966,7 +969,7 @@ static irqreturn_t dcp_dp2hdmi_hpd(int irq, void *data)
 		dev_info(dcp->dev, "DP2HDMI HPD irq, 500ms debounce: connected:%d\n", connected);
 	}
 
-	if (dcp_lg_tunnel_active(dcp))
+	if (dcp_tunnel_active(dcp))
 		return IRQ_HANDLED;
 
 	dcp_lifecycle_lock();
@@ -2260,7 +2263,7 @@ void dcp_poweron(struct platform_device *pdev)
 		return;
 	}
 
-	if (dcp->hdmi_hpd && !dcp_lg_tunnel_active(dcp)) {
+	if (dcp->hdmi_hpd && !dcp_tunnel_active(dcp)) {
 		bool connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
 		dev_info(dcp->dev, "%s: DP2HDMI HPD connected:%d\n", __func__, connected);
 
@@ -2296,7 +2299,7 @@ void dcp_poweroff(struct platform_device *pdev)
 			 "keeping IOMFB alive across external connector disconnect\n");
 		dcp->hotplug_keepalive = true;
 		dcp->valid_mode = false;
-		if (dcp->hdmi_hpd && !dcp_lg_tunnel_active(dcp) &&
+		if (dcp->hdmi_hpd && !dcp_tunnel_active(dcp) &&
 		    !gpiod_get_value_cansleep(dcp->hdmi_hpd))
 			dcp_dptx_disconnect(dcp, 0);
 		dcp_retirement_crtc_off(dcp);
@@ -2318,7 +2321,7 @@ void dcp_poweroff(struct platform_device *pdev)
 			 idle_result);
 	}
 
-	if (dcp->hdmi_hpd && !dcp_lg_tunnel_active(dcp)) {
+	if (dcp->hdmi_hpd && !dcp_tunnel_active(dcp)) {
 		bool connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
 		if (!connected) {
 			disconnected_hpd_event(dcp->connector);
@@ -3039,7 +3042,7 @@ static int dcp_platform_probe(struct platform_device *pdev)
 	dcp->chip_profile = chip_profile;
 	dcp->dev = dev;
 	mutex_init(&dcp->modes_lock);
-	spin_lock_init(&dcp->lg_hpd_lock);
+	spin_lock_init(&dcp->link_lock);
 	dcp->hw = *(struct apple_dcp_hw_data *)of_device_get_match_data(dev);
 
 	platform_set_drvdata(pdev, dcp);
@@ -3237,7 +3240,7 @@ static int dcp_platform_suspend(struct device *dev)
 		 * disappear during sleep. The lab owns its own DPTX request.
 		 */
 		disconnected_hpd_event(dcp->connector);
-		if (!dcp_lg_tunnel_active(dcp))
+		if (!dcp_tunnel_active(dcp))
 			dcp_dptx_disconnect(dcp, 0);
 	}
 	/*
@@ -3263,9 +3266,9 @@ static int dcp_platform_resume(struct device *dev)
 	if (ret)
 		return ret < 0 ? ret : 0;
 
-	scoped_guard(spinlock_irqsave, &dcp->lg_hpd_lock) {
-		if (dcp_lg_tunnel_active(dcp))
-			WRITE_ONCE(dcp->lg_hpd, DCP_LG_RESUMING);
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		if (dcp_tunnel_active(dcp))
+			WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_RESUMING);
 	}
 	if (dcp->hdmi_hpd_irq)
 		enable_irq(dcp->hdmi_hpd_irq);
@@ -3279,7 +3282,7 @@ static int dcp_platform_resume(struct device *dev)
 	 * stayed plugged in across sleep will not raise a new edge on wake:
 	 * re-check the HPD GPIO and reconnect (or retire if unplugged).
 	 */
-	if (dcp->hdmi_hpd_irq && dcp->hdmi_hpd && !dcp_lg_tunnel_active(dcp)) {
+	if (dcp->hdmi_hpd_irq && dcp->hdmi_hpd && !dcp_tunnel_active(dcp)) {
 		bool connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
 
 		dcp_lifecycle_lock();

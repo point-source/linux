@@ -125,12 +125,12 @@ struct apple_dcp_hw_data {
 };
 
 /* TODO: move IOMFB members to its own struct */
-/* Only the opt-in j614c tunnel test drives these transitions. */
-enum dcp_lg_hpd {
-	DCP_LG_OFF,
-	DCP_LG_ASSERTED,
-	DCP_LG_RESUMING,
-	DCP_LG_CONNECT_PENDING,
+/* Hotplug authority for a tunneled display across a modeset or resume. */
+enum dcp_tunnel_hpd {
+	DCP_TUNNEL_HPD_OFF,
+	DCP_TUNNEL_HPD_ASSERTED,
+	DCP_TUNNEL_HPD_RESUMING,
+	DCP_TUNNEL_HPD_CONNECT_PENDING,
 };
 
 enum dcp_tunnel_phase {
@@ -367,20 +367,20 @@ struct apple_dcp {
 	struct gpio_desc *dp2hdmi_pwren;
 
 	struct mutex hpd_mutex;
-	bool lg_display_requested;
+	bool legacy_display_requested;
 
-	/* Serialize IOMFB hotplug callbacks with modeset completion. */
-	spinlock_t lg_hpd_lock;
-	enum dcp_lg_hpd lg_hpd;
+	/* Serialize link updates and hotplug callbacks with modeset completion. */
+	spinlock_t link_lock;
+	enum dcp_tunnel_hpd tunnel_hpd;
 
 	u32 dptx_phy;
 	u32 dptx_die;
 	int hdmi_hpd_irq;
 };
 
-static inline bool dcp_lg_tunnel_active(const struct apple_dcp *dcp)
+static inline bool dcp_tunnel_active(const struct apple_dcp *dcp)
 {
-	return READ_ONCE(dcp->lg_hpd) != DCP_LG_OFF;
+	return READ_ONCE(dcp->tunnel_hpd) != DCP_TUNNEL_HPD_OFF;
 }
 
 void dcp_drm_crtc_page_flip(struct apple_dcp *dcp, ktime_t now);

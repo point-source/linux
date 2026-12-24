@@ -734,16 +734,16 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 	if (dcp->main_display || dcp_retirement_logically_off(dcp))
 		return;
 
-	scoped_guard(spinlock_irqsave, &dcp->lg_hpd_lock) {
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
 		modesetting = dcp->during_modeset;
-		if (dcp->lg_hpd == DCP_LG_RESUMING ||
-		    dcp->lg_hpd == DCP_LG_CONNECT_PENDING) {
+		if (dcp->tunnel_hpd == DCP_TUNNEL_HPD_RESUMING ||
+		    dcp->tunnel_hpd == DCP_TUNNEL_HPD_CONNECT_PENDING) {
 			/* A negative edge cancels any pending positive edge. */
 			if (modesetting && connected) {
-				WRITE_ONCE(dcp->lg_hpd, DCP_LG_CONNECT_PENDING);
+				WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_CONNECT_PENDING);
 				return;
 			}
-			WRITE_ONCE(dcp->lg_hpd, DCP_LG_ASSERTED);
+			WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);
 		}
 	}
 	if (modesetting) {
@@ -871,20 +871,21 @@ void dcp_host_set_mode_flags(void *dcp_ptr, s32 during_modeset, s32 valid_mode,
 	struct apple_dcp *dcp = dcp_ptr;
 	bool notify = false;
 
-	scoped_guard(spinlock_irqsave, &dcp->lg_hpd_lock) {
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
 		if (during_modeset >= 0)
 			dcp->during_modeset = !!during_modeset;
 		if (valid_mode >= 0)
 			dcp->valid_mode = !!valid_mode;
-		if (!during_modeset && (dcp->lg_hpd == DCP_LG_CONNECT_PENDING ||
-				       dcp->lg_hpd == DCP_LG_RESUMING)) {
-			if (dcp->lg_hpd == DCP_LG_CONNECT_PENDING && valid_mode == 1 &&
+		if (!during_modeset &&
+		    (dcp->tunnel_hpd == DCP_TUNNEL_HPD_CONNECT_PENDING ||
+		     dcp->tunnel_hpd == DCP_TUNNEL_HPD_RESUMING)) {
+			if (dcp->tunnel_hpd == DCP_TUNNEL_HPD_CONNECT_PENDING && valid_mode == 1 &&
 			    !dcp->crashed && !dcp->unbinding && dcp->connector &&
 			    !dcp->connector->connected) {
 				dcp->connector->connected = true;
 				notify = true;
 			}
-			WRITE_ONCE(dcp->lg_hpd, DCP_LG_ASSERTED);
+			WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);
 		}
 	}
 	if (vrr_active >= 0)
@@ -894,7 +895,7 @@ void dcp_host_set_mode_flags(void *dcp_ptr, s32 during_modeset, s32 valid_mode,
 	if (use_timestamps >= 0)
 		dcp->use_timestamps = !!use_timestamps;
 	if (notify) {
-		dev_info(dcp->dev, "LG tunnel connected during resume modeset\n");
+		dev_info(dcp->dev, "DP tunnel connected during resume modeset\n");
 		schedule_work(&dcp->connector->hotplug_wq);
 	}
 }
@@ -1246,7 +1247,7 @@ static struct dcp_color_mode *dcp_tunnel_color(struct apple_dcp *dcp,
 	if (!mode->tunnel_port || mode->tunnel_port != READ_ONCE(dcp->tunnel_port))
 		return NULL;
 
-	scoped_guard(spinlock_irqsave, &dcp->lg_hpd_lock)
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
 		link = mode->tunnel_port->active_link;
 
 	if (hdr)
@@ -1397,7 +1398,7 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	} else {
 		color_id = hdr10 ? mode->hdr10_rgb.id : mode->color_mode_id;
 	}
-	if (!hdr10 && READ_ONCE(tunnel_rgb8) && dcp_lg_tunnel_active(dcp) &&
+	if (!hdr10 && READ_ONCE(tunnel_rgb8) && dcp_tunnel_active(dcp) &&
 	    mode->sdr_rgb8.score >= 0 && mode->sdr_rgb.score >= 0 &&
 	    color_id == mode->sdr_rgb.id && mode->sdr_rgb.depth == 10 &&
 	    mode->sdr_rgb8.colorimetry == mode->sdr_rgb.colorimetry &&

@@ -183,7 +183,7 @@ static void dptxport_reset_link(struct apple_epic_service *service)
 {
 	struct dptx_port *dptx = service->cookie;
 
-	guard(spinlock_irqsave)(&service->ep->dcp->lg_hpd_lock);
+	guard(spinlock_irqsave)(&service->ep->dcp->link_lock);
 	dptx->active_link = (struct dptx_link){};
 }
 
@@ -442,7 +442,7 @@ static int dptxport_call_set_active_lane_count(struct apple_epic_service *servic
 	}
 
 reply:
-	scoped_guard(spinlock_irqsave, &dcp->lg_hpd_lock)
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
 		dptx->active_link.lanes = lane_count;
 
 	reply->retcode = cpu_to_le32(retcode);
@@ -540,7 +540,7 @@ static int dptxport_call_set_link_rate(struct apple_epic_service *service,
 	/* A later lane change must not repeat the rate request. */
 	dptx->phy_ops.dp.link_rate = opts.dp.link_rate;
 	dptx->link_rate = link_rate;
-	scoped_guard(spinlock_irqsave, &service->ep->dcp->lg_hpd_lock)
+	scoped_guard(spinlock_irqsave, &service->ep->dcp->link_lock)
 		dptx->active_link.rate = link_rate;
 
 	reply->retcode = cpu_to_le32(0);
@@ -857,30 +857,33 @@ static const struct apple_epic_service_ops dptxep_ops[] = {
  * Reading returns the owner ID, or zero when idle. Only the unscoped
  * legacy interface accepts three hexadecimal firmware arguments.
  */
-static bool lg_tunnel_wake;
-module_param(lg_tunnel_wake, bool, 0444);
-MODULE_PARM_DESC(lg_tunnel_wake, "Use DCP hotplug on the j614c LG test route across sleep");
+static bool legacy_tunnel_wake;
+module_param_named(lg_tunnel_wake, legacy_tunnel_wake, bool, 0444);
+MODULE_PARM_DESC(lg_tunnel_wake, "Use DCP hotplug for the legacy j614c tunnel test");
 
-/*
- * This DCP normally uses the fixed HDMI GPIO. Only a successful lab HPD
- * assertion on the LG route can transfer ownership to the tunnel.
- */
-static void dptx_lg_set_hpd(struct apple_dcp *dcp, bool on)
+/* Unscoped requests have no validated route. Keep their original restrictions. */
+static bool dptx_legacy_hpd_ready(struct apple_dcp *dcp)
 {
-	unsigned long flags;
+	return dcp->legacy_display_requested && dcp->dptxport[0].service &&
+	       dptx_skip_phy(dcp->dptxport[0].service) &&
+	       of_machine_is_compatible("apple,j614c") &&
+	       !strcmp(dev_name(dcp->dev), "3a2e00000.dcp");
+}
 
-	if (!lg_tunnel_wake)
-		return;
-	if (on && (!dcp->lg_display_requested ||
-		   !dptx_skip_phy(dcp->dptxport[0].service) ||
-		   !of_machine_is_compatible("apple,j614c") ||
-		   strcmp(dev_name(dcp->dev), "3a2e00000.dcp") ||
-		   !dcp->hdmi_hpd || gpiod_get_value_cansleep(dcp->hdmi_hpd) != 0))
-		return;
+static void dptx_set_tunnel_hpd(struct apple_dcp *dcp, bool on)
+{
+	lockdep_assert_held(&dcp->hpd_mutex);
 
-	spin_lock_irqsave(&dcp->lg_hpd_lock, flags);
-	WRITE_ONCE(dcp->lg_hpd, on ? DCP_LG_ASSERTED : DCP_LG_OFF);
-	spin_unlock_irqrestore(&dcp->lg_hpd_lock, flags);
+	if (on) {
+		/* The claimed path already validated its wiring and transmitter. */
+		if (!dcp->tunnel_service && !dptx_legacy_hpd_ready(dcp))
+			return;
+		if (!dcp->hdmi_hpd || gpiod_get_value_cansleep(dcp->hdmi_hpd) != 0)
+			return;
+	}
+
+	guard(spinlock_irqsave)(&dcp->link_lock);
+	WRITE_ONCE(dcp->tunnel_hpd, on ? DCP_TUNNEL_HPD_ASSERTED : DCP_TUNNEL_HPD_OFF);
 }
 
 /*
@@ -924,7 +927,7 @@ static int dptx_tunnel_hpd(struct apple_dcp *dcp, struct apple_epic_service *ser
 	    (on ? DCP_TUNNEL_REQUESTED : DCP_TUNNEL_WITHDRAW))
 		return -EINVAL;
 	if (!on)
-		dptx_lg_set_hpd(dcp, false);
+		dptx_set_tunnel_hpd(dcp, false);
 
 	/* TimingElements may arrive before the HPD call returns. */
 	if (on)
@@ -938,7 +941,7 @@ static int dptx_tunnel_hpd(struct apple_dcp *dcp, struct apple_epic_service *ser
 	if (cookie)
 		dcp->tunnel_phase = on || ret ? DCP_TUNNEL_WITHDRAW : DCP_TUNNEL_DRAINING;
 	if (!ret && on)
-		dptx_lg_set_hpd(dcp, true);
+		dptx_set_tunnel_hpd(dcp, true);
 	dev_info(dcp->dev, "dptx_tunnel_test: setHPD(%d) -> %d\n", on, ret);
 	return ret;
 }
@@ -969,7 +972,7 @@ static int dptx_tunnel_withdraw(struct apple_dcp *dcp, struct apple_epic_service
 		/* The request completed but HPD was never asserted. */
 		ret = dptxport_release_display(service);
 		if (!ret) {
-			dcp->lg_display_requested = false;
+			dcp->legacy_display_requested = false;
 			dcp->tunnel_phase = DCP_TUNNEL_DRAINING;
 		}
 	} else if (dcp->tunnel_phase == DCP_TUNNEL_WITHDRAW &&
@@ -1342,8 +1345,8 @@ static int dptx_tunnel_request(struct apple_dcp *dcp, struct apple_epic_service 
 	if (scoped && !dptx_source_current(dcp))
 		return -ESTALE;
 
-	dcp->lg_display_requested = false;
-	dptx_lg_set_hpd(dcp, false);
+	dcp->legacy_display_requested = false;
+	dptx_set_tunnel_hpd(dcp, false);
 	ret = dptxport_validate_target(service, vword, target);
 	if (ret)
 		return ret;
@@ -1359,9 +1362,9 @@ static int dptx_tunnel_request(struct apple_dcp *dcp, struct apple_epic_service 
 	ret = dptxport_request_display(service);
 	if (scoped)
 		dcp->tunnel_phase = ret ? DCP_TUNNEL_WITHDRAW : DCP_TUNNEL_REQUESTED;
-	if (!ret && lg_tunnel_wake && vword == DPTX_LAB_VALIDATE &&
+	if (!scoped && !ret && legacy_tunnel_wake && vword == DPTX_LAB_VALIDATE &&
 	    cword == DPTX_LAB_CONNECT && target == dptxport_target(1, 1, 0))
-		dcp->lg_display_requested = true;
+		dcp->legacy_display_requested = true;
 	dev_info(dcp->dev, "dptx_tunnel_test: requestDisplay -> %d\n", ret);
 	return ret;
 }
