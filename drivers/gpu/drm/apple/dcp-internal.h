@@ -356,6 +356,7 @@ struct apple_dcp {
 	u32 xbar_mux_index;
 	bool xbar_selected;
 	bool hdmi_phy_active;
+	bool hdmi_release_failed;
 	/* Permanent Type-C wiring, protected by the lifecycle mutex. */
 	struct apple_fixed_dp *fixed_dp;
 	bool typec_routing_ready;

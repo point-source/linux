@@ -594,9 +594,14 @@ static int dcp_hdmi_phy_set(struct apple_dcp *dcp, bool on)
 			else
 				dcp->xbar_selected = true;
 		}
+		if (!ret)
+			dcp->hdmi_release_failed = false;
 	} else {
+		int mux_ret = 0;
+
 		if (dcp->xbar && dcp->xbar_selected) {
-			mux_control_deselect(dcp->xbar);
+			mux_ret = mux_control_deselect(dcp->xbar);
+			/* Deselect drops the mux lock even if the operation failed. */
 			dcp->xbar_selected = false;
 		}
 		if (dcp->hdmi_phy_active) {
@@ -609,6 +614,9 @@ static int dcp_hdmi_phy_set(struct apple_dcp *dcp, bool on)
 				dev_warn(dcp->dev, "HDMI PHY disable failed: %d\n", ret);
 			dcp->hdmi_phy_active = false;
 		}
+		ret = ret ?: mux_ret;
+		if (ret)
+			dcp->hdmi_release_failed = true;
 	}
 
 	return ret;
@@ -774,7 +782,9 @@ static int dcp_dptx_disconnect(struct apple_dcp *dcp, u32 port)
 			dcp->dptxport[port].connected = false;
 	}
 	if (dcp->hdmi_hpd && dcp->typec_mux) {
-		dcp_hdmi_phy_set(dcp, false);
+		int err = dcp_hdmi_phy_set(dcp, false);
+
+		ret = ret ?: err;
 	} else if (dcp_typec_managed(dcp) && dcp->xbar && dcp->xbar_selected) {
 		mux_control_deselect(dcp->xbar);
 		dcp->xbar_selected = false;
