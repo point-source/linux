@@ -2592,3 +2592,50 @@ selection. A new offer after actual loss requires the host policy
 to be enabled at publication. A retained-link wake cannot validate
 replacement after teardown. Neither case has been tested on hardware
 with this change yet.
+
+### For Humans — direct attachment with the suspend changes, build 50
+
+The display driver was registered before the host offered a source.
+One opt-in offer reached HPD in the expected 21 steps. The trace
+contained no userspace transmitter stores. The policy returned to
+off after publication. All 2238 connection manager records were
+captured. There was no second offer or HPD assertion.
+
+| From source publication, ms | Build 49 | Build 50 |
+| --- | ---: | ---: |
+| Preparation | 0.061 | 0.058 |
+| HPD call | 6.215 | 6.553 |
+| Receiver completion callback | 527.619 | 522.436 |
+| AV service initializer | 526.686 | 528.125 |
+| First atomic modeset | 2218.500 | 2225.512 |
+
+Each column represents one attachment. In this run the receiver
+worker made 21 single reads, 25.990 to 26.990 ms apart. The first
+host validation entry followed the connection manager entry by
+one microsecond. Receiver completion and AV initialization switched
+order between runs. These are software timestamps.
+
+The first command 21 arrived 1448.212 ms after AV initialization.
+The last selected service entry before the gap was an auxiliary
+service callback at 3.735 ms. The next compact call handler entered
+at 1448.097 ms. The selection spans all display controllers. Gaps
+in this trace cannot establish downstream AUX or firmware activity.
+The video-open worker entered 122.937 ms after the command 21 log
+and called the service four microseconds later. Dispatch of that
+worker cannot explain the earlier pause.
+
+USB4 negotiated two 20 Gb/s lanes in each direction. Four source
+replies matched HBR3 on four lanes. The three-block native EDID
+passed checksum and capability checks. The first mode was uncompressed
+RGB10 SDR at 5120×2160 and 71.998 Hz. A single temporary BT.2100 PQ
+request preserved timing and selected type 1 metadata. Mastering
+and content light values were zero. The camera distinguished both
+patterns in each mode and its settings were restored. The saved
+desktop layout did not change. This checks video and host HDR state,
+without measuring the optical transfer function.
+
+As before, the pipe handler warning and four transport timeouts
+preceded source publication. Both modes produced a display clock
+warning. No FIFO, AER or DART error was observed. This attachment
+checks the normal startup path. It does not exercise late registration,
+a competing path, receiver replacement or system sleep.
