@@ -2685,3 +2685,27 @@ modular build passed too. The USB4 source check is in 3a4a8776c2.
 The tests cover one shared transmitter. They do not establish
 simultaneous operation on that engine or the reverse handoff when
 a new USB4 offer arrives while native HDMI is already using it.
+
+### For Humans — USB4 arriving during native scanout
+
+The reverse order originally lost the USB4 offer while HDMI was
+active. The guest observed no preparation after native disable even
+though the same input was still available. Keep only an unprepared
+activation ID while the native port, connector or CRTC is busy. A
+newer offer supersedes it. The connection manager still decides
+whether the input can start. This does not extend its deadline.
+
+In the simulated driver, all six orders of port release, disconnect
+notification and final commit led to exactly one preparation and HPD
+assertion after all three completed. A sequence of 15 offers used only
+the last one. Removing an input, completing or stopping the tunnel,
+ending receiver discovery or disabling a path prevented preparation.
+One failed validation followed by 12 idle and resume notifications
+did not run preparation twice.
+
+The native disconnect now preserves errors from mux and PHY shutdown.
+The guest refused a new tunnel after each of those failures and after
+a failed display release. A failed deselection did not unlock the mux
+twice. Native hardware operations were simulated. The combined ARM64
+guest passed 145 tests with KASAN and lockdep. These cases still need
+hardware coverage, including the receiver timeout on a busy host.
