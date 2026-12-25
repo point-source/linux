@@ -1140,6 +1140,8 @@ static void tb_dp_dprx_work(struct work_struct *work)
 			 * Retire the source now so a waiting display cannot
 			 * start preparation or validate HPD in between.
 			 */
+			tunnel->src_port->dp_source_timeout = tunnel->dp_source_offered ||
+							      tunnel->dp_wait_connector;
 			tb_dp_source_stop(tunnel, tunnel->src_port);
 		} else {
 			tb_tunnel_set_active(tunnel, true);

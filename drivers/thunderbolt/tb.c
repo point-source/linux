@@ -2502,8 +2502,9 @@ static void tb_dp_tunnel_active(struct tb_tunnel *tunnel)
 		 * also tear down the tunnel and try to re-use the
 		 * released DP OUT.
 		 *
-		 * It will be added back only if there is hotplug for
-		 * the DP IN again.
+		 * Normally only DP IN hotplug makes the input available
+		 * again. A host source may instead be queried for a new
+		 * DP OUT after the failed output has gone away.
 		 */
 		tb_tunnel_warn(tunnel, "not active, tearing down\n");
 		tb_dp_resource_unavailable(tb, in, "DPRX negotiation failed");
@@ -2750,6 +2751,33 @@ static void tb_dp_resource_unavailable(struct tb *tb, struct tb_port *port,
 	tb_tunnel_dp(tb);
 }
 
+/*
+ * A busy or unbound host display driver can miss the receiver deadline.
+ * On a new output, query such inputs before adding the output to the
+ * list. Keep them unavailable if an old output could be paired instead.
+ */
+static void tb_dp_recheck_sources(struct tb *tb)
+{
+	struct tb_switch *root = tb->root_switch;
+	struct tb_cm *tcm = tb_priv(tb);
+	struct tb_port *in;
+
+	if (!tb->nhi->ops || !tb->nhi->ops->dp_source)
+		return;
+
+	tb_switch_for_each_port(root, in) {
+		if (!in->dp_source_timeout || !list_empty(&in->list))
+			continue;
+		if (tb_find_dp_out(tb, in))
+			return;
+		if (!tb_switch_query_dp_resource(root, in))
+			continue;
+
+		in->dp_source_timeout = false;
+		list_add_tail(&in->list, &tcm->dp_resources);
+	}
+}
+
 static void tb_dp_resource_available(struct tb *tb, struct tb_port *port)
 {
 	struct tb_cm *tcm = tb_priv(tb);
@@ -2762,6 +2790,9 @@ static void tb_dp_resource_available(struct tb *tb, struct tb_port *port)
 		if (p == port)
 			return;
 	}
+
+	if (tb_port_is_dpout(port))
+		tb_dp_recheck_sources(tb);
 
 	tb_port_dbg(port, "DP %s resource available after hotplug\n",
 		    tb_port_is_dpin(port) ? "IN" : "OUT");
@@ -2998,6 +3029,10 @@ static void tb_handle_hotplug(struct work_struct *work)
 	}
 
 	pm_runtime_get_sync(&sw->dev);
+
+	/* An explicit input event supersedes an earlier timeout. */
+	if (tb_port_is_dpin(port))
+		port->dp_source_timeout = false;
 
 	if (ev->unplug) {
 		tb_retimer_remove_all(port);
