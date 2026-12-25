@@ -329,3 +329,44 @@ scanout completion before releasing the route to a replacement.
 
 Both controls stayed silent. All 22 combined cases passed. Physical
 validation still needs a dock with a separately removable display.
+
+### For Humans — sharing the domain mutex during receiver discovery
+
+A source driver can need the domain mutex twice before HPD. On the
+first direct automatic attachment, validation entered the host driver
+20.542 ms after entering the connection manager. The DPRX worker had
+entered a 25 ms polling window about 5 ms before validation. Those
+entries suggested contention without measuring lock ownership.
+
+The experimental change applies when a listener has been offered the
+input. Sample once and schedule the next check after 25 ms. Retain
+the original zero-timeout path, the existing deadline and the slower
+50 ms interval after the initial window of an indefinite wait. The
+worker takes the same references and honors cancellation under the
+same lock. A single configuration transaction can itself block.
+
+An isolated arm64 guest ran the two worker bodies with simulated
+receiver reads and real workqueues, source preparation and validation.
+The validation test started after the first read, with a short sleep
+to model firmware work. Four runs per configuration gave these ranges.
+
+| Timer and page size | Earlier validation time | Single-read validation time |
+| --- | ---: | ---: |
+| 250 Hz, 4 KiB | 17.197–21.250 ms | 0.181–0.219 ms |
+| 1000 Hz, 16 KiB | 19.835–23.585 ms | 0.185–0.858 ms |
+
+Additional cases covered cancellation of pending and running work,
+read errors, early and late readiness, finite and zero timeouts,
+reference balance and a missing listener offer. Both guests passed
+under KASAN and lockdep. The uninstrumented built-in configuration
+passed 52 USB4 and four crossbar tests. The module build passed too.
+
+A separate virtual-clock comparison ran 30,000 matching schedules
+with receiver readiness inside the normal negotiation window. It
+varied the read duration, timer granularity, jitter, source start
+and receiver delay. Mean reads fell from 1200.5 to 57.8. Activation
+averaged 12.97 ms earlier, but 9603 cases finished later, by up to
+32.95 ms, because the sample phase changed. Another 3000 late-source
+cases exercised the slower interval. The simulated distribution is
+not a prediction of desktop latency. Measure the same intervals
+on hardware before attributing a visible improvement to this change.
