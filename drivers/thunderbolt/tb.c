@@ -3203,9 +3203,9 @@ static int tb_alloc_dp_bandwidth(struct tb_tunnel *tunnel, int *requested_up,
 			 * others to use.
 			 */
 			if (downstream)
-				reserved = allocated_down - *requested_down;
+				reserved = allocated_down - requested_down_corrected;
 			else
-				reserved = allocated_up - *requested_up;
+				reserved = allocated_up - requested_up_corrected;
 
 			if (reserved > 0) {
 				group->reserved += reserved;
@@ -3258,14 +3258,14 @@ static int tb_alloc_dp_bandwidth(struct tb_tunnel *tunnel, int *requested_up,
 		available_up + group->reserved >= requested_up_corrected) ||
 	    (*requested_down >= 0 &&
 		available_down + group->reserved >= requested_down_corrected)) {
-		int released = 0;
+		int released;
 
 		/*
 		 * If bandwidth on a link is >= asym_threshold
 		 * transition the link to asymmetric.
 		 */
-		ret = tb_configure_asym(tb, in, out, *requested_up,
-					*requested_down);
+		ret = tb_configure_asym(tb, in, out, requested_up_corrected,
+					requested_down_corrected);
 		if (ret) {
 			tb_configure_sym(tb, in, out, true);
 			goto fail;
@@ -3278,14 +3278,12 @@ static int tb_alloc_dp_bandwidth(struct tb_tunnel *tunnel, int *requested_up,
 			tb_configure_sym(tb, in, out, true);
 		}
 
-		if (downstream) {
-			if (*requested_down > available_down)
-				released = *requested_down - available_down;
-		} else {
-			if (*requested_up > available_up)
-				released = *requested_up - available_up;
-		}
-		if (released) {
+		/* The rounded maximum is only used on the adapter. */
+		if (downstream)
+			released = min(*requested_down, max_down) - available_down;
+		else
+			released = min(*requested_up, max_up) - available_up;
+		if (released > 0) {
 			group->reserved -= released;
 			tb_dbg(tb, "group %d released %d total %d Mb/s\n",
 			       group->index, released, group->reserved);
