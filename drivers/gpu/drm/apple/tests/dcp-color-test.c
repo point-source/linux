@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+/* Hardware-independent Apple DCP color selection tests. */
+
+#include <kunit/test.h>
+
+#include "../dptxep.h"
+#include "../parser.h"
+
+static void add_sdr(struct dcp_display_mode *mode, enum dcp_color_format format,
+		    u8 depth, int score)
+{
+	struct dcp_color_mode color = {
+		.eotf = DCP_EOTF_SDR_GAMMA,
+		.score = score,
+		.format = format,
+		.depth = depth,
+	};
+
+	dcp_mode_add_color(mode, &color);
+}
+
+static void dcp_color_budget(struct kunit *test)
+{
+	struct dptx_link link = { .rate = LINK_RATE_HBR2, .lanes = 4 };
+	struct dcp_display_mode mode = {
+		.mode.hdisplay = 3840,
+		.hdr10_rgb = {
+			.eotf = DCP_EOTF_ST_2084,
+			.format = DCP_COLOR_FORMAT_RGB,
+			.depth = 10,
+		},
+	};
+
+	mode.tunnel_port = kunit_kzalloc(test, sizeof(*mode.tunnel_port), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, mode.tunnel_port);
+	add_sdr(&mode, DCP_COLOR_FORMAT_YCBCR422_DP, 8, 1);
+	add_sdr(&mode, DCP_COLOR_FORMAT_RGB, 8, 3);
+	add_sdr(&mode, DCP_COLOR_FORMAT_YCBCR422_DP, 10, 2);
+	add_sdr(&mode, DCP_COLOR_FORMAT_RGB, 10, 4);
+	KUNIT_ASSERT_EQ(test, mode.num_colors, 4);
+
+	/* At 720 MHz the 24 bpp stream fits only without clock margin. */
+	mode.mode.clock = 720000;
+	KUNIT_EXPECT_PTR_EQ(test, dcp_tunnel_link_color(&mode, link, false), &mode.colors[2]);
+	KUNIT_EXPECT_EQ(test, mode.colors[2].depth, 10);
+	KUNIT_EXPECT_EQ(test, mode.colors[2].format, DCP_COLOR_FORMAT_YCBCR422_DP);
+	KUNIT_EXPECT_NULL(test, dcp_tunnel_link_color(&mode, link, true));
+
+	link.rate = LINK_RATE_HBR3;
+	KUNIT_EXPECT_PTR_EQ(test, dcp_tunnel_link_color(&mode, link, false), &mode.colors[0]);
+	KUNIT_EXPECT_PTR_EQ(test, dcp_tunnel_link_color(&mode, link, true), &mode.hdr10_rgb);
+	link.rate = LINK_RATE_HBR2;
+	mode.mode.clock = 600000;
+	KUNIT_EXPECT_PTR_EQ(test, dcp_tunnel_link_color(&mode, link, false), &mode.colors[1]);
+	mode.mode.clock = 900000;
+	KUNIT_EXPECT_PTR_EQ(test, dcp_tunnel_link_color(&mode, link, false), &mode.colors[3]);
+	link.lanes = 2;
+	KUNIT_EXPECT_NULL(test, dcp_tunnel_link_color(&mode, link, false));
+}
+
+static void dcp_color_same_cost(struct kunit *test)
+{
+	struct dcp_display_mode mode = {};
+
+	mode.tunnel_port = kunit_kzalloc(test, sizeof(*mode.tunnel_port), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, mode.tunnel_port);
+	add_sdr(&mode, DCP_COLOR_FORMAT_YCBCR422, 12, 100);
+	add_sdr(&mode, DCP_COLOR_FORMAT_YCBCR422, 8, 30);
+	add_sdr(&mode, DCP_COLOR_FORMAT_YCBCR422, 10, 40);
+	add_sdr(&mode, DCP_COLOR_FORMAT_YCBCR444, 10, 20);
+	add_sdr(&mode, DCP_COLOR_FORMAT_RGB, 12, 50);
+	KUNIT_ASSERT_EQ(test, mode.num_colors, 5);
+
+	/* All three 24 bpp formats compete for a single entry. */
+	add_sdr(&mode, DCP_COLOR_FORMAT_YCBCR444, 8, 10);
+	add_sdr(&mode, DCP_COLOR_FORMAT_RGB, 8, 5);
+	add_sdr(&mode, DCP_COLOR_FORMAT_RGB, 10, 6);
+	add_sdr(&mode, DCP_COLOR_FORMAT_YCBCR420, 8, 500);
+	add_sdr(&mode, DCP_COLOR_FORMAT_RGB, 9, 500);
+	KUNIT_ASSERT_EQ(test, mode.num_colors, 5);
+	KUNIT_EXPECT_EQ(test, mode.colors[0].score, 6);
+	KUNIT_EXPECT_EQ(test, mode.colors[1].score, 5);
+	KUNIT_EXPECT_EQ(test, mode.colors[2].score, 50);
+	KUNIT_EXPECT_EQ(test, mode.colors[3].score, 40);
+	KUNIT_EXPECT_EQ(test, mode.colors[4].score, 30);
+}
+
+static void dcp_color_native(struct kunit *test)
+{
+	struct dcp_display_mode mode = {};
+	struct dcp_color_mode hdr = { .score = 100, .eotf = DCP_EOTF_ST_2084, .depth = 10 };
+
+	dcp_mode_add_color(&mode, &hdr);
+	KUNIT_EXPECT_EQ(test, mode.colors[0].score, 100);
+	add_sdr(&mode, DCP_COLOR_FORMAT_RGB, 8, 10);
+	add_sdr(&mode, DCP_COLOR_FORMAT_YCBCR444, 10, 20);
+	add_sdr(&mode, DCP_COLOR_FORMAT_RGB, 10, 10);
+	KUNIT_EXPECT_EQ(test, mode.num_colors, 1);
+	KUNIT_EXPECT_EQ(test, mode.colors[0].score, 10);
+	KUNIT_EXPECT_EQ(test, mode.colors[0].depth, 8);
+}
+
+static struct kunit_case dcp_color_cases[] = {
+	KUNIT_CASE(dcp_color_budget),
+	KUNIT_CASE(dcp_color_same_cost),
+	KUNIT_CASE(dcp_color_native),
+	{}
+};
+
+static struct kunit_suite dcp_color_suite = {
+	.name = "apple-dcp-color",
+	.test_cases = dcp_color_cases,
+};
+
+kunit_test_suite(dcp_color_suite);

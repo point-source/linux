@@ -7,6 +7,7 @@ appledrm-y += afk.o dcp.o dcp_backlight.o dptxep.o iomfb.o parser.o systemep.o
 appledrm-$(CONFIG_DRM_APPLE_AUDIO) += audio.o
 appledrm-$(CONFIG_DRM_APPLE_AUDIO) += av.o
 appledrm-y += connector.o typec.o color.o
+appledrm-$(CONFIG_DRM_APPLE_KUNIT_TEST) += tests/dcp-color-test.o
 appledrm-y += retirement.o
 appledrm-y += ibootep.o
 appledrm-y += epic/dpavservep.o

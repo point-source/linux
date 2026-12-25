@@ -36,3 +36,13 @@ config DRM_APPLE_DEBUG
 	bool "Enable additional driver debugging"
 	depends on DRM_APPLE
 	depends on EXPERT # only for developers
+
+config DRM_APPLE_KUNIT_TEST
+	bool "KUnit tests for Apple display color selection" if !KUNIT_ALL_TESTS
+	depends on DRM_APPLE && KUNIT=y
+	default KUNIT_ALL_TESTS
+	help
+	  Check color priorities and uncompressed DisplayPort link limits.
+	  Exercise the native default, equal bandwidth choices, reduced
+	  lane counts and the clock margin for SDR and HDR. These tests
+	  run without a display processor or a monitor. If unsure, say N.
