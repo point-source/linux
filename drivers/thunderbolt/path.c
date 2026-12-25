@@ -375,26 +375,17 @@ static void __tb_path_deallocate_nfc(struct tb_path *path, int first_hop)
 	}
 }
 
-static int __tb_path_deactivate_hop(struct tb_port *port, int hop_index,
-				    bool clear_fc)
+static int tb_path_drain_hop(struct tb_port *port, int hop_index,
+			     bool clear_fc, struct tb_regs_hop hop)
 {
-	struct tb_regs_hop hop;
 	ktime_t timeout;
 	int ret;
 
-	/* Disable the path */
-	ret = tb_port_read(port, &hop, TB_CFG_HOPS, 2 * hop_index, 2);
-	if (ret)
-		return ret;
-
-	/* A disabled USB4 path may still have packets queued. */
 	if (hop.enable) {
 		hop.enable = 0;
 		ret = tb_port_write(port, &hop, TB_CFG_HOPS, 2 * hop_index, 2);
 		if (ret)
 			return ret;
-	} else if (!tb_switch_is_usb4(port->sw) || !hop.pending) {
-		return 0;
 	}
 
 	/* Wait until it is drained */
@@ -437,6 +428,31 @@ static int __tb_path_deactivate_hop(struct tb_port *port, int hop_index,
 	return -ETIMEDOUT;
 }
 
+/* Optionally return the disabled entry for the next configuration write. */
+static int __tb_path_deactivate_hop(struct tb_port *port, int hop_index,
+				    bool clear_fc, struct tb_regs_hop *config)
+{
+	struct tb_regs_hop hop;
+	int ret;
+
+	ret = tb_port_read(port, &hop, TB_CFG_HOPS, 2 * hop_index, 2);
+	if (ret)
+		return ret;
+
+	if (hop.enable || (tb_switch_is_usb4(port->sw) && hop.pending)) {
+		ret = tb_path_drain_hop(port, hop_index, clear_fc, hop);
+		if (ret || !config)
+			return ret;
+
+		/* Read back the entry after the router has drained it. */
+		return tb_port_read(port, config, TB_CFG_HOPS, 2 * hop_index, 2);
+	}
+
+	if (config)
+		*config = hop;
+	return 0;
+}
+
 /**
  * tb_path_deactivate_hop() - Deactivate one path in path config space
  * @port: Lane or protocol adapter
@@ -449,7 +465,7 @@ static int __tb_path_deactivate_hop(struct tb_port *port, int hop_index,
  */
 int tb_path_deactivate_hop(struct tb_port *port, int hop_index)
 {
-	return __tb_path_deactivate_hop(port, hop_index, true);
+	return __tb_path_deactivate_hop(port, hop_index, true, NULL);
 }
 
 static void __tb_path_deactivate_hops(struct tb_path *path, int nhops)
@@ -459,7 +475,7 @@ static void __tb_path_deactivate_hops(struct tb_path *path, int nhops)
 	for (i = 0; i < nhops; i++) {
 		res = __tb_path_deactivate_hop(path->hops[i].in_port,
 					       path->hops[i].in_hop_index,
-					       path->clear_fc);
+					       path->clear_fc, NULL);
 		if (res && res != -ENODEV)
 			tb_port_warn(path->hops[i].in_port,
 				     "hop deactivation failed for hop %d, index %d\n",
@@ -531,18 +547,12 @@ int tb_path_activate(struct tb_path *path)
 
 	/* Activate hops. */
 	for (i = 0; i < path->path_length; i++) {
-		struct tb_regs_hop hop = { 0 };
+		struct tb_regs_hop hop;
 
-		/* If it is left active deactivate it first */
+		/* Preserve the vendor-defined fields of the disabled entry. */
 		res = __tb_path_deactivate_hop(path->hops[i].in_port,
 					       path->hops[i].in_hop_index,
-					       path->clear_fc);
-		if (res)
-			goto err_deactivate;
-
-		/* Needed for USB4 routers, read path config space before write */
-		res = tb_port_read(path->hops[i].in_port, &hop, TB_CFG_HOPS,
-				   2 * path->hops[i].in_hop_index, 2);
+					       path->clear_fc, &hop);
 		if (res)
 			goto err_deactivate;
 
