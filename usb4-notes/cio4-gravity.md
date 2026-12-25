@@ -370,3 +370,33 @@ averaged 12.97 ms earlier, but 9603 cases finished later, by up to
 cases exercised the slower interval. The simulated distribution is
 not a prediction of desktop latency. Measure the same intervals
 on hardware before attributing a visible improvement to this change.
+
+### For Humans — receiver polling on hardware and late driver registration
+
+On build 49 the direct USB4 path reached the host validation function
+one microsecond after entering connection manager validation. The
+receiver worker made 21 reads before completion. Consecutive reads
+were 25.172 to 27.009 ms apart. Three later bandwidth reads came from
+other callers. Source publication to HPD took 6.215 ms. This single
+attachment had a listener at publication time.
+
+The next change covers the reverse probe order. With the previous
+code, publishing the input before registering the display driver
+left the receiver waiting. The test timed out without a callback.
+An unmatched opt-in offer now holds a connector reference. When a
+listener registers it must still match the input on an activating
+tunnel. The worker takes a domain reference, drops the registry
+lock and rechecks both the path and the listener before dispatch.
+The display still has to prepare and validate that specific ID.
+
+An isolated arm64 guest ran the source and display workers with
+simulated hardware. All 64 late registrations started once. Another
+112 cases covering ineligible paths were silent. With the worker
+paused before taking the domain lock, 96 interleavings covered
+removal, replacement, completed or canceled discovery and unbind
+followed by registration. The 48 eligible inputs each prepared and
+released once. The guest used KASAN and lockdep.
+
+This check leaves active and firmware-discovered tunnels alone.
+Testing the late path on hardware requires observing the offer
+before the display listener registers and the receiver completes.
