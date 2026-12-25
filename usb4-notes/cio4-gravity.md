@@ -549,3 +549,27 @@ all kept their source. The combined guest passed 155 tests under
 KASAN and lockdep. The unmodified timeout and the gap after a failed
 read are distinct from reconnect behavior on subsequent attachments.
 The live build uses an indefinite wait and did not test this change.
+
+### For Humans — Pairing after a receiver timeout
+
+Connection Manager Guide sections 5.4.1.1 and 5.4.2 describe how
+to check input availability and pair resources. The previous host
+path lost the input after a receiver timeout. In the guest a sink
+disconnect and reconnect, removal and return of the router, and
+a different output after router removal all left the input
+unlisted. None caused a new input notification.
+
+The CM remembers that a host offered the timed out input. A new
+output can prompt a router availability query if there is no old
+output waiting to pair. A host input event clears the marker. The
+normal pairing and allocation checks still apply. This deliberately
+leaves the old pair alone while a failed sink is still available.
+
+Nineteen guest cases exercised the CM list logic with synthetic
+ports, availability replies and a recording substitute for tunnel
+creation. These included a delayed display listener, active and
+unused second outputs, unavailable inputs and duplicate output
+notifications. Each of the three original failures now reached
+one pairing. Twelve duplicates added no requests. The test
+observes pairing decisions only. New link training, simultaneous
+scanout and actual input availability still need hardware tests.
