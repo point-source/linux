@@ -2779,3 +2779,33 @@ A transfer first observed after the change cannot be attributed
 to a prior display from the host generation alone. This is guest
 coverage. A physical swap through a powered dock and a same-port
 reconnection still need validation.
+
+### For Humans — experimental PQ preset
+
+The opt-in HDR property selects a firmware color mode. A guest
+compared two Type 1 PQ requests at the same timing. Changing
+mastering and content luminance changed the reference DP packet.
+Both requests previously reached the driver boundary with the
+same timing, color and bootstrap fields. The current protocol
+has no path here for sending arbitrary mastering data.
+
+Allow PQ with zero optional values or the ITU-R BT.2100 Table 2
+primaries and D65 white with zero luminance fields. The DRM
+coordinates use units of 1/50000. Reject other payloads before
+the firmware call. A compositor requesting custom mastering
+data must handle a failed atomic check. The driver still requires
+a full-range RGB10 PQ choice at the requested timing, BT.2020
+RGB, the display attributes, and a link that fits. The EDID
+must also advertise PQ and static metadata Type 1. Failure to
+read the EDID leaves SDR available.
+
+The simulated connector now rejects an SDR-only replacement
+even if a new EDID arrives between atomic check and commit.
+Tests cover 128 EDID flag sets, 448 single-bit changes across
+two accepted payloads and the descriptor, twelve link choices,
+native and tunneled connectors, service loss and retry.
+The modeset boundary in this test is a capture stub. A badge
+or a color ID cannot verify the actual HDR secondary data
+packet. Full metadata support still needs transport evidence
+and an independent check on the wire. Keep this lab option off
+by default.
