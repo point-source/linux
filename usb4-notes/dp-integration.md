@@ -2839,3 +2839,38 @@ link and lost timing cases. Build with DRM, system sleep, KUnit
 and DRM_APPLE_KUNIT_TEST enabled in the kernel. This does not
 test physical power transitions, firmware response or an unplug
 after validation. A discarded output needs a new valid modeset.
+
+### For Humans — run the public stack in an arm64 guest
+
+The two lab branches carry different parts of the stack. Testing
+the display branch alone misses the host's automatic source
+listener. To reproduce the combined build, fetch the history
+and blobs of both usb4/dp-reconnect-lab and
+usb4/cio4-dp-reconnect-lab into one Git repository. From the
+display branch on an arm64 Linux build host run
+
+    bash usb4-notes/tools/test-display-stack.sh
+
+This uses the normal kernel build dependencies, Clang, Rust
+with its library sources, bindgen, GNU tar, timeout and
+qemu-system-aarch64. Tested with Clang 22, Rust 1.100,
+bindgen 0.72 and QEMU 10.2. Use JOBS to set parallelism and
+TMPDIR to choose a filesystem with room for a kernel tree
+and build output. The command prints the new working directory
+and leaves it for inspection. It does not install anything.
+
+The recipe pins the display tree at 996bf846831e and imports
+the host series at 0458e4565fcb. The latter includes the four
+USB, ATC, SPMI Type-C and Thunderbolt development branches.
+Keep its whole DWC3 driver together because the endpoint
+callback changed between bases. Retain standalone DPTX from
+the display tree. This is a test composition for the listed
+configuration. Do not use the resulting image on a Mac.
+
+The script checks configuration and linked symbols, runs the
+guest with KASAN and lockdep, and checks the four suite totals.
+Expect 4 color, 3 resume, 58 Thunderbolt and 4 crossbar passes.
+The guest uses software emulation without device passthrough.
+These tests cover driver decisions and the build interfaces.
+There is no real display firmware, physical link or optical
+measurement in this test.
