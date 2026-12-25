@@ -1480,8 +1480,8 @@ impl IomfbEngine {
                 let (swap_id, _ret) = self.parse_swap_start_id(out);
                 let off = self.swap_id_offset;
                 self.swap_buf[off..off + 4].copy_from_slice(&swap_id.to_le_bytes());
-                // SAFETY: Trace swap submit.
-                unsafe { dcp_host_trace_swap_submit(self.host, swap_id) };
+                // SAFETY: Bind this flush to the returned swap ID before submission.
+                unsafe { dcp_host_on_swap_start(self.host, swap_id) };
                 let len = self.swap_buf_len;
                 let resp_len = self.swap_submit_resp_len();
                 let mut tmp_len = len;

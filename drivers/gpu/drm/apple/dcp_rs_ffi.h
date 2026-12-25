@@ -252,7 +252,7 @@ void dcp_host_set_modeset_blank(void *dcp, u32 swap_id, bool valid);
 void dcp_host_trace_push(void *dcp, const char *tag, const char *name, u32 ctx,
 			 u16 offset, u8 depth);
 void dcp_host_trace_cb(void *dcp, int tag, const char *name);
-void dcp_host_trace_swap_submit(void *dcp, u32 swap_id);
+void dcp_host_on_swap_start(void *dcp, u32 swap_id);
 void dcp_host_trace_swap_intent(void *dcp, u32 swap_id, u32 w, u32 h);
 void dcp_host_trace_abort_swap(void *dcp, u32 swap_id);
 void dcp_host_log_rpc_err(void *dcp, u32 kind, u32 ctx, s32 tag, u32 a, u32 b);

@@ -795,6 +795,104 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 	}
 }
 
+struct dcp_swap {
+	struct list_head head;
+	struct drm_framebuffer *fb[DCP_MAX_PLANES];
+	unsigned long mask;
+	u32 swap_id;
+};
+
+static void dcp_swap_put(struct dcp_swap *swap)
+{
+	if (!swap)
+		return;
+
+	for (int i = 0; i < DCP_MAX_PLANES; i++)
+		if (swap->fb[i])
+			drm_framebuffer_put(swap->fb[i]);
+	kfree(swap);
+}
+
+static void dcp_swap_stage(struct apple_dcp *dcp, struct dcp_swap *next)
+{
+	struct dcp_swap *skipped;
+
+	scoped_guard(spinlock_irqsave, &dcp->fb_lock) {
+		skipped = dcp->staged;
+		dcp->staged = next;
+	}
+
+	/* A no-op or disconnected flush need not reach swap submission. */
+	dcp_swap_put(skipped);
+}
+
+void dcp_host_on_swap_start(void *dcp_ptr, u32 swap_id)
+{
+	struct apple_dcp *dcp = dcp_ptr;
+
+	trace_iomfb_swap_submit(dcp, swap_id);
+
+	guard(spinlock_irqsave)(&dcp->fb_lock);
+	dcp->submitting = dcp->staged;
+	dcp->staged = NULL;
+	if (dcp->submitting) {
+		dcp->submitting->swap_id = swap_id;
+		list_add_tail(&dcp->submitting->head, &dcp->pending_swaps);
+	}
+}
+
+/* Only the surfaces in this completed swap have been replaced. */
+static void dcp_swap_present(struct apple_dcp *dcp, u32 swap_id)
+{
+	struct dcp_swap *frame, *prev, *tmp;
+	unsigned int i;
+
+	guard(spinlock_irqsave)(&dcp->fb_lock);
+	list_for_each_entry(frame, &dcp->pending_swaps, head) {
+		if (frame->swap_id == swap_id)
+			goto found;
+	}
+	return;
+
+found:
+	for_each_set_bit(i, &frame->mask, DCP_MAX_PLANES)
+		swap(frame->fb[i], dcp->scanout[i]);
+
+	/* A later update can overtake a missing completion on the same layer. */
+	list_for_each_entry_safe(prev, tmp, &dcp->pending_swaps, head) {
+		if (prev == frame)
+			break;
+		prev->mask &= ~frame->mask;
+		if (!prev->mask) {
+			if (dcp->submitting == prev)
+				dcp->submitting = NULL;
+			list_move_tail(&prev->head, &dcp->retired_swaps);
+		}
+	}
+	if (dcp->submitting == frame)
+		dcp->submitting = NULL;
+	list_move_tail(&frame->head, &dcp->retired_swaps);
+}
+
+static void dcp_swap_finish(struct apple_dcp *dcp, bool failed, bool clear)
+{
+	struct dcp_swap *frame, *tmp;
+	LIST_HEAD(done);
+
+	scoped_guard(spinlock_irqsave, &dcp->fb_lock) {
+		if (!failed)
+			list_splice_init(&dcp->retired_swaps, &done);
+		if (!clear) {
+			if (failed && dcp->submitting)
+				list_move_tail(&dcp->submitting->head, &done);
+			dcp->submitting = NULL;
+		}
+	}
+
+	list_for_each_entry_safe(frame, tmp, &done, head)
+		dcp_swap_put(frame);
+}
+
 void dcp_host_on_swap_complete(void *dcp_ptr, u32 swap_id, bool is_v26_6,
 			       u8 opaque0, u64 opaque_ts, const u64 *timestamps,
 			       bool check_neo_blank)
@@ -820,7 +918,7 @@ void dcp_host_on_swap_complete(void *dcp_ptr, u32 swap_id, bool is_v26_6,
 		trace_iomfb_swap_complete(dcp, swap_id);
 	}
 
-	dcp->last_swap_id = swap_id;
+	dcp_swap_present(dcp, swap_id);
 
 	if (check_neo_blank && smp_load_acquire(&dcp->modeset_blank_valid) &&
 	    swap_id == READ_ONCE(dcp->modeset_blank_id)) {
@@ -840,6 +938,7 @@ void dcp_host_on_swap_submitted(void *dcp_ptr, u32 ret_status, bool is_clear)
 {
 	struct apple_dcp *dcp = dcp_ptr;
 
+	dcp_swap_finish(dcp, ret_status, is_clear);
 	if (ret_status) {
 		dev_err(dcp->dev, "%s failed! status %u\n",
 			is_clear ? "swap_clear" : "swap", ret_status);
@@ -848,19 +947,6 @@ void dcp_host_on_swap_submitted(void *dcp_ptr, u32 ret_status, bool is_clear)
 	}
 	if (!is_clear)
 		dcp->swap_start = ktime_get();
-
-	while (!list_empty(&dcp->swapped_out_fbs)) {
-		struct dcp_fb_reference *entry;
-
-		entry = list_first_entry(&dcp->swapped_out_fbs,
-					 struct dcp_fb_reference, head);
-		if (entry->swap_id == dcp->last_swap_id)
-			break;
-		if (entry->fb)
-			drm_framebuffer_put(entry->fb);
-		list_del(&entry->head);
-		kfree(entry);
-	}
 }
 
 void dcp_host_schedule_vblank(void *dcp_ptr)
@@ -960,13 +1046,6 @@ void dcp_host_trace_cb(void *dcp_ptr, int tag, const char *name)
 	struct apple_dcp *dcp = dcp_ptr;
 
 	trace_iomfb_callback(dcp, tag, name);
-}
-
-void dcp_host_trace_swap_submit(void *dcp_ptr, u32 swap_id)
-{
-	struct apple_dcp *dcp = dcp_ptr;
-
-	trace_iomfb_swap_submit(dcp, swap_id);
 }
 
 void dcp_host_trace_swap_intent(void *dcp_ptr, u32 swap_id, u32 w, u32 h)
@@ -1500,8 +1579,10 @@ void dcp_flush(struct drm_crtc *crtc, struct drm_atomic_commit *commit)
 	struct drm_plane *plane;
 	struct drm_plane_state *old_state, *new_state;
 	struct dcp_rs_flush_snapshot *snap;
+	struct dcp_swap *next;
 	int plane_idx;
 
+	static_assert(DCP_MAX_PLANES == SWAP_SURFACES);
 	if (dcp_rs_iomfb_cmd_busy(dcp->iomfb_rs)) {
 		if (!dcp->warned_cmd_busy) {
 			dev_err(dcp->dev, "unexpected busy command channel\n");
@@ -1514,7 +1595,10 @@ void dcp_flush(struct drm_crtc *crtc, struct drm_atomic_commit *commit)
 	}
 
 	snap = kzalloc(sizeof(*snap), GFP_KERNEL);
-	if (!snap) {
+	next = kzalloc_obj(*next);
+	if (!snap || !next) {
+		kfree(snap);
+		kfree(next);
 		dcp_host_schedule_vblank(dcp);
 		return;
 	}
@@ -1547,19 +1631,7 @@ void dcp_flush(struct drm_crtc *crtc, struct drm_atomic_commit *commit)
 		if (l >= SWAP_SURFACES)
 			continue;
 
-		if (old_state->fb && new_state->fb != old_state->fb) {
-			struct dcp_fb_reference *entry =
-				kzalloc(sizeof(*entry), GFP_KERNEL);
-
-			if (entry) {
-				entry->fb = old_state->fb;
-				entry->swap_id = dcp->last_swap_id;
-				list_add_tail(&entry->head,
-					      &dcp->swapped_out_fbs);
-			}
-			drm_framebuffer_get(old_state->fb);
-		}
-
+		__set_bit(l, &next->mask);
 		snap->planes[l].present = true;
 		snap->planes[l].surf_idx = l;
 		snap->planes[l].modern = apl_plane->modern;
@@ -1568,6 +1640,8 @@ void dcp_flush(struct drm_crtc *crtc, struct drm_atomic_commit *commit)
 		if (!new_state->fb || !new_state->visible)
 			continue;
 
+		drm_framebuffer_get(new_state->fb);
+		next->fb[l] = new_state->fb;
 		snap->planes[l].visible = true;
 		snap->planes[l].src_x = apple_state->src_rect.x;
 		snap->planes[l].src_y = apple_state->src_rect.y;
@@ -1593,6 +1667,7 @@ void dcp_flush(struct drm_crtc *crtc, struct drm_atomic_commit *commit)
 		}
 	}
 
+	dcp_swap_stage(dcp, next);
 	dcp_rs_iomfb_flush(dcp->iomfb_rs, snap);
 	kfree(snap);
 }
@@ -1696,4 +1771,17 @@ void iomfb_destroy(struct apple_dcp *dcp)
 		dcp_rs_iomfb_destroy(dcp->iomfb_rs);
 		dcp->iomfb_rs = NULL;
 	}
+	/* Transport is down. No further submit can drain pending references. */
+	dcp_swap_stage(dcp, NULL);
+	list_splice_init(&dcp->pending_swaps, &dcp->retired_swaps);
+	dcp_swap_finish(dcp, false, false);
+	for (int i = 0; i < DCP_MAX_PLANES; i++) {
+		if (dcp->scanout[i])
+			drm_framebuffer_put(dcp->scanout[i]);
+		dcp->scanout[i] = NULL;
+	}
 }
+
+#if IS_ENABLED(CONFIG_DRM_APPLE_KUNIT_TEST)
+#include "tests/dcp-scanout-test.c"
+#endif

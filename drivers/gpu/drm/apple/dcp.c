@@ -2734,8 +2734,9 @@ static int dcp_comp_bind(struct device *dev, struct device *main, void *data)
 
 	INIT_WORK(&dcp->vblank_wq, dcp_delayed_vblank);
 	INIT_WORK(&dcp->av_video_open_work, dcp_av_video_open_work);
-	dcp->swapped_out_fbs =
-		(struct list_head)LIST_HEAD_INIT(dcp->swapped_out_fbs);
+	spin_lock_init(&dcp->fb_lock);
+	INIT_LIST_HEAD(&dcp->pending_swaps);
+	INIT_LIST_HEAD(&dcp->retired_swaps);
 
 	cpu_ctrl =
 		readl_relaxed(dcp->coproc_reg + APPLE_DCP_COPROC_CPU_CONTROL);
