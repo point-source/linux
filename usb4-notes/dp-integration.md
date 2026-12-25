@@ -2455,3 +2455,52 @@ and matching ownership until removal. Compare source to preparation
 separately from HPD to first modeset. The latter includes firmware,
 the AV service and desktop scheduling. A shorter first interval
 alone cannot establish a faster visible picture.
+
+### For Humans — first kernel-initiated startup on the direct USB4 display
+
+Private build 48 accepted one new input while automatic startup was
+enabled. The observer restored the default policy as soon as the
+source was published. All 19 expected kernel entries from the source
+notification through the HPD call appeared once in order, with no
+userspace transmitter command or mux selection. The prepared source
+and display owner stayed paired until removal.
+
+| Milestone from the source notification | Build 47 | Build 48 |
+| --- | ---: | ---: |
+| Preparation entry | 853.896 ms | 0.053 ms |
+| HPD call | 859.715 ms | 26.462 ms |
+| Tunnel activation callback | 1363.322 ms | 534.894 ms |
+| First atomic modeset entry | 3101.025 ms | 2267.935 ms |
+
+These are function entry times from one attachment per build. Both
+traces were ready before monitor power. The first modeset began
+833.090 ms earlier in this comparison. From HPD to the first modeset
+the two runs differed by less than 0.2 ms. On build 48, 20.542 ms
+elapsed between the connection manager and host validation entries.
+The receiver worker entered its first poll about 5 ms before that
+interval. Entry traces alone cannot establish how long it held the
+domain lock. The AV service still took about 1.45 s to reach command
+21. No optical time to the first visible frame was measured.
+
+The receiver used HBR3 on four lanes. All four rate replies matched.
+The direct USB4 link used two 20 Gb/s lanes in each direction. Three
+native EDID blocks passed validation. The first mode was uncompressed
+5120×2160 at 71.998 Hz in RGB10 SDR. One temporary desktop color
+request selected BT.2100 PQ without changing timing or cycling HPD.
+KMS carried type 1 metadata with zero mastering and content light
+values. The camera resolved both test patterns in both modes. This
+checks visible output. HDR brightness and color accuracy remain open.
+
+On removal the loss worker entered the HPD withdrawal call after
+3 microseconds. Hotplug work preceded atomic disable by 2875.482 ms.
+The route was released once, after hardware completion, 6.255 ms
+from the disable entry. Both the withdrawal and the release ran
+without userspace transmitter commands. The desktop layout and
+service state were restored.
+
+No FIFO, AER or DART error was observed. The PHY still logged a
+pipe handler lock failure, the PCIe link stayed down with the peer
+unauthorized, and DCP reported a clock frequency mismatch at each
+modeset. These messages were also present on the preceding builds.
+This run leaves lower link rates, monitor-only removal from a dock,
+overlapping arrivals and the other receiver's artifacts unverified.
