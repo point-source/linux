@@ -25,7 +25,6 @@
 #include <linux/soc/apple/rtkit.h>
 #include <linux/unaligned.h>
 
-#include <drm/display/drm_dp_helper.h>
 #include <drm/drm_atomic.h>
 #include <linux/hdmi.h>
 #include <drm/drm_edid.h>
@@ -1214,34 +1213,10 @@ static bool tunnel_rgb8;
 module_param(tunnel_rgb8, bool, 0644);
 MODULE_PARM_DESC(tunnel_rgb8, "Test 8-bit SDR RGB on the next lab DP tunnel modeset");
 
-/* Uncompressed SST, 8b/10b. The USB4 connection manager owns path allocation. */
-static bool dcp_link_fits(struct dptx_link link, const struct drm_display_mode *mode,
-			  const struct dcp_color_mode *color)
-{
-	unsigned int bpp = dcp_color_bpp(color);
-	int rate, capacity, overhead;
-
-	if (!link.rate || !link.lanes || !bpp || mode->clock <= 0 || !mode->hdisplay)
-		return false;
-
-	rate = drm_dp_bw_code_to_link_rate(link.rate);
-	capacity = drm_dp_max_dprx_data_rate(rate, link.lanes);
-	overhead = drm_dp_bw_overhead(link.lanes, mode->hdisplay, 0, bpp * 16,
-				      DRM_DP_BW_OVERHEAD_SSC_REF_CLK);
-
-	/* Compare kbit/s with the per-line alignment and clock margin in ppm. */
-	return (u64)mode->clock * bpp * overhead <= (u64)capacity * 8 * 1000000;
-}
-
 static struct dcp_color_mode *dcp_tunnel_color(struct apple_dcp *dcp,
 					       struct dcp_display_mode *mode, bool hdr)
 {
-	struct dcp_color_mode *sdr[] = {
-		&mode->sdr_rgb, &mode->sdr_rgb8, &mode->sdr_444,
-		&mode->sdr, &mode->sdr_min_bw,
-	};
 	struct dptx_link link;
-	unsigned int i;
 
 	/* Only tables parsed with the unsafe and DSC exclusions are eligible. */
 	if (!mode->tunnel_port || mode->tunnel_port != READ_ONCE(dcp->tunnel_port))
@@ -1250,15 +1225,7 @@ static struct dcp_color_mode *dcp_tunnel_color(struct apple_dcp *dcp,
 	scoped_guard(spinlock_irqsave, &dcp->link_lock)
 		link = mode->tunnel_port->active_link;
 
-	if (hdr)
-		return dcp_link_fits(link, &mode->mode, &mode->hdr10_rgb) ?
-			&mode->hdr10_rgb : NULL;
-
-	for (i = 0; i < ARRAY_SIZE(sdr); i++)
-		if (dcp_link_fits(link, &mode->mode, sdr[i]))
-			return sdr[i];
-
-	return NULL;
+	return dcp_tunnel_link_color(mode, link, hdr);
 }
 
 enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
@@ -1350,7 +1317,7 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	struct apple_dcp *dcp = platform_get_drvdata(apple_crtc->dcp);
 	struct drm_crtc_state *crtc_state;
 	struct dcp_display_mode selected, *mode = &selected;
-	struct dcp_color_mode *cmode = NULL;
+	struct dcp_color_mode *cmode;
 	struct dcp_rs_modeset_snap snap = {};
 	struct drm_connector_state *conn_state;
 	bool modeset, hdr10;
@@ -1394,38 +1361,24 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 		cmode = dcp_tunnel_color(dcp, mode, hdr10);
 		if (!cmode)
 			return -EINVAL;
-		color_id = cmode->id;
 	} else {
-		color_id = hdr10 ? mode->hdr10_rgb.id : mode->color_mode_id;
+		cmode = hdr10 ? &mode->hdr10_rgb : &mode->colors[0];
 	}
 	if (!hdr10 && READ_ONCE(tunnel_rgb8) && dcp_tunnel_active(dcp) &&
-	    mode->sdr_rgb8.score >= 0 && mode->sdr_rgb.score >= 0 &&
-	    color_id == mode->sdr_rgb.id && mode->sdr_rgb.depth == 10 &&
-	    mode->sdr_rgb8.colorimetry == mode->sdr_rgb.colorimetry &&
-	    mode->sdr_rgb8.range == mode->sdr_rgb.range)
-		color_id = mode->sdr_rgb8.id;
+	    cmode->format == DCP_COLOR_FORMAT_RGB && cmode->depth == 10 &&
+	    mode->sdr_rgb8.score >= 0 && mode->sdr_rgb8.colorimetry == cmode->colorimetry &&
+	    mode->sdr_rgb8.range == cmode->range)
+		cmode = &mode->sdr_rgb8;
+	color_id = cmode->id;
 
 	dev_info(dcp->dev,
 		 "select_mode(color:%d timing:%d) " DRM_MODE_FMT "\n",
 		 color_id, mode->timing_mode_id,
 		 DRM_MODE_ARG(&crtc_state->mode));
-	if (hdr10)
-		cmode = &mode->hdr10_rgb;
-	else if (mode->sdr_rgb8.score >= 0 && color_id == mode->sdr_rgb8.id)
-		cmode = &mode->sdr_rgb8;
-	else if (color_id == mode->sdr_rgb.id)
-		cmode = &mode->sdr_rgb;
-	else if (color_id == mode->sdr_444.id)
-		cmode = &mode->sdr_444;
-	else if (color_id == mode->sdr.id)
-		cmode = &mode->sdr;
-	else if (color_id == mode->best.id)
-		cmode = &mode->best;
-	if (cmode)
-		dev_info(dcp->dev,
-			 "select_mode() color mode depth:%hhu format:%u colorimetry:%u eotf:%u range:%u vrr:%u\n",
-			 cmode->depth, cmode->format, cmode->colorimetry,
-			 cmode->eotf, cmode->range, mode->vrr);
+	dev_info(dcp->dev,
+		 "select_mode() color mode depth:%u format:%u colorimetry:%u eotf:%u range:%u vrr:%u\n",
+		 cmode->depth, cmode->format, cmode->colorimetry,
+		 cmode->eotf, cmode->range, mode->vrr);
 
 	/*
 	 * Keep the tunnel owner stable through the firmware call. The modes

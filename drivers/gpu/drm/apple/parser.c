@@ -357,9 +357,6 @@ struct color_mode {
 static int fill_color_mode(struct dcp_color_mode *color,
 			   struct color_mode *cmode)
 {
-	if (color->score >= cmode->score)
-		return 0;
-
 	if (cmode->colorimetry < 0 || cmode->colorimetry >= DCP_COLORIMETRY_COUNT)
 		return -EINVAL;
 	if (cmode->depth < 8 || cmode->depth > 12)
@@ -435,39 +432,6 @@ static bool color_id_listed(const struct dcp_color_ids *ids, u32 id)
 	return false;
 }
 
-unsigned int dcp_color_bpp(const struct dcp_color_mode *color)
-{
-	if (color->score < 0 || (color->depth != 8 && color->depth != 10 && color->depth != 12))
-		return 0;
-
-	switch (color->format) {
-	case DCP_COLOR_FORMAT_RGB:
-	case DCP_COLOR_FORMAT_YCBCR444:
-		return color->depth * 3;
-	case DCP_COLOR_FORMAT_YCBCR422:
-	case DCP_COLOR_FORMAT_YCBCR422_DP:
-		return color->depth * 2;
-	default:
-		/* The connector does not enable 4:2:0 or proprietary encodings. */
-		return 0;
-	}
-}
-
-/* Ranking by score alone can discard every format that fits a slower link. */
-static void keep_min_bw_sdr(struct dcp_color_mode *best, struct color_mode *entry)
-{
-	struct dcp_color_mode color = { .score = -1 };
-	unsigned int bpp, min_bpp;
-
-	if (fill_color_mode(&color, entry))
-		return;
-
-	bpp = dcp_color_bpp(&color);
-	min_bpp = dcp_color_bpp(best);
-	if (bpp && (!min_bpp || bpp < min_bpp || (bpp == min_bpp && color.score > best->score)))
-		*best = color;
-}
-
 static int parse_color_modes(struct dcp_parse_ctx *handle,
 			     const struct dcp_color_ids *unsafe,
 			     const struct dcp_color_ids *dsc,
@@ -475,18 +439,16 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 {
 	struct iterator outer_it;
 	int ret = 0;
+
 	out->hdr10_rgb.score = -1;
-	out->sdr_444.score = -1;
-	out->sdr_rgb.score = -1;
 	out->sdr_rgb8.score = -1;
-	out->sdr.score = -1;
-	out->sdr_min_bw.score = -1;
-	out->best.score = -1;
+	out->num_colors = 0;
 	out->bootstrap.score = -1;
 
 	dcp_parse_foreach_in_array(handle, outer_it) {
 		struct iterator it;
 		bool is_virtual = true;
+		struct dcp_color_mode color;
 		bool type1 = false;
 		struct color_mode cmode = {
 			.score = -1,
@@ -542,8 +504,11 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 				       cmode.eotf, cmode.dynamic_range,
 				       cmode.pixel_encoding);
 
+		if (fill_color_mode(&color, &cmode))
+			continue;
 		if (is_virtual) {
-			fill_color_mode(&out->bootstrap, &cmode);
+			if (color.score > out->bootstrap.score)
+				out->bootstrap = color;
 			continue;
 		}
 
@@ -555,26 +520,16 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 		    cmode.pixel_encoding == DCP_COLOR_FORMAT_RGB &&
 		    cmode.colorimetry == DCP_COLORIMETRY_BT2020_RGB &&
 		    cmode.dynamic_range == DCP_COLOR_YCBCR_RANGE_FULL &&
-		    cmode.depth == 10)
-			fill_color_mode(&out->hdr10_rgb, &cmode);
+		    cmode.depth == 10 && color.score > out->hdr10_rgb.score)
+			out->hdr10_rgb = color;
 
-		if (cmode.eotf == DCP_EOTF_SDR_GAMMA) {
-			if (cmode.pixel_encoding == DCP_COLOR_FORMAT_RGB &&
-			    cmode.dynamic_range == DCP_COLOR_YCBCR_RANGE_FULL &&
-			    cmode.depth == 8)
-				fill_color_mode(&out->sdr_rgb8, &cmode);
+		if (cmode.eotf == DCP_EOTF_SDR_GAMMA &&
+		    cmode.pixel_encoding == DCP_COLOR_FORMAT_RGB &&
+		    cmode.dynamic_range == DCP_COLOR_YCBCR_RANGE_FULL && cmode.depth == 8 &&
+		    color.score > out->sdr_rgb8.score)
+			out->sdr_rgb8 = color;
 
-			if (cmode.pixel_encoding == DCP_COLOR_FORMAT_RGB &&
-				cmode.depth <= 10)
-				fill_color_mode(&out->sdr_rgb, &cmode);
-			else if (cmode.pixel_encoding == DCP_COLOR_FORMAT_YCBCR444 &&
-				cmode.depth <= 10)
-				fill_color_mode(&out->sdr_444, &cmode);
-			fill_color_mode(&out->sdr, &cmode);
-			if (out->tunnel_port)
-				keep_min_bw_sdr(&out->sdr_min_bw, &cmode);
-		}
-		fill_color_mode(&out->best, &cmode);
+		dcp_mode_add_color(out, &color);
 	}
 
 	return 0;
@@ -691,14 +646,8 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 			     dcp_typec_managed(handle->dcp)))
 		*score |= (1L << 32);
 
-	if (out->sdr_rgb.score >= 0)
-		best_color_mode = out->sdr_rgb.id;
-	else if (out->sdr_444.score >= 0)
-		best_color_mode = out->sdr_444.id;
-	else if (out->sdr.score >= 0)
-		best_color_mode = out->sdr.id;
-	else if (!port && out->best.score >= 0)
-		best_color_mode = out->best.id;
+	if (out->num_colors)
+		best_color_mode = out->colors[0].id;
 
 	trace_iomfb_parse_mode_success(id, &horiz, &vert, best_color_mode,
 				       is_virtual, *score);
@@ -767,7 +716,6 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 	drm_mode_set_name(mode);
 
 	out->timing_mode_id = id;
-	out->color_mode_id = best_color_mode;
 
 	trace_iomfb_timing_mode(handle->dcp, id, *score, horiz.active,
 				vert.active, vert.precise_sync_rate,
