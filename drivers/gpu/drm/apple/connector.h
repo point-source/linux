@@ -19,6 +19,7 @@ struct apple_connector {
 	struct drm_connector base;
 	bool connected;
 	bool edid_has_size;
+	bool edid_hdr10;
 
 	struct platform_device *dcp;
 

@@ -1113,6 +1113,8 @@ int dcp_get_modes(struct drm_connector *connector)
 	struct platform_device *pdev = apple_connector->dcp;
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
 	struct drm_device *dev = connector->dev;
+	const struct hdr_static_metadata *hdr =
+		&connector->display_info.hdr_sink_metadata.hdmi_type1;
 	struct dcpavserv *av = &dcp->dcpavserv;
 	const struct drm_edid *edid = NULL;
 	struct drm_display_mode *mode;
@@ -1145,6 +1147,11 @@ int dcp_get_modes(struct drm_connector *connector)
 
 	if (connector->edid_blob_ptr && !dcp_edid_current(apple_connector, dcp))
 		drm_edid_connector_update(connector, NULL);
+
+	/* The commit tail must not follow an unlocked EDID blob. */
+	apple_connector->edid_hdr10 = connector->edid_blob_ptr &&
+		(hdr->eotf & BIT(HDMI_EOTF_SMPTE_ST2084)) &&
+		(hdr->metadata_type & BIT(HDMI_STATIC_METADATA_TYPE1));
 
 	/* Publish the current size under the DRM probe lock. Prefer the EDID. */
 	if (!connector->edid_blob_ptr || !apple_connector->edid_has_size) {
@@ -1271,6 +1278,16 @@ enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
 	return MODE_OK;
 }
 
+static bool dcp_hdr10_supported(struct apple_dcp *dcp, const struct dcp_display_mode *mode)
+{
+	struct apple_connector *connector = dcp->connector;
+
+	lockdep_assert_held(&dcp->modes_lock);
+	return mode->hdr10_rgb.score >= 0 && READ_ONCE(dcp->sink_hdr10) &&
+	       connector->edid_hdr10 && READ_ONCE(dcp->dcpavserv.enabled) &&
+	       connector->edid_generation == atomic_read(&dcp->dcpavserv.generation);
+}
+
 /*
  * Test only. Select a firmware PQ preset on a type 1 request. Arbitrary
  * mastering metadata is not forwarded through the DCP protocol here.
@@ -1303,11 +1320,9 @@ int dcp_hdr10_atomic_check(struct drm_connector *connector,
 		const struct hdr_output_metadata *meta = new->hdr_output_metadata->data;
 
 		if (new->hdr_output_metadata->length != sizeof(*meta) ||
-		    !dcp_hdr10_preset(meta) ||
-		    new->colorspace != DRM_MODE_COLORIMETRY_BT2020_RGB)
-			return -EINVAL;
-
-		if (!connector->colorspace_property || !READ_ONCE(dcp->sink_hdr10))
+		    !dcp_hdr10_preset(meta) || !connector->colorspace_property ||
+		    new->colorspace != DRM_MODE_COLORIMETRY_BT2020_RGB ||
+		    !connector->edid_blob_ptr)
 			return -EINVAL;
 	}
 
@@ -1315,7 +1330,7 @@ int dcp_hdr10_atomic_check(struct drm_connector *connector,
 		guard(mutex)(&dcp->modes_lock);
 
 		mode = lookup_mode(dcp, &cs->mode);
-		if (!mode || (new->hdr_output_metadata && mode->hdr10_rgb.score < 0))
+		if (!mode || (new->hdr_output_metadata && !dcp_hdr10_supported(dcp, mode)))
 			return -EINVAL;
 		if ((tunnel || mode->tunnel_port) &&
 		    !dcp_tunnel_color(dcp, mode, !!new->hdr_output_metadata))
@@ -1356,6 +1371,12 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	if (crtc_state->mode.hdisplay == 0 && crtc_state->mode.vdisplay == 0)
 		return 0;
 
+	hdr10 = false;
+	if (dcp->connector->base.colorspace_property) {
+		conn_state = drm_atomic_get_new_connector_state(commit, &dcp->connector->base);
+		hdr10 = conn_state ? !!conn_state->hdr_output_metadata : dcp->hdr10_active;
+	}
+
 	/* Firmware can send a replacement table while handling the modeset. */
 	scoped_guard(mutex, &dcp->modes_lock) {
 		struct dcp_display_mode *match = lookup_mode(dcp, &crtc_state->mode);
@@ -1365,17 +1386,12 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 				DRM_MODE_ARG(&crtc_state->mode));
 			return -EIO;
 		}
+		if (hdr10 && !dcp_hdr10_supported(dcp, match))
+			return -EINVAL;
 		selected = *match;
 		tunnel_generation = dcp->tunnel_generation;
 	}
 
-	hdr10 = false;
-	if (dcp->connector->base.colorspace_property) {
-		conn_state = drm_atomic_get_new_connector_state(commit, &dcp->connector->base);
-		hdr10 = conn_state ? !!conn_state->hdr_output_metadata : dcp->hdr10_active;
-	}
-	if (hdr10 && (!READ_ONCE(dcp->sink_hdr10) || mode->hdr10_rgb.score < 0))
-		return -EINVAL;
 	if (mode->tunnel_port || READ_ONCE(dcp->tunnel_port)) {
 		cmode = dcp_tunnel_color(dcp, mode, hdr10);
 		if (!cmode)
