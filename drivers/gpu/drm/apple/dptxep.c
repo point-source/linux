@@ -1292,10 +1292,17 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim, u64 
 	    !dcp->active || dcp->unbinding || dcp->crashed ||
 	    (retired && !source) || dcp_retirement_failed(dcp))
 		return -ENODEV;
-	if (!state || state->enable || state->active ||
-	    (state->commit && !completion_done(&state->commit->hw_done)) ||
-	    READ_ONCE(dcp->connector->connected) || dcp->tunnel_port)
+	if (!state || dcp->tunnel_port)
 		return -EBUSY;
+	/*
+	 * A native output can still own the port after its connector
+	 * disappears. Its disconnect and the final commit both kick
+	 * the worker. Only an unprepared offer may wait for them.
+	 */
+	if (state->enable || state->active ||
+	    (state->commit && !completion_done(&state->commit->hw_done)) ||
+	    READ_ONCE(dcp->connector->connected) || (claim && dcp->dptxport[0].connected))
+		return source && !retired && !dcp->tunnel_service ? -EAGAIN : -EBUSY;
 
 	if (!claim) {
 		if (dcp->tunnel_service != service || cookie != dcp->tunnel_cookie)
@@ -1419,14 +1426,14 @@ static void dptx_tunnel_work(struct work_struct *work)
 
 void dptxep_tunnel_idle(struct apple_dcp *dcp)
 {
-	if (dcp && READ_ONCE(dcp->tunnel_service))
+	if (dcp && (READ_ONCE(dcp->tunnel_service) || READ_ONCE(dcp->tunnel_pending)))
 		queue_work(system_freezable_wq, &dcp->tunnel_work);
 }
 
 void dptxep_init_tunnel(struct apple_dcp *dcp)
 {
 	dcp->tunnel_retiring = 0;
-	dcp->tunnel_pending = 0;
+	WRITE_ONCE(dcp->tunnel_pending, 0);
 	INIT_LIST_HEAD(&dcp->tunnel_node);
 	INIT_WORK(&dcp->tunnel_work, dptx_tunnel_work);
 }
@@ -1514,7 +1521,7 @@ static void dptx_offer_source(void *data, u64 id)
 	struct apple_dcp *dcp = data;
 
 	scoped_guard(mutex, &dcp->hpd_mutex)
-		dcp->tunnel_pending = max(dcp->tunnel_pending, id);
+		WRITE_ONCE(dcp->tunnel_pending, max(dcp->tunnel_pending, id));
 	queue_work(system_freezable_wq, &dcp->tunnel_work);
 }
 
@@ -1540,7 +1547,7 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 			return;
 
 		if (dcp->tunnel_service) {
-			dcp->tunnel_pending = 0;
+			WRITE_ONCE(dcp->tunnel_pending, 0);
 			return;
 		}
 	}
@@ -1548,11 +1555,11 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 	cookie = ktime_get_ns();
 	ret = dptx_tunnel_change_owner(dcp, cookie, true, id);
 	if (ret) {
-		/* A suspend boundary must not consume an unprepared offer. */
+		/* Sleep and native disable can defer an unprepared offer. */
 		if (ret != -EAGAIN) {
 			guard(mutex)(&dcp->hpd_mutex);
 			if (dcp->tunnel_pending == id)
-				dcp->tunnel_pending = 0;
+				WRITE_ONCE(dcp->tunnel_pending, 0);
 		}
 		dev_dbg(dcp->dev, "DP source unavailable: %d\n", ret);
 		return;
@@ -1575,7 +1582,7 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 	}
 	/* Sleep can also start after the claim, before preparation. */
 	if (!dcp_lifecycle_sleeping() && dcp->tunnel_pending == id)
-		dcp->tunnel_pending = 0;
+		WRITE_ONCE(dcp->tunnel_pending, 0);
 	if (ret && service && dcp->tunnel_cookie == cookie && dcp->tunnel_service == service &&
 	    (dcp->tunnel_phase == DCP_TUNNEL_CLAIMED ||
 	     dcp->tunnel_phase == DCP_TUNNEL_DRAINING))
@@ -1712,7 +1719,7 @@ void dptxep_unregister_inputs(struct drm_device *drm)
 		list_del_init(&dcp->tunnel_node);
 		dcp_lifecycle_unlock();
 		scoped_guard(mutex, &dcp->hpd_mutex)
-			dcp->tunnel_pending = 0;
+			WRITE_ONCE(dcp->tunnel_pending, 0);
 		flush_work(&dcp->tunnel_work);
 	}
 #endif

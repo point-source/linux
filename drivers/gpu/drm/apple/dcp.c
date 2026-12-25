@@ -785,6 +785,8 @@ static int dcp_dptx_disconnect(struct apple_dcp *dcp, u32 port)
 		int err = dcp_hdmi_phy_set(dcp, false);
 
 		ret = ret ?: err;
+		if (!ret)
+			dptxep_tunnel_idle(dcp);
 	} else if (dcp_typec_managed(dcp) && dcp->xbar && dcp->xbar_selected) {
 		mux_control_deselect(dcp->xbar);
 		dcp->xbar_selected = false;
