@@ -85,7 +85,6 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
-#include <linux/of_graph.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/pm_domain.h>
@@ -525,9 +524,8 @@ static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool
 	if (!active || !dp_auto_clock || !READ_ONCE(dp_auto_start))
 		return;
 
-	connector = of_graph_get_remote_node(anhi->acio->np, 1, 0);
-	if (of_device_is_available(connector) &&
-	    of_device_is_compatible(connector, "usb-c-connector"))
+	connector = apple_cio4_dp_get_connector(anhi->acio->np);
+	if (connector)
 		tb_dp_source_offer(of_fwnode_handle(connector), 0, cookie);
 }
 #endif
@@ -883,9 +881,8 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 	if (anhi->dp_source.cookie != cookie)
 		return -ESTALE;
 
-	/* The PHY checks both directions of the same path during preparation. */
-	connector = of_graph_get_remote_node(anhi->acio->np, 1, 0);
-	if (!of_device_is_compatible(connector, "usb-c-connector"))
+	connector = apple_cio4_dp_get_connector(anhi->acio->np);
+	if (!connector)
 		return -ENODEV;
 
 	ret = apple_dp_link(anhi, APPLE_DP_ARM, cookie);
