@@ -800,6 +800,35 @@ static struct tb_tunnel *tb_dp_source_pending(struct tb *tb, u64 id,
 	return tunnel;
 }
 
+/**
+ * tb_dp_source_can_prepare() - Check an offer before waking a display engine
+ * @id: Activation ID received by the display driver
+ *
+ * Call in process context without the domain lock.
+ *
+ * Return: True if this offer still has a pending input. This is only a
+ * snapshot. It does not consume the offer or pin the tunnel across wake.
+ * The caller must still use tb_dp_source_prepare() with the same ID.
+ */
+bool tb_dp_source_can_prepare(u64 id)
+{
+	struct tb_tunnel *tunnel;
+	struct tb *tb;
+	bool pending;
+
+	tb = tb_dp_source_get_domain(id);
+	if (!tb)
+		return false;
+
+	mutex_lock(&tb->lock);
+	tunnel = tb_dp_source_pending(tb, id, NULL);
+	pending = !IS_ERR(tunnel) && tunnel->dp_source_offered && tb->nhi->ops->dp_prepare;
+	mutex_unlock(&tb->lock);
+	tb_domain_put(tb);
+	return pending;
+}
+EXPORT_SYMBOL_GPL(tb_dp_source_can_prepare);
+
 /* An early offer may have been consumed, retired or completed by now. */
 static bool tb_dp_source_accept(struct tb *tb, struct tb_dp_source_listener *listener, u64 id)
 {

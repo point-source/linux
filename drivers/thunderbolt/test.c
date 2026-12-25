@@ -2079,6 +2079,7 @@ struct tb_test_dp_listener {
 	struct completion ready;
 	unsigned int calls;
 	u64 ids[2];
+	bool pending[2];
 	int results[2];
 };
 
@@ -2092,6 +2093,7 @@ static void tb_test_dp_start(void *data, u64 id)
 		return;
 	ctx->ids[i] = id;
 	complete(&ctx->entered);
+	ctx->pending[i] = tb_dp_source_can_prepare(id);
 	ctx->results[i] = tb_dp_source_prepare(id, &ctx->source->loss, &route);
 	complete(&ctx->ready);
 }
@@ -2166,6 +2168,10 @@ static void tb_test_dp_source_listener(struct kunit *test)
 	KUNIT_EXPECT_NE(test, wait_for_completion_timeout(&ctx.ready, HZ), 0);
 	tb_dp_source_unlisten(listener);
 	KUNIT_EXPECT_EQ(test, ctx.calls, 2);
+	KUNIT_EXPECT_FALSE(test, ctx.pending[0]);
+	KUNIT_EXPECT_TRUE(test, ctx.pending[1]);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_can_prepare(0));
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_can_prepare(next));
 	KUNIT_EXPECT_EQ(test, ctx.ids[0], first);
 	KUNIT_EXPECT_EQ(test, ctx.results[0], -ESTALE);
 	KUNIT_EXPECT_NE(test, first, next);
@@ -2190,6 +2196,7 @@ static void tb_test_dp_source_listener(struct kunit *test)
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&connector, 1, next));
 	KUNIT_EXPECT_FALSE(test, tunnel->dp_source_offered);
 	mutex_unlock(&tb->lock);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_can_prepare(next));
 
 	listener = tb_dp_source_listen(&connector, 1, tb_test_dp_start, &ctx);
 	KUNIT_EXPECT_NOT_ERR_OR_NULL(test, listener);
@@ -2198,6 +2205,8 @@ static void tb_test_dp_source_listener(struct kunit *test)
 		tb_dp_source_unlisten(listener);
 	}
 	KUNIT_EXPECT_EQ(test, ctx.calls, 1);
+	KUNIT_EXPECT_TRUE(test, ctx.pending[0]);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_can_prepare(next));
 	KUNIT_EXPECT_EQ(test, ctx.ids[0], next);
 	KUNIT_EXPECT_EQ(test, ctx.results[0], 0);
 	KUNIT_EXPECT_EQ(test, source->prepares, 2);

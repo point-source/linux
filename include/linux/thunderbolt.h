@@ -768,6 +768,8 @@ int tb_dp_source_prepare(u64 id, struct work_struct *loss, struct tb_dp_source_r
 #define TB_DP_SOURCE_VALIDATE
 #define TB_DP_SOURCE_LIMITS
 #define TB_DP_SOURCE_LISTENER
+#define TB_DP_SOURCE_CAN_PREPARE
+bool tb_dp_source_can_prepare(u64 id);
 struct tb_dp_source_listener;
 struct tb_dp_source_listener *
 tb_dp_source_listen(struct fwnode_handle *connector, unsigned int input,
