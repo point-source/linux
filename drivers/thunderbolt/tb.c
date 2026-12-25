@@ -3211,9 +3211,9 @@ static int tb_alloc_dp_bandwidth(struct tb_tunnel *tunnel, int *requested_up,
 			 * others to use.
 			 */
 			if (downstream)
-				reserved = allocated_down - requested_down_corrected;
+				reserved = min(allocated_down, max_down) - requested_down_corrected;
 			else
-				reserved = allocated_up - requested_up_corrected;
+				reserved = min(allocated_up, max_up) - requested_up_corrected;
 
 			if (reserved > 0) {
 				group->reserved += reserved;
