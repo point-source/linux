@@ -2340,6 +2340,80 @@ static void tb_test_dp_tunnel_isolation(struct kunit *test)
 	tb_tunnel_put(local);
 }
 
+static unsigned int tb_test_dp_preferred_min_rate(struct tb_nhi *nhi, u8 port)
+{
+	return port == 5 ? 5400 : 0;
+}
+
+static void tb_test_dp_source_budget(struct kunit *test)
+{
+	static const struct tb_nhi_ops ops = {
+		.dp_preferred_min_rate = tb_test_dp_preferred_min_rate,
+	};
+	const u32 full = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR3) |
+			 FIELD_PREP(DP_COMMON_CAP_LANES_MASK, DP_COMMON_CAP_4_LANES);
+	struct tb_switch *host, *dock;
+	struct list_head *tunnels;
+	struct tb_port *in;
+	struct tb *tb;
+	u32 cap;
+
+	host = alloc_host(test);
+	KUNIT_ASSERT_NOT_NULL(test, host);
+	dock = alloc_dev_default(test, host, 0x1, true);
+	KUNIT_ASSERT_NOT_NULL(test, dock);
+	tb = tb_test_alloc_domain(test, host, &tunnels);
+	KUNIT_ASSERT_NOT_NULL(test, tb);
+	host->tb = tb;
+	dock->tb = tb;
+	tb->nhi = kunit_kzalloc(test, sizeof(*tb->nhi), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, tb->nhi);
+	in = &host->ports[5];
+
+	/* The default policy prefers HBR x4 over HBR2 x2. */
+	cap = full;
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 8640, full, &cap), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 2700);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_lanes(cap), 4);
+
+	tb->nhi->ops = &ops;
+	cap = full | DP_COMMON_CAP_LTTPR_NS;
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 8640, full, &cap), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 5400);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_lanes(cap), 2);
+	KUNIT_EXPECT_TRUE(test, cap & DP_COMMON_CAP_LTTPR_NS);
+
+	/* Skip RBR x4 if only HBR2 x1 can be prepared. */
+	cap = full;
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 5184, full, &cap), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 5400);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_lanes(cap), 1);
+	cap = full;
+	/* No preferred combination fits. Keep the ordinary fallback. */
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 4319, full, &cap), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 1620);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_lanes(cap), 2);
+	cap = full;
+	KUNIT_EXPECT_EQ(test, tb_dp_reduce_bandwidth(in, 1295, full, &cap), -ENOSR);
+	KUNIT_EXPECT_EQ(test, cap, full);
+
+	/* Extended rates are outside this preference. */
+	cap = full | DP_COMMON_CAP_UHBR10;
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 8640, full, &cap), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 2700);
+	KUNIT_EXPECT_TRUE(test, cap & DP_COMMON_CAP_UHBR10);
+	cap = full;
+
+	/* Do not apply the host limit to another input or another router. */
+	in = &host->ports[6];
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 8640, full, &cap), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 2700);
+	cap = full;
+	in = &dock->ports[5];
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 8640, full, &cap), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 2700);
+}
+
 static void tb_test_dp_usb3_budget(struct kunit *test)
 {
 	struct tb_switch *host, *dock, *display;
@@ -3841,6 +3915,7 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_dp_source_limits),
 	KUNIT_CASE(tb_test_dp_source_caps),
 	KUNIT_CASE(tb_test_dp_tunnel_isolation),
+	KUNIT_CASE(tb_test_dp_source_budget),
 	KUNIT_CASE(tb_test_dp_usb3_budget),
 	KUNIT_CASE(tb_test_tunnel_usb3),
 	KUNIT_CASE(tb_test_tunnel_dma),

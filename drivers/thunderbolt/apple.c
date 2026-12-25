@@ -504,6 +504,14 @@ static int apple_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie);
 static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 				   struct tb_dp_source_route *route);
 
+static unsigned int apple_dp_preferred_min_rate(struct tb_nhi *nhi, u8 port)
+{
+	if (!dp_auto_clock || port != 5 || !apple_dp_host(nhi->dev))
+		return 0;
+
+	return 5400;
+}
+
 static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool active)
 {
 	struct device_node *connector __free(device_node) = NULL;
@@ -526,6 +534,7 @@ static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool
 
 static const struct tb_nhi_ops apple_nhi_ops = {
 #if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
+	.dp_preferred_min_rate = apple_dp_preferred_min_rate,
 	.dp_source = apple_dp_source_notify,
 	.dp_prepare = apple_dp_source_prepare,
 	.dp_validate = apple_dp_source_validate,

@@ -181,6 +181,7 @@ int tb_tunnel_alloc_bandwidth(struct tb_tunnel *tunnel, int *alloc_up,
 			      int *alloc_down);
 int tb_tunnel_consumed_bandwidth(struct tb_tunnel *tunnel, int *consumed_up,
 				 int *consumed_down);
+int tb_dp_reduce_bandwidth(const struct tb_port *in, int max_bw, u32 in_cap, u32 *out_cap);
 int tb_dp_usb3_budget(const struct tb_port *in, const struct tb_port *out,
 		      const struct tb_tunnel *usb3, int max_down, int consumed);
 int tb_tunnel_release_unused_bandwidth(struct tb_tunnel *tunnel);

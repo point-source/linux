@@ -82,6 +82,9 @@ struct tb_nhi_ring_layout {
  * @is_present: Whether the device is currently present on the parent bus
  * @init_interrupts: NHI specific interrupt initialization hook
  * @reset_interface: Resets the host interface
+ * @dp_preferred_min_rate: Preferred minimum rate in Mb/s per lane when
+ *			   reducing a host DP input capability. Zero keeps
+ *			   the default order. Link training can go lower.
  * @dp_source: Notify a host DP source of a new activation before receiver
  *             negotiation completes. Revoke the same cookie with active
  *             set to false when the tunnel stops.
@@ -111,6 +114,7 @@ struct tb_nhi_ops {
 	bool (*is_present)(struct tb_nhi *nhi);
 	int (*init_interrupts)(struct tb_nhi *nhi);
 	void (*reset_interface)(struct tb_nhi *nhi);
+	unsigned int (*dp_preferred_min_rate)(struct tb_nhi *nhi, u8 port);
 	void (*dp_source)(struct tb_nhi *nhi, u8 port, u64 cookie, bool active);
 	int (*dp_validate)(struct tb_nhi *nhi, u8 port, u64 cookie);
 	int (*dp_prepare)(struct tb_nhi *nhi, u8 port, u64 cookie,
