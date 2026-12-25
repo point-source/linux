@@ -1303,9 +1303,7 @@ int dcp_hdr10_atomic_check(struct drm_connector *connector,
 		const struct hdr_output_metadata *meta = new->hdr_output_metadata->data;
 
 		if (new->hdr_output_metadata->length != sizeof(*meta) ||
-		    meta->metadata_type != HDMI_STATIC_METADATA_TYPE1 ||
-		    meta->hdmi_metadata_type1.metadata_type != HDMI_STATIC_METADATA_TYPE1 ||
-		    meta->hdmi_metadata_type1.eotf != HDMI_EOTF_SMPTE_ST2084 ||
+		    !dcp_hdr10_preset(meta) ||
 		    new->colorspace != DRM_MODE_COLORIMETRY_BT2020_RGB)
 			return -EINVAL;
 

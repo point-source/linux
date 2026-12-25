@@ -2,6 +2,7 @@
 /* Hardware-independent Apple DCP color selection tests. */
 
 #include <kunit/test.h>
+#include <linux/hdmi.h>
 
 #include "../dptxep.h"
 #include "../parser.h"
@@ -100,10 +101,43 @@ static void dcp_color_native(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, mode.colors[0].depth, 8);
 }
 
+static void dcp_color_pq_metadata(struct kunit *test)
+{
+	struct hdr_output_metadata meta = {
+		.metadata_type = HDMI_STATIC_METADATA_TYPE1,
+		.hdmi_metadata_type1 = {
+			.eotf = HDMI_EOTF_SMPTE_ST2084,
+			.metadata_type = HDMI_STATIC_METADATA_TYPE1,
+		},
+	};
+	struct hdr_metadata_infoframe *info = &meta.hdmi_metadata_type1;
+
+	KUNIT_EXPECT_TRUE(test, dcp_hdr10_preset(&meta));
+	info->max_cll = 1;
+	KUNIT_EXPECT_FALSE(test, dcp_hdr10_preset(&meta));
+
+	*info = (struct hdr_metadata_infoframe) {
+		.eotf = HDMI_EOTF_SMPTE_ST2084,
+		.metadata_type = HDMI_STATIC_METADATA_TYPE1,
+		.display_primaries = { { 35400, 14600 }, { 8500, 39850 }, { 6550, 2300 } },
+		.white_point = { 15635, 16450 },
+	};
+	KUNIT_EXPECT_TRUE(test, dcp_hdr10_preset(&meta));
+	info->white_point.x++;
+	KUNIT_EXPECT_FALSE(test, dcp_hdr10_preset(&meta));
+	info->white_point.x--;
+	info->max_display_mastering_luminance = 1000;
+	KUNIT_EXPECT_FALSE(test, dcp_hdr10_preset(&meta));
+	info->max_display_mastering_luminance = 0;
+	meta.metadata_type++;
+	KUNIT_EXPECT_FALSE(test, dcp_hdr10_preset(&meta));
+}
+
 static struct kunit_case dcp_color_cases[] = {
 	KUNIT_CASE(dcp_color_budget),
 	KUNIT_CASE(dcp_color_same_cost),
 	KUNIT_CASE(dcp_color_native),
+	KUNIT_CASE(dcp_color_pq_metadata),
 	{}
 };
 

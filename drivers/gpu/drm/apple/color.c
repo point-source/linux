@@ -1,10 +1,37 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 /* Apple DCP display color selection. */
 
+#include <linux/hdmi.h>
+
 #include <drm/display/drm_dp_helper.h>
 
 #include "dptxep.h"
 #include "parser.h"
+
+/*
+ * The test preset selects PQ with BT.2020 RGB. We have no transport for
+ * other mastering primaries, mastering luminance or content light levels.
+ */
+bool dcp_hdr10_preset(const struct hdr_output_metadata *meta)
+{
+	static const struct hdr_metadata_infoframe pq = {
+		.eotf = HDMI_EOTF_SMPTE_ST2084,
+		.metadata_type = HDMI_STATIC_METADATA_TYPE1,
+	};
+	static const struct hdr_metadata_infoframe bt2100 = {
+		.eotf = HDMI_EOTF_SMPTE_ST2084,
+		.metadata_type = HDMI_STATIC_METADATA_TYPE1,
+		/* ITU-R BT.2100 Table 2, xy in units of 1/50000. */
+		.display_primaries = { { 35400, 14600 }, { 8500, 39850 }, { 6550, 2300 } },
+		.white_point = { 15635, 16450 },
+	};
+	const struct hdr_metadata_infoframe *info = &meta->hdmi_metadata_type1;
+
+	/* Compare only the payload. The outer UAPI struct has tail padding. */
+	static_assert(sizeof(*info) == HDMI_DRM_INFOFRAME_SIZE);
+	return meta->metadata_type == HDMI_STATIC_METADATA_TYPE1 &&
+	       (!memcmp(info, &pq, sizeof(*info)) || !memcmp(info, &bt2100, sizeof(*info)));
+}
 
 static unsigned int dcp_color_bpp(const struct dcp_color_mode *color)
 {
