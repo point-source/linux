@@ -2942,3 +2942,35 @@ six suites with KASAN and lockdep enabled. The private integration
 guest passed 79 and the native configuration linked cleanly.
 These results verify software ownership decisions. Physical display
 artifacts and wake behavior still require hardware validation.
+
+### For Humans — retained USB4 alone did not restore the display
+
+A single coordinated suspend-to-idle test used the existing
+private lab kernel, before the offline framebuffer changes.
+The host spent approximately five minutes asleep and resumed
+on the same boot. The suspend success count increased once
+and the failure count stayed unchanged.
+
+The USB4 source, display claim, mux route and peer topology
+were retained. The control channel froze and thawed once.
+There were no observed source withdrawals, route releases
+or new display requests. USB4 returned at two lanes in each
+direction at 20 Gb/s per lane. The observed AER and DART
+fault counters remained zero.
+
+The LG nevertheless remained logically disconnected and disabled
+after wake. Both CRTCs were disabled before kernel suspend.
+Kernel logs show the external IOMFB entering its software-off
+state and reporting hotplug false during that interval. The
+saved DRM configuration then contained no active external
+scanout to restore. After wake the built-in display powered
+on and selected its mode. The external controller did not
+perform an equivalent enable. The retained-source observer
+correctly refused to mark this as a successful display wake.
+
+This narrows the next investigation to the display off/on
+handover while the transport remains present. It does not
+justify another link training change or establish a cause
+for the other receiver's earlier artifacts. A display-only
+off/on test should distinguish the power and hotplug handling
+from host suspend before another sleep trial.
