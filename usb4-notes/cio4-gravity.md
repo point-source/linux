@@ -297,3 +297,35 @@ arm64 kernel with KASAN and lockdep. The listener test covers a
 duplicate subscriber, mismatched connector or input, a stale ID
 at preparation, a replacement and loss after unregister. The
 modular build also passed. This is an experimental interface.
+
+### For Humans — a monitor can disappear while the dock stays attached
+
+A prepared input has a loss subscription. On removal of a router the
+connection manager already matched that port against the tunnel paths.
+When only the DP OUT disappeared, it retired the activation ID silently.
+That could leave the transmitter waiting for a withdrawal that would
+never happen. The connection manager now identifies the lost adapter
+on DP resource removal and on failure to read the bandwidth of a new
+tunnel. The same path check covers the input, the output and the link
+to a removed router. Planned suspend and shutdown remain separate.
+
+The public arm64 guest passed 52 USB4 and four crossbar tests with
+KASAN and lockdep. The built-in and module configurations compiled.
+The source lifetime and listener tests cover the two endpoints,
+duplicate removal, a port on a different branch and a planned stop.
+
+A separate local guest combined this change with the queued reconnect
+work in the display driver. Its test harness used the connection
+manager's port selection, source retirement and display workers. It
+skipped actual deprogramming and simulated the firmware, mux and sink.
+Before the change all four cases retired a prepared ID without
+withdrawing HPD. Afterward each withdrew it once and waited for
+scanout completion before releasing the route to a replacement.
+
+- DP OUT removal with the dock still connected
+- DP IN removal
+- Receiver negotiation timeout
+- Failed bandwidth read on activation
+
+Both controls stayed silent. All 22 combined cases passed. Physical
+validation still needs a dock with a separately removable display.
