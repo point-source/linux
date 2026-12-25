@@ -885,21 +885,28 @@ static int tb_dp_xchg_caps(struct tb_tunnel *tunnel)
 		max_bw = tunnel->max_up;
 
 	if (max_bw && bw > max_bw) {
-		u32 new_rate, new_lanes, new_bw;
-
 		ret = tb_dp_reduce_bandwidth(in, max_bw, in_dp_cap, &out_dp_cap);
 		if (ret) {
 			tb_tunnel_info(tunnel, "not enough bandwidth\n");
 			return ret;
 		}
 
-		new_rate = tb_dp_cap_get_rate(out_dp_cap);
-		new_lanes = tb_dp_cap_get_lanes(out_dp_cap);
-		new_bw = tb_dp_bandwidth(new_rate, new_lanes);
+		out_rate = tb_dp_cap_get_rate(out_dp_cap);
+		out_lanes = tb_dp_cap_get_lanes(out_dp_cap);
+		bw = tb_dp_bandwidth(out_rate, out_lanes);
 		tb_tunnel_dbg(tunnel,
 			      "bandwidth reduced to %u Mb/s x%u = %u Mb/s\n",
-			      new_rate, new_lanes, new_bw);
+			      out_rate, out_lanes, bw);
 	}
+
+	/*
+	 * USB4 Connection Manager Guide 6.2.1.2. Until DPRX_DONE, the
+	 * limits are the lower rate and lane count of the two adapters.
+	 * DP_LOCAL_CAP may change during receiver discovery.
+	 */
+	if (tb_switch_is_usb4(in->sw))
+		tunnel->dp_initial_bw = tb_dp_bandwidth(min(in_rate, out_rate),
+							min(in_lanes, out_lanes));
 
 	/*
 	 * Titan Ridge does not disable AUX timers when it gets
@@ -1411,12 +1418,15 @@ static int tb_dp_link_bandwidth(struct tb_tunnel *tunnel)
 			return tb_dp_bandwidth(tb_dp_cap_get_rate(cap),
 					       tb_dp_cap_get_lanes(cap));
 		}
+
+		if (tunnel->dp_initial_bw)
+			return tunnel->dp_initial_bw;
 	} else if (in->sw->generation < 2) {
 		/* No bandwidth management for legacy devices. */
 		return 0;
 	}
 
-	/* Use the remote capability as reduced during exchange. */
+	/* Older adapters and discovered tunnels have no saved limits. */
 	ret = tb_port_read(in, &cap, TB_CFG_PORT,
 			   in->cap_adap + DP_REMOTE_CAP, 1);
 	if (ret)
