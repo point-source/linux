@@ -923,6 +923,29 @@ static int tb_dp_xchg_caps(struct tb_tunnel *tunnel)
 			     in->cap_adap + DP_REMOTE_CAP, 1);
 }
 
+int tb_dp_granularity(struct tb_port *in, struct tb_port *out, unsigned int max_bw)
+{
+	unsigned int speed = 0, granularity;
+	struct tb_port *port;
+
+	/*
+	 * Estimated BW includes unused fabric bandwidth shared by the
+	 * group. Size it for an idle path even if another tunnel is using
+	 * most of the bandwidth now. The slowest link bounds the estimate
+	 * at up to three transmit lanes in the asymmetric case.
+	 */
+	tb_for_each_upstream_port_on_path(in, out, port)
+		speed = min_not_zero(speed, port->sw->link_speed);
+
+	max_bw = max(max_bw, speed * 3 * 1000);
+	for (granularity = 250; granularity <= 1000; granularity *= 2) {
+		if (DIV_ROUND_UP(max_bw, granularity) <= FIELD_MAX(ADP_DP_CS_2_ESTIMATED_BW_MASK))
+			return granularity;
+	}
+
+	return -EINVAL;
+}
+
 static int tb_dp_bandwidth_alloc_mode_enable(struct tb_tunnel *tunnel)
 {
 	int ret, estimated_bw, granularity, tmp;
@@ -986,29 +1009,20 @@ static int tb_dp_bandwidth_alloc_mode_enable(struct tb_tunnel *tunnel)
 		      "maximum bandwidth through allocation mode %u Mb/s x%u = %u Mb/s\n",
 		      rate, lanes, tmp);
 
-	for (granularity = 250; tmp / granularity > 255 && granularity <= 1000;
-	     granularity *= 2)
-		;
-
-	tb_tunnel_dbg(tunnel, "granularity %d Mb/s\n", granularity);
-
-	/*
-	 * Returns -EINVAL if granularity above is outside of the
-	 * accepted ranges.
-	 */
-	ret = usb4_dp_port_set_granularity(in, granularity);
-	if (ret)
-		return ret;
-
-	/*
-	 * Bandwidth estimation is pretty much what we have in
-	 * max_up/down fields. For discovery we just read what the
-	 * estimation was set to.
-	 */
 	if (tb_tunnel_direction_downstream(tunnel))
 		estimated_bw = tunnel->max_down;
 	else
 		estimated_bw = tunnel->max_up;
+
+	granularity = tb_dp_granularity(in, out, max(tmp, estimated_bw));
+	if (granularity < 0)
+		return granularity;
+
+	tb_tunnel_dbg(tunnel, "granularity %d Mb/s\n", granularity);
+
+	ret = usb4_dp_port_set_granularity(in, granularity);
+	if (ret)
+		return ret;
 
 	tb_tunnel_dbg(tunnel, "estimated bandwidth %d Mb/s\n", estimated_bw);
 

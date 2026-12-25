@@ -1440,6 +1440,40 @@ static void tb_test_dp_bandwidth_available(struct kunit *test)
 	KUNIT_EXPECT_TRUE(test, tb_dp_bandwidth_available(in, out, 0, 0));
 }
 
+static void tb_test_dp_granularity(struct kunit *test)
+{
+	struct tb_switch *host, *dock, *dev;
+	struct tb_port *in, *out;
+
+	host = alloc_host_usb4(test);
+	KUNIT_ASSERT_NOT_NULL(test, host);
+	dock = alloc_dev_usb4(test, host, 0x1, true);
+	KUNIT_ASSERT_NOT_NULL(test, dock);
+	dev = alloc_dev_usb4(test, dock, 0x301, true);
+	KUNIT_ASSERT_NOT_NULL(test, dev);
+	in = &host->ports[5];
+	out = &dev->ports[14];
+
+	/* A busy Gen 4 path can later report more than 255 quarter units. */
+	dock->link_speed = 40;
+	dev->link_speed = 40;
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 25920), 500);
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 108000), 500);
+
+	/* A Gen 3 hop limits the estimate in either position. */
+	dock->link_speed = 20;
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 36000), 250);
+	dock->link_speed = 40;
+	dev->link_speed = 20;
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 36000), 250);
+
+	/* Requested bandwidth rounds up even when the estimate rounds down. */
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 63750), 250);
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 63751), 500);
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 77575), 500);
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 127501), 1000);
+}
+
 static void tb_test_tunnel_dp(struct kunit *test)
 {
 	struct tb_switch *host, *dev;
@@ -4064,6 +4098,7 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_path_mixed_chain_reverse),
 	KUNIT_CASE(tb_test_tunnel_pcie),
 	KUNIT_CASE(tb_test_dp_bandwidth_available),
+	KUNIT_CASE(tb_test_dp_granularity),
 	KUNIT_CASE(tb_test_tunnel_dp),
 	KUNIT_CASE(tb_test_tunnel_dp_chain),
 	KUNIT_CASE(tb_test_tunnel_dp_tree),
