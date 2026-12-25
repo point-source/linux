@@ -20,16 +20,17 @@ struct apple_dp_source {
 	bool consumed;
 };
 
-static inline int apple_dp_decode_limits(u32 cap, bool automatic, struct apple_dp_limits *limits)
+static inline int apple_dp_decode_limits(u32 local, u32 remote, bool automatic,
+					 struct apple_dp_limits *limits)
 {
-	u32 lanes = tb_dp_cap_get_lanes(cap);
-	u32 rate = tb_dp_cap_get_rate(cap);
+	u32 lanes = min(tb_dp_cap_get_lanes(local), tb_dp_cap_get_lanes(remote));
+	u32 rate = min(tb_dp_cap_get_rate(local), tb_dp_cap_get_rate(remote));
 
-	/* Only the automatic path passes a lane limit to the transmitter. */
-	if (!lanes || (!automatic && lanes != 4))
+	/* The manual path cannot tell the transmitter about a smaller limit. */
+	if (!automatic && (lanes != 4 || rate != tb_dp_cap_get_rate(remote)))
 		return -ERANGE;
-	if ((rate != 5400 && rate != 8100) ||
-	    cap & (DP_COMMON_CAP_UHBR10 | DP_COMMON_CAP_UHBR13_5 | DP_COMMON_CAP_UHBR20))
+	if (!lanes || (rate != 5400 && rate != 8100) ||
+	    remote & (DP_COMMON_CAP_UHBR10 | DP_COMMON_CAP_UHBR13_5 | DP_COMMON_CAP_UHBR20))
 		return -ERANGE;
 
 	limits->rate = rate;

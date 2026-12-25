@@ -2217,6 +2217,28 @@ static void tb_test_dp_source_listener(struct kunit *test)
 	tb_tunnel_put(tunnel);
 }
 
+static void tb_test_dp_adapter_limits(struct kunit *test)
+{
+	const u32 in = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR2) |
+		       FIELD_PREP(DP_COMMON_CAP_LANES_MASK, DP_COMMON_CAP_4_LANES);
+	const u32 out = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR3) |
+			FIELD_PREP(DP_COMMON_CAP_LANES_MASK, DP_COMMON_CAP_2_LANES);
+	struct apple_dp_limits limits;
+
+	/* The rate and lane count can come from opposite ends. */
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(in, out, true, &limits), 0);
+	KUNIT_EXPECT_EQ(test, limits.rate, 5400);
+	KUNIT_EXPECT_EQ(test, limits.lanes, 2);
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(out, in, true, &limits), 0);
+	KUNIT_EXPECT_EQ(test, limits.rate, 5400);
+	KUNIT_EXPECT_EQ(test, limits.lanes, 2);
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(out, in, false, &limits), -ERANGE);
+
+	/* An invalid local field cannot be hidden by a valid remote field. */
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(DP_COMMON_CAP_RATE_MASK, out,
+						    true, &limits), -ERANGE);
+}
+
 static void tb_test_dp_source_limits(struct kunit *test)
 {
 	const struct apple_dp_limits full = { .rate = 8100, .lanes = 4 };
@@ -2254,24 +2276,24 @@ static void tb_test_dp_source_caps(struct kunit *test)
 	for (lanes = 0; lanes <= DP_COMMON_CAP_4_LANES; lanes++) {
 		cap = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR2) |
 		      FIELD_PREP(DP_COMMON_CAP_LANES_MASK, lanes);
-		KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, true, &limits), 0);
+		KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), 0);
 		KUNIT_EXPECT_EQ(test, limits.rate, 5400);
 		KUNIT_EXPECT_EQ(test, limits.lanes, 1U << lanes);
-		KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, false, &limits),
+		KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, false, &limits),
 				lanes == DP_COMMON_CAP_4_LANES ? 0 : -ERANGE);
 	}
 
 	cap = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR3);
-	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, true, &limits), 0);
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), 0);
 	KUNIT_EXPECT_EQ(test, limits.rate, 8100);
 	KUNIT_EXPECT_EQ(test, limits.lanes, 1);
 	cap |= DP_COMMON_CAP_UHBR10;
-	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, true, &limits), -ERANGE);
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), -ERANGE);
 	cap &= ~DP_COMMON_CAP_UHBR10;
 	cap |= DP_COMMON_CAP_LANES_MASK;
-	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, true, &limits), -ERANGE);
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), -ERANGE);
 	cap = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR);
-	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, true, &limits), -ERANGE);
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), -ERANGE);
 }
 
 static void tb_test_dp_tunnel_isolation(struct kunit *test)
@@ -3912,6 +3934,7 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_dp_tunnel_output),
 	KUNIT_CASE(tb_test_dp_source_lifetime),
 	KUNIT_CASE(tb_test_dp_source_listener),
+	KUNIT_CASE(tb_test_dp_adapter_limits),
 	KUNIT_CASE(tb_test_dp_source_limits),
 	KUNIT_CASE(tb_test_dp_source_caps),
 	KUNIT_CASE(tb_test_dp_tunnel_isolation),

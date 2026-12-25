@@ -782,7 +782,7 @@ static int apple_dp_read_link(struct apple_nhi *anhi, struct apple_dp_limits *li
 	struct dev_pm_domain_list *pds = anhi->acio->pd_list;
 	struct tb_switch *root = anhi->tb->root_switch;
 	struct tb_port *in, *out;
-	u32 cap;
+	u32 caps[2];
 	int ret, i;
 
 	lockdep_assert_held(&anhi->tb->lock);
@@ -807,10 +807,12 @@ static int apple_dp_read_link(struct apple_nhi *anhi, struct apple_dp_limits *li
 	ret = apple_dp_port(in);
 	if (ret)
 		return ret;
-	ret = tb_port_read(in, &cap, TB_CFG_PORT, in->cap_adap + DP_REMOTE_CAP, 1);
+
+	/* Read the adjacent local and remote capabilities in one request. */
+	ret = tb_port_read(in, caps, TB_CFG_PORT, in->cap_adap + DP_LOCAL_CAP, ARRAY_SIZE(caps));
 	if (ret)
 		return ret;
-	ret = apple_dp_decode_limits(cap, dp_auto_clock, limits);
+	ret = apple_dp_decode_limits(caps[0], caps[1], dp_auto_clock, limits);
 	if (ret)
 		return ret;
 	return tb_port_read(in, common, TB_CFG_PORT, in->cap_adap + DP_COMMON_CAP, 1);
@@ -835,7 +837,7 @@ static int apple_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie)
 	if (common & DP_COMMON_CAP_DPRX_DONE)
 		return -EALREADY;
 
-	/* DP_COMMON_CAP does not describe the link until DPRX completes. */
+	/* The receiver may still reduce these limits after HPD. */
 	return apple_dp_source_matches(source, limits) ? 0 : -ENOLINK;
 }
 
