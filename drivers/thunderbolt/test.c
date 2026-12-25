@@ -3089,6 +3089,69 @@ static void tb_test_credit_alloc_dp(struct kunit *test)
 	tb_tunnel_put(tunnel);
 }
 
+static void tb_test_credit_alloc_dp_full(struct kunit *test)
+{
+	struct tb_switch *host, *dock, *dev;
+	struct tb_port *in, *out, *up;
+	struct tb_tunnel *tunnel;
+
+	host = alloc_host_usb4(test);
+	dock = alloc_dev_usb4(test, host, 0x1, true);
+	dev = alloc_dev_usb4(test, dock, 0x301, true);
+	in = &host->ports[5];
+	out = &dev->ports[14];
+	up = &dock->ports[1];
+
+	/* The intermediate router has buffers for just two streams. */
+	dock->max_usb3_credits = 0;
+	dock->max_pcie_credits = 0;
+	dock->max_dma_credits = 1;
+	up->total_credits = 42;
+
+	up->config.nfc_credits = 2 * dock->min_dp_main_credits;
+	tunnel = tb_tunnel_alloc_dp(NULL, in, out, 1, 0, 0, tb_test_dp_tunnel_active);
+	KUNIT_EXPECT_NULL(test, tunnel);
+	if (tunnel)
+		tb_tunnel_put(tunnel);
+
+	/* The failed attempt must release the path and its Hop IDs. */
+	up->config.nfc_credits = dock->min_dp_main_credits;
+	tunnel = tb_tunnel_alloc_dp(NULL, in, out, 1, 0, 0, tb_test_dp_tunnel_active);
+	KUNIT_ASSERT_NOT_NULL(test, tunnel);
+	KUNIT_EXPECT_EQ(test, tunnel->paths[0]->path_length, 3);
+	KUNIT_EXPECT_EQ(test, tunnel->paths[0]->hops[1].nfc_credits, 18U);
+	KUNIT_EXPECT_EQ(test, tunnel->paths[0]->hops[2].nfc_credits, 18U);
+	tb_tunnel_put(tunnel);
+}
+
+static void tb_test_credit_alloc_dp_single_lane(struct kunit *test)
+{
+	struct tb_switch *host, *dev;
+	struct tb_tunnel *tunnel;
+
+	host = alloc_host_usb4(test);
+	dev = alloc_dev_usb4(test, host, 0x1, false);
+
+	/* 60 buffers less control, USB3 and one DP stream leave 25 for PCIe. */
+	tunnel = tb_tunnel_alloc_dp(NULL, &host->ports[5], &dev->ports[13],
+				    0, 0, 0, tb_test_dp_tunnel_active);
+	KUNIT_ASSERT_NOT_NULL(test, tunnel);
+	KUNIT_EXPECT_EQ(test, tunnel->paths[0]->hops[1].nfc_credits, 18U);
+	tb_tunnel_put(tunnel);
+
+	dev->ports[1].config.nfc_credits = dev->min_dp_main_credits;
+	tunnel = tb_tunnel_alloc_dp(NULL, &host->ports[6], &dev->ports[14],
+				    0, 0, 0, tb_test_dp_tunnel_active);
+	KUNIT_EXPECT_NULL(test, tunnel);
+	if (tunnel)
+		tb_tunnel_put(tunnel);
+
+	tunnel = tb_tunnel_alloc_pci(NULL, &dev->ports[9], &host->ports[8]);
+	KUNIT_ASSERT_NOT_NULL(test, tunnel);
+	KUNIT_EXPECT_EQ(test, tunnel->paths[0]->hops[1].initial_credits, 25U);
+	tb_tunnel_put(tunnel);
+}
+
 static void tb_test_credit_alloc_usb3(struct kunit *test)
 {
 	struct tb_switch *host, *dev;
@@ -4018,6 +4081,8 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_credit_alloc_pcie),
 	KUNIT_CASE(tb_test_credit_alloc_without_dp),
 	KUNIT_CASE(tb_test_credit_alloc_dp),
+	KUNIT_CASE(tb_test_credit_alloc_dp_full),
+	KUNIT_CASE(tb_test_credit_alloc_dp_single_lane),
 	KUNIT_CASE(tb_test_credit_alloc_usb3),
 	KUNIT_CASE(tb_test_credit_alloc_dma),
 	KUNIT_CASE(tb_test_credit_alloc_dma_multiple),
