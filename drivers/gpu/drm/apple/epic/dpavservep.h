@@ -4,6 +4,7 @@
 #ifndef _DRM_APPLE_EPIC_DPAVSERV_H
 #define _DRM_APPLE_EPIC_DPAVSERV_H
 
+#include <linux/atomic.h>
 #include <linux/completion.h>
 #include <linux/spinlock.h>
 #include <linux/types.h>
@@ -13,7 +14,8 @@ struct apple_epic_service;
 
 struct dcpavserv {
 	spinlock_t lock;
-	u32 generation;
+	/* Changes on AV service replacement, route changes and display loss. */
+	atomic_t generation;
 	bool enabled;
 	struct completion enable_completion;
 	u32 unit;

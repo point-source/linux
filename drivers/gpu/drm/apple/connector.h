@@ -8,7 +8,6 @@
 
 #include <drm/drm_atomic.h>
 #include "drm/drm_connector.h"
-#include "drm/drm_edid.h"
 
 struct apple_connector;
 
@@ -19,10 +18,10 @@ void dcp_hotplug(struct work_struct *work);
 struct apple_connector {
 	struct drm_connector base;
 	bool connected;
+	bool edid_has_size;
 
 	struct platform_device *dcp;
 
-	const struct drm_edid *drm_edid;
 	u32 edid_generation;
 
 	/* Workqueue for sending hotplug events to the associated device */

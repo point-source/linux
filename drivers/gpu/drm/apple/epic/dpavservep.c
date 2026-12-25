@@ -22,7 +22,7 @@ static void dcpavserv_init(struct apple_epic_service *service, const char *name,
 
 	if (unit == 0 && name && !strcmp(name, "dcpav-service-epic")) {
 		guard(spinlock_irqsave)(&dcp->dcpavserv.lock);
-		WRITE_ONCE(dcp->dcpavserv.generation, dcp->dcpavserv.generation + 1);
+		atomic_inc(&dcp->dcpavserv.generation);
 		if (dcp->dcpavserv.service &&
 		    dcp->dcpavserv.service != service) {
 			dev_info(dcp->dev,
@@ -49,7 +49,7 @@ static void dcpavserv_teardown(struct apple_epic_service *service)
 	 * invalidate the replacement. */
 	guard(spinlock_irqsave)(&dcp->dcpavserv.lock);
 	if (dcp->dcpavserv.service == service) {
-		WRITE_ONCE(dcp->dcpavserv.generation, dcp->dcpavserv.generation + 1);
+		atomic_inc(&dcp->dcpavserv.generation);
 		WRITE_ONCE(dcp->dcpavserv.enabled, false);
 		dcp->dcpavserv.service = NULL;
 		service->cookie = NULL;
@@ -241,7 +241,7 @@ const struct drm_edid *dcpavserv_copy_edid(struct dcpavserv *av, u32 *generation
 		if (!av->enabled || !service)
 			return ERR_PTR(-ENODEV);
 
-		current_gen = av->generation;
+		current_gen = atomic_read(&av->generation);
 		if (service->ep->compact) {
 			cmd->ep = service->ep;
 			cmd->channel = service->channel;
@@ -256,7 +256,7 @@ const struct drm_edid *dcpavserv_copy_edid(struct dcpavserv *av, u32 *generation
 	if (IS_ERR_OR_NULL(edid))
 		return edid;
 
-	if (current_gen != READ_ONCE(av->generation) || !drm_edid_valid(edid)) {
+	if (current_gen != atomic_read(&av->generation) || !drm_edid_valid(edid)) {
 		drm_edid_free(edid);
 		return ERR_PTR(-EIO);
 	}
