@@ -132,8 +132,8 @@ static unsigned int tb_available_credits(const struct tb_port *port,
 					 size_t *max_dp_streams)
 {
 	const struct tb_switch *sw = port->sw;
-	int credits, usb3, pcie, spare;
-	size_t ndp;
+	int credits, usb3, pcie, spare, dp;
+	int ndp = 0;
 
 	usb3 = tb_acpi_may_tunnel_usb3() ? sw->max_usb3_credits : 0;
 	pcie = tb_acpi_may_tunnel_pcie() ? sw->max_pcie_credits : 0;
@@ -147,21 +147,19 @@ static unsigned int tb_available_credits(const struct tb_port *port,
 	}
 
 	credits = tb_usable_credits(port);
-	if (tb_acpi_may_tunnel_dp()) {
-		/*
-		 * Maximum number of DP streams possible through the
-		 * lane adapter.
-		 */
-		if (sw->min_dp_aux_credits + sw->min_dp_main_credits)
-			ndp = (credits - (usb3 + pcie + spare)) /
-			      (sw->min_dp_aux_credits + sw->min_dp_main_credits);
-		else
-			ndp = 0;
-	} else {
-		ndp = 0;
-	}
-	credits -= ndp * (sw->min_dp_aux_credits + sw->min_dp_main_credits);
 	credits -= usb3;
+	dp = sw->min_dp_aux_credits + sw->min_dp_main_credits;
+	if (tb_acpi_may_tunnel_dp() && dp) {
+		ndp = max(credits - pcie - spare, 0) / dp;
+		/*
+		 * A single lane may not fit the preferred PCIe and DMA
+		 * allocations alongside a display. Reserve one stream if
+		 * the USB3 allocation and PCIe minimum can still be met.
+		 */
+		if (!ndp && credits >= dp + min_t(int, pcie, TB_MIN_PCIE_CREDITS))
+			ndp = 1;
+		credits -= ndp * dp;
+	}
 
 	if (max_dp_streams)
 		*max_dp_streams = ndp;
