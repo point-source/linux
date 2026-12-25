@@ -649,3 +649,32 @@ three writes in both versions. The full DP tunnel saved nine reads
 in this topology. That count excludes separate buffer operations.
 The actual effect on startup time and behavior on a real dock still
 need measurement.
+
+### For Humans — Buffers on each hop of a DP path
+
+USB4 table 5-14 and Connection Manager Guide section 5.1.4 give
+each router a main-link minimum and an AUX minimum. A route can
+have spare bandwidth but lack the required buffers on one hop.
+
+Two new KUnit tests failed before these changes. A full intermediate
+router admitted a new stream, and a 60-buffer lane promised 67
+buffers for control, USB3, a display and PCIe before considering
+host-to-host traffic. The simulated single lane now assigns 2 to
+control, 14 to USB3, 18 to video and 1 to AUX, leaving 25 for PCIe.
+A second stream is refused. The dock test also checks that after
+a failed allocation the next attempt with a free slot can reuse
+the same path. Existing streams are counted once on discovery.
+
+The distribution between optional protocols is a policy choice.
+Keep the previous preferred allocation when it fits. Otherwise
+reserve one display if the USB3 allocation and PCIe minimum fit
+beside it. This can reduce PCIe and host-to-host credits on a
+constrained link. No live paths are resized.
+
+An independent check of the credit helpers covered 1556352 cases
+with 2 to 260 total buffers and different combinations of allowed
+protocols. Of the 920640 cases with video enabled and a nonzero
+main-link minimum, 819900 could reserve a stream and 100740 had
+no room. The simulated allocation stayed within the budget in
+each case. Real concurrent traffic on a narrow link remains to be
+tested.
