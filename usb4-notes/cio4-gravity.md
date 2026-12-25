@@ -497,3 +497,33 @@ guest passed 118 tests including all 144 adapter pairings. A separate
 callback test covered 2016 rate and lane requests in pairs and checked
 the resulting color budget. The two-word capability read and smaller
 links have not yet been exercised on hardware.
+
+### For Humans — Initial clock with allocation support
+
+A DP IN capability bit says the adapter supports DP bandwidth
+allocation. The transmitter still has to opt in later. The earlier
+clock preference skipped every allocation-capable input when the
+connection manager used its default settings. That could prevent
+the initial display source from reaching negotiation.
+
+For example, the second path in USB4 Connection Manager Guide
+section 6.2.1.1 has 10,080 Mb/s available. A host that can start
+only at HBR2 or HBR3 can use HBR2 x2 for this case. HBR x4 reserves
+the same 8,640 Mb/s but fails the clock check. Apply the host
+preference during the initial exchange in both configurations.
+Leave the non-reduced rate, lane count, estimate and initial zero
+allocation alone. See USB4 Specification 2.0, sections 10.4 and
+10.7.1 for the ordering.
+
+A simulated path with allocation support covered every integer
+budget from 0 through 25,921 Mb/s and all 144 endpoint pairs at
+legacy rates. Of 3,732,768 comparisons, 41,904 previously rejected
+cases reached a supported clock. The reservation stayed equal in
+30,240 and shrank in 11,664. Initial limits matched the same host
+with allocation disabled. Both versions returned the same errors
+at 98 injected failure points. Additional controls covered other
+hosts, disabled preferences, downstream inputs and extended rates.
+
+The ARM64 KUnit guests passed, including the second path case.
+Build 50 uses static allocation. No physical dynamic allocation
+or simultaneous display test is implied.
