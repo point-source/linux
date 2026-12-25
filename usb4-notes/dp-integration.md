@@ -2709,3 +2709,36 @@ a failed display release. A failed deselection did not unlock the mux
 twice. Native hardware operations were simulated. The combined ARM64
 guest passed 145 tests with KASAN and lockdep. These cases still need
 hardware coverage, including the receiver timeout on a busy host.
+
+### For Humans — Color choice after link training
+
+The DCP table can arrive before the final rate and lane count. The
+old short list kept favored formats and a lowest-cost fallback, but
+could miss a higher ranked color that fit between them. For example,
+on a simulated 849.25 MHz timing at HBR2 on four lanes, 10-bit 4:2:2
+fits and 8-bit RGB does not. With both 8-bit and higher scored 10-bit
+4:2:2 available, the old selector used 8 bits. The new one uses 10.
+This example adds a synthetic option. Neither recorded table offered
+that option for the tested timing.
+
+Keep the preferred SDR color at each of the five supported stream
+costs. For a given timing, link and bit cost, every candidate faces
+the same uncompressed bandwidth check. The parser preserves firmware
+order for equal scores within a priority group. HDR still requires
+a separate RGB10 PQ choice for the timing and sink. The selector
+does not enable DSC or 4:2:0.
+
+Two recorded tables with 12 timings each gave unchanged results for
+all 576 SDR and HDR decisions across four rates and three lane counts.
+An independent full search agreed on 196,560 decisions from 8,192
+synthetic tables, including all subsets of the 12 format and depth
+pairs. Among the SDR decisions the new selector found 8,691 higher
+ranked colors and resolved 135 ties differently. All HDR decisions
+and native default choices were unchanged. These are policy rankings,
+not measurements of picture quality.
+
+The ARM64 guest passed the three apple-dcp-color KUnit cases together
+with 54 Thunderbolt and four crossbar tests under KASAN and lockdep.
+An offline harness also exercised the format budget through 2,016
+paired rate and lane requests across 36 adapter pairings. This does
+not establish receiver behavior on a real reduced link.
