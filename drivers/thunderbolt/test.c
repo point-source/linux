@@ -2348,9 +2348,17 @@ static void tb_test_dp_source_caps(struct kunit *test)
 	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), 0);
 	KUNIT_EXPECT_EQ(test, limits.rate, 8100);
 	KUNIT_EXPECT_EQ(test, limits.lanes, 1);
-	cap |= DP_COMMON_CAP_UHBR10;
+
+	/* Optional higher rates do not select a different line coding. */
+	cap |= DP_COMMON_CAP_UHBR20;
 	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), -ERANGE);
-	cap &= ~DP_COMMON_CAP_UHBR10;
+	cap |= DP_COMMON_CAP_UHBR10;
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), 0);
+	KUNIT_EXPECT_EQ(test, limits.rate, 8100);
+	KUNIT_EXPECT_EQ(test, limits.lanes, 1);
+	cap |= FIELD_PREP(DP_COMMON_CAP_LANES_MASK, DP_COMMON_CAP_4_LANES);
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, false, &limits), -ERANGE);
+	cap &= ~(DP_COMMON_CAP_UHBR10 | DP_COMMON_CAP_UHBR20);
 	cap |= DP_COMMON_CAP_LANES_MASK;
 	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), -ERANGE);
 	cap = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR);
@@ -2486,10 +2494,11 @@ static void tb_test_dp_source_budget(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, tb_dp_reduce_bandwidth(in, 1295, full, &cap), -ENOSR);
 	KUNIT_EXPECT_EQ(test, cap, full);
 
-	/* Extended rates are outside this preference. */
+	/* Preserve extended capabilities while limiting the initial link. */
 	cap = full | DP_COMMON_CAP_UHBR10;
 	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 8640, full, &cap), 0);
-	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 2700);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 5400);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_lanes(cap), 2);
 	KUNIT_EXPECT_TRUE(test, cap & DP_COMMON_CAP_UHBR10);
 	cap = full;
 
