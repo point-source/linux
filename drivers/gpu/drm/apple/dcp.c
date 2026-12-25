@@ -950,40 +950,66 @@ static int dcp_typec_hpd_register(struct apple_dcp *dcp)
 	return devm_add_action_or_reset(dcp->dev, dcp_typec_hpd_unregister, dcp);
 }
 
+/* Caller holds the display lifecycle lock. */
+static void dcp_hdmi_update_locked(struct apple_dcp *dcp, int connected, bool restart)
+{
+	int ret;
+
+	if (connected < 0 || dcp->unbinding || dcp->crashed)
+		return;
+
+	/* The fixed output and the tunnel share a single transmitter. */
+	if (READ_ONCE(dcp->tunnel_service)) {
+		dcp->hdmi_hpd_deferred = connected;
+		return;
+	}
+	if (dcp_tunnel_active(dcp))
+		return;
+
+	if (!connected) {
+		/* Firmware reports native disconnect to DRM. */
+		dcp_retirement_unplug_locked(dcp);
+		return;
+	}
+
+	if (restart) {
+		ret = dcp_retirement_restart_locked(dcp);
+		if (ret) {
+			dev_err(dcp->dev, "Failed to restart retired engine on HDMI HPD: %d\n",
+				ret);
+			return;
+		}
+	}
+	dcp_dptx_connect(dcp, 0);
+}
+
+/* The tunnel has stopped scanout and released both mux and transmitter. */
+void dcp_tunnel_released_locked(struct apple_dcp *dcp)
+{
+	if (dcp->hdmi_hpd_deferred) {
+		dcp->hdmi_hpd_deferred = false;
+		/* HDMI is edge triggered. The sink may already be gone. */
+		if (gpiod_get_value_cansleep(dcp->hdmi_hpd) > 0) {
+			dcp_hdmi_update_locked(dcp, 1, false);
+			return;
+		}
+	}
+	dcp_retirement_unplug_locked(dcp);
+}
+
 static irqreturn_t dcp_dp2hdmi_hpd(int irq, void *data)
 {
 	struct apple_dcp *dcp = data;
-	bool connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
+	int connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
 
-	/* do nothing on disconnect and trust that dcp detects it itself.
-	 * Parallel disconnect HPDs result drm disabling the CRTC even when it
-	 * should not.
-	 * The interrupt should be changed to rising but for now the disconnect
-	 * IRQs might be helpful for debugging.
-	 */
 	dev_info(dcp->dev, "DP2HDMI HPD irq, connected:%d\n", connected);
-
-	if (connected) {
+	if (connected > 0)
 		msleep(500);
-		connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
-		dev_info(dcp->dev, "DP2HDMI HPD irq, 500ms debounce: connected:%d\n", connected);
-	}
-
-	if (dcp_tunnel_active(dcp))
-		return IRQ_HANDLED;
 
 	dcp_lifecycle_lock();
-	if (connected) {
-		int ret = dcp_retirement_restart_locked(dcp);
-
-		if (ret)
-			dev_err(dcp->dev, "Failed to restart retired engine on HDMI HPD: %d\n",
-				ret);
-		else
-			dcp_dptx_connect(dcp, 0);
-	} else {
-		dcp_retirement_unplug_locked(dcp);
-	}
+	if (connected > 0)
+		connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
+	dcp_hdmi_update_locked(dcp, connected, true);
 	dcp_lifecycle_unlock();
 
 	return IRQ_HANDLED;
@@ -3282,14 +3308,9 @@ static int dcp_platform_resume(struct device *dev)
 	 * stayed plugged in across sleep will not raise a new edge on wake:
 	 * re-check the HPD GPIO and reconnect (or retire if unplugged).
 	 */
-	if (dcp->hdmi_hpd_irq && dcp->hdmi_hpd && !dcp_tunnel_active(dcp)) {
-		bool connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
-
+	if (dcp->hdmi_hpd_irq && dcp->hdmi_hpd) {
 		dcp_lifecycle_lock();
-		if (connected)
-			dcp_dptx_connect(dcp, 0);
-		else
-			dcp_retirement_unplug_locked(dcp);
+		dcp_hdmi_update_locked(dcp, gpiod_get_value_cansleep(dcp->hdmi_hpd), false);
 		dcp_lifecycle_unlock();
 	}
 

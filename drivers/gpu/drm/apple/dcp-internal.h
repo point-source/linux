@@ -378,6 +378,8 @@ struct apple_dcp {
 
 	struct mutex hpd_mutex;
 	bool legacy_display_requested;
+	/* Debounced HDMI presence while a tunnel owns the output. */
+	bool hdmi_hpd_deferred;
 
 	/* Serialize link updates and hotplug callbacks with modeset completion. */
 	spinlock_t link_lock;
@@ -420,6 +422,7 @@ static inline bool dcp_typec_managed(const struct apple_dcp *dcp)
 	       of_property_present(dcp->dev->of_node, "apple,dp-altmode");
 }
 
+void dcp_tunnel_released_locked(struct apple_dcp *dcp);
 void dcp_typec_set_ready(struct apple_dcp *dcp, bool ready);
 bool dcp_fixed_dp_hpd(struct apple_dcp *dcp);
 bool dcp_fixed_dp_settled(struct apple_dcp *dcp);

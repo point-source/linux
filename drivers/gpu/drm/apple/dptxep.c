@@ -1308,7 +1308,6 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim, u64 
 			return ret;
 		dcp->tunnel_retiring = 0;
 		WRITE_ONCE(dcp->tunnel_service, NULL);
-		dcp_retirement_unplug_locked(dcp);
 		return 0;
 	}
 
@@ -1377,8 +1376,11 @@ static int dptx_tunnel_change_owner(struct apple_dcp *dcp, u64 cookie, bool clai
 		dcp->tunnel_watch = NULL;
 	}
 	mutex_unlock(&dcp->hpd_mutex);
-	dcp_lifecycle_unlock();
 	drm_modeset_unlock(&dcp->crtc->base.mutex);
+	/* Native connection can wait for link configuration. */
+	if (!ret && !claim)
+		dcp_tunnel_released_locked(dcp);
+	dcp_lifecycle_unlock();
 	dptx_unwatch_source(watch);
 	return ret;
 }
