@@ -480,8 +480,9 @@ at most HBR2 x2 before receiver discovery.
 The host reads the two adjacent capability words together and checks
 the effective rate and lane count at each preparation boundary. The
 number of configuration requests stays the same. A local input may
-support extended rates even while using its 8b/10b capability. A
-remote UHBR offer remains outside the supported clock path.
+support extended rates even while using its 8b/10b capability. This
+first version still rejected any remote UHBR advertisement. See
+the later compatibility test for automatic links.
 
 A CPU-only test paired all four legacy rates and three widths at
 each end. The remote-only code reported at least one limit above the
@@ -678,3 +679,31 @@ main-link minimum, 819900 could reserve a stream and 100740 had
 no room. The simulated allocation stayed within the budget in
 each case. Real concurrent traffic on a narrow link remains to be
 tested.
+
+### For Humans — HBR2 and HBR3 with an UHBR-capable output
+
+The remote adapter can advertise both 8b/10b and 128b/132b rates.
+USB4 section 10.4.4.5, table 10-13, reports the ordinary legacy
+rate separately from the higher rates in the tunneling fields.
+Advertising an extended rate does not select that rate.
+
+The automatic host now uses the 8b/10b fields for initial clock
+setup even with an UHBR-capable output. It still accepts only HBR2
+and HBR3 at this boundary. The transmitter gets the lower adapter
+limits, and later commands remain bounded by the prepared route.
+An output claiming UHBR13.5 or UHBR20 without mandatory UHBR10
+is rejected. Manual operation has the previous restrictions.
+
+A software replay covered 36 supported rate and lane combinations
+with four sets of higher-rate flags. The display driver rejected
+all three UHBR rate codes. Across 11088 rate and lane command pairs,
+invalid commands and disconnects left no display budget. Tests
+also covered 480 changes to limits, 1728 failed reads and 432
+premature receiver completions. The two extended KUnit cases
+failed on the previous code and passed after the change.
+
+A separate exchange sweep preserved all optional output bits and
+allocation-mode setup. With 8640 Mb/s available and two full HBR3
+adapters, the automatic path selects HBR2 x2 even if the output
+also advertises UHBR. This needs a physical dual-capability adapter
+test. The lab has no UHBR clock or 128b/132b transport support.
