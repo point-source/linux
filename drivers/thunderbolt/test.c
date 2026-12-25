@@ -1836,20 +1836,21 @@ static int tb_test_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 				     struct tb_dp_source_route *route)
 {
 	struct tb_test_dp_source *source = container_of(nhi, typeof(*source), nhi);
+	const struct apple_dp_limits limits = { .rate = 8100, .lanes = 4 };
 	int ret;
 
 	source->prepares++;
 	if (port != source->port)
 		return -EINVAL;
-	ret = apple_dp_source_begin(&source->state, cookie, true);
+	ret = apple_dp_source_begin(&source->state, cookie, limits);
 	if (ret || source->prepare_error)
 		return ret ?: source->prepare_error;
-	ret = apple_dp_source_clock(&source->state, cookie, true);
+	ret = apple_dp_source_clock(&source->state, cookie, limits);
 	if (!ret) {
 		route->connector = NULL;
 		route->input = 1;
-		route->max_rate = 8100;
-		route->max_lanes = 4;
+		route->max_rate = source->state.limits.rate;
+		route->max_lanes = source->state.limits.lanes;
 	}
 	return ret;
 }
@@ -2216,22 +2217,61 @@ static void tb_test_dp_source_listener(struct kunit *test)
 	tb_tunnel_put(tunnel);
 }
 
-static void tb_test_dp_source_rate(struct kunit *test)
+static void tb_test_dp_source_limits(struct kunit *test)
 {
+	const struct apple_dp_limits full = { .rate = 8100, .lanes = 4 };
+	const struct apple_dp_limits half = { .rate = 8100, .lanes = 2 };
+	const struct apple_dp_limits slow = { .rate = 5400, .lanes = 4 };
 	struct apple_dp_source source;
 
 	apple_dp_source_change(&source, 1, true);
-	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, false), -EAGAIN);
-	KUNIT_ASSERT_EQ(test, apple_dp_source_begin(&source, 1, false), 0);
-	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source, 1, true), -EALREADY);
-	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, true), -ENOLINK);
-	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, false), -EALREADY);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, slow), -EAGAIN);
+	KUNIT_ASSERT_EQ(test, apple_dp_source_begin(&source, 1, slow), 0);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source, 1, full), -EALREADY);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, full), -ENOLINK);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, slow), -EALREADY);
 	apple_dp_source_change(&source, 1, false);
-	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source, 1, false), -ESTALE);
-	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 0, false), -ESTALE);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source, 1, slow), -ESTALE);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 0, slow), -ESTALE);
+
+	/* A change in lane count alone invalidates the prepared path. */
 	apple_dp_source_change(&source, 2, true);
-	KUNIT_ASSERT_EQ(test, apple_dp_source_begin(&source, 2, false), 0);
-	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 2, false), 0);
+	KUNIT_ASSERT_EQ(test, apple_dp_source_begin(&source, 2, full), 0);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 2, half), -ENOLINK);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 2, full), -EALREADY);
+	apple_dp_source_change(&source, 3, true);
+	KUNIT_ASSERT_EQ(test, apple_dp_source_begin(&source, 3, half), 0);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 3, half), 0);
+	KUNIT_EXPECT_TRUE(test, apple_dp_source_matches(&source, half));
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_matches(&source, full));
+}
+
+static void tb_test_dp_source_caps(struct kunit *test)
+{
+	struct apple_dp_limits limits;
+	u32 cap, lanes;
+
+	for (lanes = 0; lanes <= DP_COMMON_CAP_4_LANES; lanes++) {
+		cap = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR2) |
+		      FIELD_PREP(DP_COMMON_CAP_LANES_MASK, lanes);
+		KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, true, &limits), 0);
+		KUNIT_EXPECT_EQ(test, limits.rate, 5400);
+		KUNIT_EXPECT_EQ(test, limits.lanes, 1U << lanes);
+		KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, false, &limits),
+				lanes == DP_COMMON_CAP_4_LANES ? 0 : -ERANGE);
+	}
+
+	cap = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR3);
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, true, &limits), 0);
+	KUNIT_EXPECT_EQ(test, limits.rate, 8100);
+	KUNIT_EXPECT_EQ(test, limits.lanes, 1);
+	cap |= DP_COMMON_CAP_UHBR10;
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, true, &limits), -ERANGE);
+	cap &= ~DP_COMMON_CAP_UHBR10;
+	cap |= DP_COMMON_CAP_LANES_MASK;
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, true, &limits), -ERANGE);
+	cap = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR);
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, true, &limits), -ERANGE);
 }
 
 static void tb_test_dp_tunnel_isolation(struct kunit *test)
@@ -3798,7 +3838,8 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_dp_tunnel_output),
 	KUNIT_CASE(tb_test_dp_source_lifetime),
 	KUNIT_CASE(tb_test_dp_source_listener),
-	KUNIT_CASE(tb_test_dp_source_rate),
+	KUNIT_CASE(tb_test_dp_source_limits),
+	KUNIT_CASE(tb_test_dp_source_caps),
 	KUNIT_CASE(tb_test_dp_tunnel_isolation),
 	KUNIT_CASE(tb_test_dp_usb3_budget),
 	KUNIT_CASE(tb_test_tunnel_usb3),

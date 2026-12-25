@@ -767,12 +767,13 @@ static int apple_dp_port(struct tb_port *port)
 }
 
 /* Both initial preparation and the pre-HPD check need live adapters. */
-static int apple_dp_read_link(struct apple_nhi *anhi, u32 *remote, u32 *common)
+static int apple_dp_read_link(struct apple_nhi *anhi, struct apple_dp_limits *limits,
+			      u32 *common)
 {
 	struct dev_pm_domain_list *pds = anhi->acio->pd_list;
 	struct tb_switch *root = anhi->tb->root_switch;
 	struct tb_port *in, *out;
-	u32 cap, rate;
+	u32 cap;
 	int ret, i;
 
 	lockdep_assert_held(&anhi->tb->lock);
@@ -800,13 +801,9 @@ static int apple_dp_read_link(struct apple_nhi *anhi, u32 *remote, u32 *common)
 	ret = tb_port_read(in, &cap, TB_CFG_PORT, in->cap_adap + DP_REMOTE_CAP, 1);
 	if (ret)
 		return ret;
-	if (FIELD_GET(DP_COMMON_CAP_LANES_MASK, cap) != DP_COMMON_CAP_4_LANES ||
-	    cap & (DP_COMMON_CAP_UHBR10 | DP_COMMON_CAP_UHBR13_5 | DP_COMMON_CAP_UHBR20))
-		return -ERANGE;
-	rate = FIELD_GET(DP_COMMON_CAP_RATE_MASK, cap);
-	if (rate != DP_COMMON_CAP_RATE_HBR3 && rate != DP_COMMON_CAP_RATE_HBR2)
-		return -ERANGE;
-	*remote = cap;
+	ret = apple_dp_decode_limits(cap, dp_auto_clock, limits);
+	if (ret)
+		return ret;
 	return tb_port_read(in, common, TB_CFG_PORT, in->cap_adap + DP_COMMON_CAP, 1);
 }
 
@@ -814,7 +811,8 @@ static int apple_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie)
 {
 	struct apple_nhi *anhi = nhi_to_anhi(nhi);
 	struct apple_dp_source *source = &anhi->dp_source;
-	u32 remote, common, rate;
+	struct apple_dp_limits limits;
+	u32 common;
 	int ret;
 
 	if (port != 5 || !cookie || source->cookie != cookie)
@@ -822,42 +820,40 @@ static int apple_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie)
 	if (!source->armed || !source->consumed)
 		return -EAGAIN;
 
-	ret = apple_dp_read_link(anhi, &remote, &common);
+	ret = apple_dp_read_link(anhi, &limits, &common);
 	if (ret)
 		return ret;
 	if (common & DP_COMMON_CAP_DPRX_DONE)
 		return -EALREADY;
 
-	/* Only the remote rate is authoritative until DPRX completes. */
-	rate = FIELD_GET(DP_COMMON_CAP_RATE_MASK, remote);
-	return source->hbr3 == (rate == DP_COMMON_CAP_RATE_HBR3) ? 0 : -ENOLINK;
+	/* DP_COMMON_CAP does not describe the link until DPRX completes. */
+	return apple_dp_source_matches(source, limits) ? 0 : -ENOLINK;
 }
 
 static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step, u64 cookie)
 {
 	struct apple_dp_source *source = &anhi->dp_source;
-	u32 remote, common;
-	bool hbr3;
+	struct apple_dp_limits limits;
+	u32 common;
 	int ret;
 
-	ret = apple_dp_read_link(anhi, &remote, &common);
+	ret = apple_dp_read_link(anhi, &limits, &common);
 	if (ret)
 		return ret;
 	if (step != APPLE_DP_REARM && (common & DP_COMMON_CAP_DPRX_DONE))
 		return -EALREADY;
 
-	hbr3 = FIELD_GET(DP_COMMON_CAP_RATE_MASK, remote) == DP_COMMON_CAP_RATE_HBR3;
 	if (step == APPLE_DP_ARM) {
-		ret = apple_dp_source_begin(source, cookie, hbr3);
+		ret = apple_dp_source_begin(source, cookie, limits);
 		if (ret)
 			return ret;
 	} else if (step == APPLE_DP_CLOCK) {
-		ret = apple_dp_source_clock(source, cookie, hbr3);
+		ret = apple_dp_source_clock(source, cookie, limits);
 		if (ret)
 			return ret;
 	}
 
-	ret = apple_cio4_dp_prepare(anhi->acio->np, step, hbr3);
+	ret = apple_cio4_dp_prepare(anhi->acio->np, step, limits.rate == 8100);
 	if (ret && step == APPLE_DP_ARM)
 		source->consumed = true;
 	return ret;
@@ -885,7 +881,7 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 	if (ret)
 		return ret;
 
-	/* Recheck the route, power, both adapters and rate before clocking. */
+	/* Recheck the route, power, both adapters and limits before clocking. */
 	ret = apple_dp_link(anhi, APPLE_DP_CLOCK, cookie);
 	if (ret)
 		return ret;
@@ -893,9 +889,8 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 	/* Only the first input (adapter 5) is supported by this PHY path. */
 	route->connector = of_fwnode_handle(no_free_ptr(connector));
 	route->input = 0;
-	/* apple_dp_read_link() accepts only four-lane HBR2 and HBR3. */
-	route->max_rate = anhi->dp_source.hbr3 ? 8100 : 5400;
-	route->max_lanes = 4;
+	route->max_rate = anhi->dp_source.limits.rate;
+	route->max_lanes = anhi->dp_source.limits.lanes;
 	return 0;
 }
 

@@ -5,13 +5,43 @@
 #include <linux/errno.h>
 #include <linux/types.h>
 
+#include "tb.h"
+
+struct apple_dp_limits {
+	u16 rate;
+	u8 lanes;
+};
+
 /* One host input, serialized by the Thunderbolt domain lock. */
 struct apple_dp_source {
 	u64 cookie;
+	struct apple_dp_limits limits;
 	bool armed;
 	bool consumed;
-	bool hbr3;
 };
+
+static inline int apple_dp_decode_limits(u32 cap, bool automatic, struct apple_dp_limits *limits)
+{
+	u32 lanes = tb_dp_cap_get_lanes(cap);
+	u32 rate = tb_dp_cap_get_rate(cap);
+
+	/* Only the automatic path passes a lane limit to the transmitter. */
+	if (!lanes || (!automatic && lanes != 4))
+		return -ERANGE;
+	if ((rate != 5400 && rate != 8100) ||
+	    cap & (DP_COMMON_CAP_UHBR10 | DP_COMMON_CAP_UHBR13_5 | DP_COMMON_CAP_UHBR20))
+		return -ERANGE;
+
+	limits->rate = rate;
+	limits->lanes = lanes;
+	return 0;
+}
+
+static inline bool apple_dp_source_matches(const struct apple_dp_source *source,
+					   struct apple_dp_limits limits)
+{
+	return source->limits.rate == limits.rate && source->limits.lanes == limits.lanes;
+}
 
 static inline void apple_dp_source_change(struct apple_dp_source *source, u64 cookie,
 					  bool active)
@@ -23,7 +53,7 @@ static inline void apple_dp_source_change(struct apple_dp_source *source, u64 co
 }
 
 static inline int apple_dp_source_begin(struct apple_dp_source *source, u64 cookie,
-					bool hbr3)
+					struct apple_dp_limits limits)
 {
 	if (!cookie || source->cookie != cookie)
 		return -ESTALE;
@@ -31,13 +61,13 @@ static inline int apple_dp_source_begin(struct apple_dp_source *source, u64 cook
 		return -EALREADY;
 
 	source->armed = true;
-	source->hbr3 = hbr3;
+	source->limits = limits;
 	return 0;
 }
 
 /* A failed clock operation may have changed the PHY. Never replay it. */
 static inline int apple_dp_source_clock(struct apple_dp_source *source, u64 cookie,
-					bool hbr3)
+					struct apple_dp_limits limits)
 {
 	if (!cookie || source->cookie != cookie)
 		return -ESTALE;
@@ -47,7 +77,7 @@ static inline int apple_dp_source_clock(struct apple_dp_source *source, u64 cook
 		return -EAGAIN;
 
 	source->consumed = true;
-	if (source->hbr3 != hbr3)
+	if (!apple_dp_source_matches(source, limits))
 		return -ENOLINK;
 	return 0;
 }
