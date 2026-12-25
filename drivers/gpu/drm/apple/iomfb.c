@@ -1288,6 +1288,39 @@ static bool dcp_hdr10_supported(struct apple_dcp *dcp, const struct dcp_display_
 	       connector->edid_generation == atomic_read(&dcp->dcpavserv.generation);
 }
 
+static bool dcp_mode_available(struct apple_dcp *dcp, const struct drm_display_mode *requested,
+			       bool hdr)
+{
+	struct dcp_display_mode *mode;
+
+	guard(mutex)(&dcp->modes_lock);
+	mode = lookup_mode(dcp, requested);
+	if (!mode)
+		return false;
+	if (hdr && (!dcp->connector->base.edid_blob_ptr || !dcp_hdr10_supported(dcp, mode)))
+		return false;
+	if (mode->tunnel_port || READ_ONCE(dcp->tunnel_port))
+		return dcp_tunnel_color(dcp, mode, hdr) != NULL;
+
+	return true;
+}
+
+/*
+ * Resume restores all CRTCs in one commit. Drop stale modes before one
+ * unavailable display can prevent the others from being restored.
+ */
+bool dcp_crtc_can_restore(struct drm_crtc_state *cs, struct drm_atomic_commit *commit)
+{
+	struct apple_dcp *dcp = platform_get_drvdata(to_apple_crtc(cs->crtc)->dcp);
+	struct drm_connector_state *conn;
+
+	conn = drm_atomic_get_new_connector_state(commit, &dcp->connector->base);
+	if (!conn || conn->crtc != cs->crtc)
+		return false;
+
+	return dcp_mode_available(dcp, &cs->mode, !!conn->hdr_output_metadata);
+}
+
 /*
  * Test only. Select a firmware PQ preset on a type 1 request. Arbitrary
  * mastering metadata is not forwarded through the DCP protocol here.
@@ -1298,7 +1331,6 @@ int dcp_hdr10_atomic_check(struct drm_connector *connector,
 	struct drm_connector_state *old, *new;
 	struct drm_crtc_state *cs;
 	struct apple_dcp *dcp = platform_get_drvdata(to_apple_connector(connector)->dcp);
-	struct dcp_display_mode *mode;
 	bool tunnel = READ_ONCE(dcp->tunnel_port);
 
 	if (!connector->colorspace_property && !tunnel)
@@ -1321,21 +1353,13 @@ int dcp_hdr10_atomic_check(struct drm_connector *connector,
 
 		if (new->hdr_output_metadata->length != sizeof(*meta) ||
 		    !dcp_hdr10_preset(meta) || !connector->colorspace_property ||
-		    new->colorspace != DRM_MODE_COLORIMETRY_BT2020_RGB ||
-		    !connector->edid_blob_ptr)
+		    new->colorspace != DRM_MODE_COLORIMETRY_BT2020_RGB)
 			return -EINVAL;
 	}
 
-	if (tunnel || new->hdr_output_metadata) {
-		guard(mutex)(&dcp->modes_lock);
-
-		mode = lookup_mode(dcp, &cs->mode);
-		if (!mode || (new->hdr_output_metadata && !dcp_hdr10_supported(dcp, mode)))
-			return -EINVAL;
-		if ((tunnel || mode->tunnel_port) &&
-		    !dcp_tunnel_color(dcp, mode, !!new->hdr_output_metadata))
-			return -EINVAL;
-	}
+	if ((tunnel || new->hdr_output_metadata) &&
+	    !dcp_mode_available(dcp, &cs->mode, !!new->hdr_output_metadata))
+		return -EINVAL;
 
 	if (old->colorspace != new->colorspace ||
 	    !drm_connector_atomic_hdr_metadata_equal(old, new))
