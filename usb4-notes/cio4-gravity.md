@@ -432,3 +432,38 @@ The physical run on build 50 used the earlier four-lane code.
 One- and two-lane operation still need physical validation. Keep the
 manual path at four lanes. No clock sequence, USB4 lane configuration
 or generic bandwidth preference changed.
+
+### For Humans — choosing a usable reduced capability
+
+USB4 Specification 2.0, Table 10-8, and the Connection Manager Guide,
+section 6.2.1, describe the 8b/10b bandwidth calculation. Linux orders
+the possible caps by payload. A host clock can impose an additional
+constraint on which of those caps can start a transmitter.
+
+| Available Mb/s | Original reduction | Preferred limit | Payload Mb/s |
+| ---: | --- | --- | ---: |
+| 12960 | HBR3 x2 | HBR3 x2 | 12960 |
+| 8640 | HBR x4 | HBR2 x2 | 8640 |
+| 5184 | RBR x4 | HBR2 x1 | 4320 |
+| 4319 | RBR x2 | RBR x2 | 2592 |
+
+The examples use HBR3 x4 adapters. On the last row the connection
+manager keeps the usual fallback. The Apple clock path still rejects
+that limit. A cap describes the input before training. The receiver
+can negotiate a different, lower rate.
+
+Repeating the integer sweep above recovers 17712 of the 35856 cases
+below HBR2. All remaining cases in that sweep have less than 4320
+Mb/s available. A separate comparison used the old and new exchange
+functions with simulated adapters. It varied both endpoint limits,
+the selected input, host and remote routers, clock opt-in, allocation
+mode and extended rates. The default choices, transport failures,
+unrelated fields and legacy router cases matched the old function.
+No new exchanges failed.
+
+The built-in and modular ARM64 builds passed. The public guest ran
+54 Thunderbolt and four crossbar tests. A second KASAN and lockdep
+guest passed 116 tests. These included 18 positive display cases,
+24 lane changes during preparation, and eight budgets too small for
+the available clocks. None of the latter two groups asserted HPD.
+The new reduction preference still needs a physical constrained path.
