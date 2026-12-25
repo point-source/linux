@@ -284,9 +284,11 @@ static int fixed_dp_pm_notify(struct notifier_block *nb, unsigned long action, v
 		return NOTIFY_DONE;
 	dcp_lifecycle_lock();
 	display_sleeping = action == PM_SUSPEND_PREPARE;
-	if (!display_sleeping)
+	if (!display_sleeping) {
 		list_for_each_entry(port, &fixed_ports, node)
 			queue_work(system_unbound_wq, &port->work);
+		dptxep_resume_inputs();
+	}
 	dcp_lifecycle_unlock();
 	return NOTIFY_OK;
 }

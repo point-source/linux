@@ -986,12 +986,12 @@ static void apple_sanitize_resume_state(struct drm_device *drm)
 
 		if (!crtc_state->enable && !crtc_state->active)
 			continue;
-		if (!dcp_is_unhealthy(apple_crtc->dcp))
+		if (dcp_is_unhealthy(apple_crtc->dcp))
+			dev_warn(drm->dev,
+				 "Disabling unhealthy CRTC %s in resume state\n",
+				 crtc->name);
+		else if (!dptxep_tunnel_lost(apple_crtc->dcp))
 			continue;
-
-		dev_warn(drm->dev,
-			 "Disabling unhealthy CRTC %s in resume state\n",
-			 crtc->name);
 
 		for_each_new_connector_in_state(state, conn, conn_state, j) {
 			if (conn_state->crtc == crtc)

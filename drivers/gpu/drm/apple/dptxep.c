@@ -944,7 +944,6 @@ struct dptx_loss_watch {
 	struct apple_dcp *dcp;
 	u64 source;
 	u64 claim;
-	bool retiring;
 	bool attempted;
 	int result;
 };
@@ -1166,7 +1165,7 @@ static void dptx_source_lost(struct work_struct *work)
 		goto out;
 
 	if (!dptx_tunnel_withdraw(dcp, service)) {
-		watch->retiring = true;
+		dcp->tunnel_retiring = watch->claim;
 		dptxep_tunnel_idle(dcp);
 	}
 	if (watch->attempted)
@@ -1273,8 +1272,10 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim)
 
 	lockdep_assert_held(&dcp->hpd_mutex);
 
+	if (dcp_lifecycle_sleeping())
+		return -EAGAIN;
 	if (!service || !dcp->dptxport[0].enabled || !dcp->connector ||
-	    !dcp->active || dcp->unbinding || dcp->crashed || dcp_lifecycle_sleeping() ||
+	    !dcp->active || dcp->unbinding || dcp->crashed ||
 	    dcp_retirement_is_retired(dcp) || dcp_retirement_failed(dcp))
 		return -ENODEV;
 	if (!state || state->enable || state->active ||
@@ -1291,6 +1292,7 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim)
 		ret = dptxep_release_route(dcp);
 		if (ret)
 			return ret;
+		dcp->tunnel_retiring = 0;
 		WRITE_ONCE(dcp->tunnel_service, NULL);
 		return 0;
 	}
@@ -1356,18 +1358,16 @@ static inline void dptx_start_pending(struct apple_dcp *dcp) { }
 static void dptx_tunnel_work(struct work_struct *work)
 {
 	struct apple_dcp *dcp = container_of(work, struct apple_dcp, tunnel_work);
-	u64 cookie = 0;
+	u64 cookie;
 	int ret;
 
-	scoped_guard(mutex, &dcp->hpd_mutex) {
-		if (dcp->tunnel_watch && dcp->tunnel_watch->retiring)
-			cookie = dcp->tunnel_watch->claim;
-	}
+	scoped_guard(mutex, &dcp->hpd_mutex)
+		cookie = dcp->tunnel_retiring;
 
 	if (cookie) {
 		/* Revalidate the old claim and completion under the CRTC lock. */
 		ret = dptx_tunnel_change_owner(dcp, cookie, false);
-		if (ret && ret != -EBUSY && ret != -ESTALE)
+		if (ret && ret != -EBUSY && ret != -ESTALE && ret != -EAGAIN)
 			dev_warn(dcp->dev, "failed to release lost DP source: %d\n", ret);
 		if (ret)
 			return;
@@ -1384,6 +1384,9 @@ void dptxep_tunnel_idle(struct apple_dcp *dcp)
 
 void dptxep_init_tunnel(struct apple_dcp *dcp)
 {
+	dcp->tunnel_retiring = 0;
+	dcp->tunnel_pending = 0;
+	INIT_LIST_HEAD(&dcp->tunnel_node);
 	INIT_WORK(&dcp->tunnel_work, dptx_tunnel_work);
 }
 
@@ -1455,6 +1458,17 @@ static int dptx_tunnel_activate(struct apple_dcp *dcp, u64 id)
 }
 
 #if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
+static LIST_HEAD(dptx_tunnel_outputs);
+
+static bool dptx_watch_lost(struct apple_dcp *dcp)
+{
+	struct dptx_loss_watch *watch = dcp->tunnel_watch;
+
+	lockdep_assert_held(&dcp->hpd_mutex);
+	return watch && watch->claim == dcp->tunnel_cookie &&
+	       !tb_dp_source_is_current(watch->source, &watch->work);
+}
+
 /* Serialize offers from different connectors with the old route release. */
 static void dptx_offer_source(void *data, u64 id)
 {
@@ -1483,18 +1497,24 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 		 * Keep a live stream or a failed withdrawal undisturbed.
 		 */
 		watch = dcp->tunnel_watch;
-		if (watch && id > watch->source && !watch->result &&
-		    !tb_dp_source_is_current(watch->source, &watch->work))
+		if (watch && id > watch->source && !watch->result && dptx_watch_lost(dcp))
 			return;
 
-		dcp->tunnel_pending = 0;
-		if (dcp->tunnel_service)
+		if (dcp->tunnel_service) {
+			dcp->tunnel_pending = 0;
 			return;
+		}
 	}
 
 	cookie = ktime_get_ns();
 	ret = dptx_tunnel_change_owner(dcp, cookie, true);
 	if (ret) {
+		/* A suspend boundary must not consume an unprepared offer. */
+		if (ret != -EAGAIN) {
+			guard(mutex)(&dcp->hpd_mutex);
+			if (dcp->tunnel_pending == id)
+				dcp->tunnel_pending = 0;
+		}
 		dev_dbg(dcp->dev, "DP source unavailable: %d\n", ret);
 		return;
 	}
@@ -1503,7 +1523,8 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 	mutex_lock(&dcp->hpd_mutex);
 	service = dcp->dptxport[0].service;
 	if (!service || dcp->tunnel_service != service || dcp->tunnel_cookie != cookie ||
-	    dcp->tunnel_phase != DCP_TUNNEL_CLAIMED || dcp->tunnel_watch) {
+	    dcp->tunnel_phase != DCP_TUNNEL_CLAIMED || dcp->tunnel_watch ||
+	    dcp->tunnel_pending != id) {
 		ret = -ESTALE;
 	} else if (!dptx_tunnel_usable(dcp)) {
 		ret = -ENODEV;
@@ -1513,9 +1534,14 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 		if (ret && dcp->tunnel_phase == DCP_TUNNEL_WITHDRAW &&
 		    dptx_tunnel_usable(dcp))
 			dptx_tunnel_withdraw(dcp, service);
-		if (ret && dcp->tunnel_phase == DCP_TUNNEL_DRAINING)
-			dcp->tunnel_watch->retiring = true;
 	}
+	/* Sleep can also start after the claim, before preparation. */
+	if (!dcp_lifecycle_sleeping() && dcp->tunnel_pending == id)
+		dcp->tunnel_pending = 0;
+	if (ret && service && dcp->tunnel_cookie == cookie && dcp->tunnel_service == service &&
+	    (dcp->tunnel_phase == DCP_TUNNEL_CLAIMED ||
+	     dcp->tunnel_phase == DCP_TUNNEL_DRAINING))
+		dcp->tunnel_retiring = cookie;
 	mutex_unlock(&dcp->hpd_mutex);
 	dcp_lifecycle_unlock();
 
@@ -1523,7 +1549,7 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 		dev_dbg(dcp->dev, "DP source activation failed: %d\n", ret);
 		/* Also covers failure before a loss watch could be installed. */
 		ret = dptx_tunnel_change_owner(dcp, cookie, false);
-		if (ret && ret != -EBUSY && ret != -ESTALE)
+		if (ret && ret != -EBUSY && ret != -ESTALE && ret != -EAGAIN)
 			dev_warn(dcp->dev, "failed to drop unused DP source: %d\n", ret);
 	}
 }
@@ -1579,8 +1605,49 @@ void dptxep_register_inputs(struct drm_device *drm)
 	}
 
 	if (source) {
+		dcp_lifecycle_lock();
+		list_add_tail(&source->tunnel_node, &dptx_tunnel_outputs);
+		dcp_lifecycle_unlock();
 		drm_for_each_crtc(crtc, drm)
 			dptx_listen(source, platform_get_drvdata(to_apple_crtc(crtc)->dcp));
+	}
+#endif
+}
+
+/* Avoid restoring a saved scanout to a path removed during suspend. */
+bool dptxep_tunnel_lost(struct platform_device *pdev)
+{
+#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
+	struct apple_dcp *dcp = platform_get_drvdata(pdev);
+
+	guard(mutex)(&dcp->hpd_mutex);
+	return dptx_watch_lost(dcp);
+#else
+	return false;
+#endif
+}
+
+/*
+ * The connection manager silently retires DP paths at suspend. Work can
+ * also run between the freezer and the PM notifier in either direction.
+ * Only recheck sources that still belong to this driver. An aborted
+ * suspend may have left a working input completely unchanged.
+ */
+void dptxep_resume_inputs(void)
+{
+#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
+	struct apple_dcp *dcp;
+
+	/* The caller holds the display lifecycle lock. */
+	list_for_each_entry(dcp, &dptx_tunnel_outputs, tunnel_node) {
+		struct dptx_loss_watch *watch;
+
+		guard(mutex)(&dcp->hpd_mutex);
+		watch = dcp->tunnel_watch;
+		if (watch && !watch->attempted && dptx_watch_lost(dcp))
+			queue_work(system_freezable_wq, &watch->work);
+		if (dcp->tunnel_retiring || dcp->tunnel_pending)
+			queue_work(system_freezable_wq, &dcp->tunnel_work);
 	}
 #endif
 }
@@ -1603,6 +1670,9 @@ void dptxep_unregister_inputs(struct drm_device *drm)
 
 		if (!dcp->hdmi_hpd)
 			continue;
+		dcp_lifecycle_lock();
+		list_del_init(&dcp->tunnel_node);
+		dcp_lifecycle_unlock();
 		scoped_guard(mutex, &dcp->hpd_mutex)
 			dcp->tunnel_pending = 0;
 		flush_work(&dcp->tunnel_work);

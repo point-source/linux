@@ -231,6 +231,10 @@ struct apple_dcp {
 	struct tb_dp_source_listener *tunnel_input;
 	/* Newest offered USB4 source ID, protected by hpd_mutex. */
 	u64 tunnel_pending;
+	/* Deferred release may precede installation of a loss watch. */
+	u64 tunnel_retiring;
+	/* Fixed output registration, protected by the display lifecycle lock. */
+	struct list_head tunnel_node;
 	struct work_struct tunnel_work;
 	struct mux_control *tunnel_mux;
 	enum dcp_tunnel_phase tunnel_phase;
