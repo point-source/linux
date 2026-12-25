@@ -808,14 +808,15 @@ int dcp_retirement_restart_locked(struct apple_dcp *dcp)
 /*
  * Retry only while the engine can still become eligible on its own. A fixed
  * port with its sink present waits for the unplug kick instead; a used
- * engine without a fixed port is never eligible.
+ * engine without a fixed port is never eligible. A tunnel holding the
+ * transmitter will request an idle check when it releases the service.
  */
 static bool idle_should_retry(struct apple_dcp *dcp, int ret)
 {
 	struct dcp_retirement *idle = dcp->retirement;
 
 	if ((ret != -EBUSY && ret != -EPROBE_DEFER) || idle->stopping ||
-	    idle->state != DCP_IDLE_READY)
+	    idle->state != DCP_IDLE_READY || READ_ONCE(dcp->tunnel_service))
 		return false;
 	if (dcp_has_fixed_output(dcp))
 		return !dcp_fixed_output_hpd(dcp);
