@@ -467,3 +467,33 @@ guest passed 116 tests. These included 18 positive display cases,
 24 lane changes during preparation, and eight budgets too small for
 the available clocks. None of the latter two groups asserted HPD.
 The new reduction preference still needs a physical constrained path.
+
+### For Humans — both adapter limits before training
+
+When there is enough bandwidth, the connection manager copies the
+DP OUT capability without reducing it. The local input can support
+a lower rate or fewer lanes. Section 6.2.1.2 of the USB4 Connection
+Manager Guide distinguishes the initial adapter limits from the later
+receiver result. A local HBR2 x4 input and an HBR3 x2 output allow
+at most HBR2 x2 before receiver discovery.
+
+The host reads the two adjacent capability words together and checks
+the effective rate and lane count at each preparation boundary. The
+number of configuration requests stays the same. A local input may
+support extended rates even while using its 8b/10b capability. A
+remote UHBR offer remains outside the supported clock path.
+
+A CPU-only test paired all four legacy rates and three widths at
+each end. The remote-only code reported at least one limit above the
+local input in 54 of 144 cases. The updated path stayed within both
+limits. The simulated transmitter started on the 36 combinations
+within the available clock range. The other 108 were rejected before
+HPD. In addition to malformed encodings, the tests included 120
+changes to an effective limit and 432 configuration read errors.
+
+Built-in and modular ARM64 builds passed. The public guest passed
+55 Thunderbolt and four crossbar tests. A separate KASAN and lockdep
+guest passed 118 tests including all 144 adapter pairings. A separate
+callback test covered 2016 rate and lane requests in pairs and checked
+the resulting color budget. The two-word capability read and smaller
+links have not yet been exercised on hardware.
