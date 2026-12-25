@@ -789,3 +789,30 @@ two writes instead of six reads and three writes. The in-tree
 granularity test requires no hardware. This is allocation-mode
 coverage in software. The direct display trial did not use
 allocation mode.
+
+### For Humans — validate the connector before an offer
+
+The host used to follow one remote endpoint to decide where
+to offer a source. The PHY later checked both directions of
+the Thunderbolt and SuperSpeed links. This could wake a display
+engine for a path the PHY would refuse. Even the PHY lookup
+accepted a disabled port or the first of multiple endpoints
+on a link that must be point to point.
+
+Use the same two reciprocal links for the offer, preparation
+and PHY lookup. Require a single usable port and endpoint for
+each end and check the ports containers where present. Do not
+require the PHY driver to have probed to identify the connector.
+Selection still needs the bound driver, measured hardware
+resources, active tunnel, power and matching activation ID.
+
+The arm64 guest checked 49 synthetic graphs and 30 paths
+derived from ten saved Linux board configurations. Only the
+relevant topology was copied into the guest, with dummy router
+and PHY devices. The original offer predicate accepted 37
+invalid synthetic graphs. The original PHY lookup accepted
+15. Neither count indicates that a physical clock was driven.
+Both lookups now match all 79 expectations. They retain all
+27 enabled board paths and reject all three disabled routers.
+The 69 existing public guest tests also passed with KASAN
+and lockdep. This does not enable another port or machine.
