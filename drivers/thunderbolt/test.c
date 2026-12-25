@@ -2439,7 +2439,7 @@ static void tb_test_dp_source_budget(struct kunit *test)
 	struct list_head *tunnels;
 	struct tb_port *in;
 	struct tb *tb;
-	u32 cap;
+	u32 cap, initial;
 
 	host = alloc_host(test);
 	KUNIT_ASSERT_NOT_NULL(test, host);
@@ -2465,6 +2465,12 @@ static void tb_test_dp_source_budget(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 5400);
 	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_lanes(cap), 2);
 	KUNIT_EXPECT_TRUE(test, cap & DP_COMMON_CAP_LTTPR_NS);
+
+	/* A second stream can have 10080 Mb/s before DPTX negotiation. */
+	initial = full | DP_COMMON_CAP_LTTPR_NS;
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 10080, full | DP_COMMON_CAP_BW_MODE,
+						     &initial), 0);
+	KUNIT_EXPECT_EQ(test, initial, cap);
 
 	/* Skip RBR x4 if only HBR2 x1 can be prepared. */
 	cap = full;
