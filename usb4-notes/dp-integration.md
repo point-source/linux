@@ -2639,3 +2639,49 @@ preceded source publication. Both modes produced a display clock
 warning. No FIFO, AER or DART error was observed. This attachment
 checks the normal startup path. It does not exercise late registration,
 a competing path, receiver replacement or system sleep.
+
+### For Humans — idle engines and sharing a transmitter with HDMI
+
+These are software tests after build 50. The hardware run kept the
+external display engine awake and the physical HDMI port empty.
+The guest uses the driver workers, modeset locks and simulated GPIO,
+firmware, crossbar and power operations. It can test ownership and
+call order. It cannot verify electrical behavior or firmware restart.
+
+With an idle external engine the original guest lost an offer before
+preparing the input. The updated worker restarted the engine once,
+prepared the input once and raised HPD once. A non-consuming check
+in the USB4 driver rejects a withdrawn offer before wake. Preparation
+still checks the activation after wake. The tests included 19 busy
+or unsupported cases, four restart errors, system sleep and seven
+changes during restart. A separate check of the idle worker covered
+2688 combinations of state and return value. It suppressed 16 retries
+while the tunnel owned the transmitter and left the other decisions
+unchanged. A successful release now requests the next idle check.
+
+There were two ways to strand the transmitter when a native HDMI
+sink appeared. A high GPIO before path loss blocked HPD withdrawal.
+A high GPIO during the display request blocked release of the request
+before HPD. Both left the mux selected after scanout stopped. Each
+case now performs one matching cleanup and releases the mux once.
+An HDMI signal still prevents starting a new tunnel.
+
+The driver remembers a debounced HDMI level during USB4 ownership,
+including while scanout drains. It checks the level again after the
+old owner releases the hardware. The guest observed no native
+connection while USB4 was live or its commit unfinished, then one
+connection on successful release. Removal before release, a failed
+GPIO read, failed withdrawal and failed mux deselection did not
+start the native output. The guest also exercised replacement and
+a retained or lost source across the software sleep boundary.
+
+The final KASAN and lockdep guest passed 137 tests, including 13
+native handoff cases. The private ARM64 configuration linked and
+20 combinations of USB4, crossbar, driver and header availability
+compiled with the expected symbol dependencies. The public USB4
+built-in guest passed 55 Thunderbolt and four crossbar tests. The
+modular build passed too. The USB4 source check is in 3a4a8776c2.
+
+The tests cover one shared transmitter. They do not establish
+simultaneous operation on that engine or the reverse handoff when
+a new USB4 offer arrives while native HDMI is already using it.
