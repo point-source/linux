@@ -522,8 +522,8 @@ dptxport_call_will_change_link_config(struct apple_epic_service *service)
 static int
 dptxport_call_did_change_link_config(struct apple_epic_service *service)
 {
-	/* assume the link config did change and wait a little bit */
-	mdelay(10);
+	/* Let the link settle without occupying the AFK worker CPU. */
+	usleep_range(10000, 10100);
 
 	return 0;
 }

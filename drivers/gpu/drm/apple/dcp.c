@@ -221,7 +221,7 @@ static void dcp_delayed_vblank(struct work_struct *work)
 	struct apple_dcp *dcp = container_of(work, struct apple_dcp, vblank_wq);
 	struct apple_crtc *crtc = dcp->crtc;
 
-	mdelay(5);
+	usleep_range(5000, 5100);
 
 	/*
 	 * A real swap may have completed while this work was queued.
