@@ -1951,8 +1951,8 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	mutex_lock(&tb->lock);
 	source->reply_cookie = first;
 	schedule_work(&source->reply);
-	tb_dp_source_stop(tunnel, false);
-	tb_dp_source_stop(tunnel, false);
+	tb_dp_source_stop(tunnel, NULL);
+	tb_dp_source_stop(tunnel, NULL);
 	KUNIT_EXPECT_EQ(test, source->state.cookie, 0);
 	KUNIT_EXPECT_EQ(test, source->stops, 1);
 	tb_dp_source_start(tunnel);
@@ -1965,7 +1965,7 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	old.src_port = in;
 	old.dp_source_id = first;
 	INIT_LIST_HEAD(&old.dp_source_node);
-	tb_dp_source_stop(&old, true);
+	tb_dp_source_stop(&old, in);
 	KUNIT_EXPECT_EQ(test, old.dp_source_id, 0);
 	KUNIT_EXPECT_EQ(test, source->state.cookie, tunnel->dp_source_id);
 	mutex_unlock(&tb->lock);
@@ -1986,7 +1986,7 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
 	KUNIT_EXPECT_EQ(test, source->prepares, 1);
 	mutex_lock(&tb->lock);
-	tb_dp_source_stop(tunnel, true);
+	tb_dp_source_stop(tunnel, out);
 	tb_dp_source_start(tunnel);
 	mutex_unlock(&tb->lock);
 	flush_work(&source->loss);
@@ -2024,25 +2024,39 @@ static void tb_test_dp_source_lifetime(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -EALREADY);
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
 	mutex_lock(&tb->lock);
-	tb_dp_source_stop(tunnel, true);
+	tb_dp_source_stop(tunnel, out);
 	tb_dp_source_start(tunnel);
 	mutex_unlock(&tb->lock);
 	flush_work(&source->loss);
 	KUNIT_EXPECT_EQ(test, source->losses, 0);
 
-	/* A successful activation delivers exactly one physical loss. */
+	/* Suspend and loss on a different branch must leave the consumer quiet. */
+	for (i = 0; i < 2; i++) {
+		first = source->state.cookie;
+		KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), 0);
+		mutex_lock(&tb->lock);
+		tb_dp_source_stop(tunnel, i ? &host->ports[3] : NULL);
+		tb_dp_source_start(tunnel);
+		mutex_unlock(&tb->lock);
+		flush_work(&source->loss);
+		KUNIT_EXPECT_EQ(test, source->losses, 0);
+		KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
+		tb_dp_source_unwatch(first, &source->loss);
+	}
+
+	/* A DP OUT unplug can leave the dock attached. Deliver loss once. */
 	first = source->state.cookie;
 	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), 0);
 	KUNIT_EXPECT_EQ(test, route.input, 1);
 	KUNIT_EXPECT_EQ(test, route.max_rate, 8100);
 	KUNIT_EXPECT_EQ(test, route.max_lanes, 4);
 	KUNIT_EXPECT_TRUE(test, source->state.consumed);
-	KUNIT_EXPECT_EQ(test, source->prepares, 3);
+	KUNIT_EXPECT_EQ(test, source->prepares, 5);
 	mutex_lock(&tb->lock);
 	tunnel->state = TB_TUNNEL_ACTIVE;
-	tb_dp_source_stop(tunnel, true);
-	tb_dp_source_stop(tunnel, true);
-	KUNIT_EXPECT_EQ(test, source->stops, 5);
+	tb_dp_source_stop(tunnel, out);
+	tb_dp_source_stop(tunnel, out);
+	KUNIT_EXPECT_EQ(test, source->stops, 7);
 	KUNIT_EXPECT_EQ(test, source->state.cookie, 0);
 	list_del_init(&tunnel->list);
 	mutex_unlock(&tb->lock);
@@ -2136,7 +2150,7 @@ static void tb_test_dp_source_listener(struct kunit *test)
 	KUNIT_EXPECT_NE(test, wait_for_completion_timeout(&ctx.entered, HZ), 0);
 
 	/* Replace the input while its first callback is waiting for the domain. */
-	tb_dp_source_stop(tunnel, true);
+	tb_dp_source_stop(tunnel, tunnel->src_port);
 	tb_dp_source_start(tunnel);
 	next = source->state.cookie;
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&connector, 1, first));
@@ -2157,7 +2171,7 @@ static void tb_test_dp_source_listener(struct kunit *test)
 	/* Stopping delivery of new sources must not cancel prepared loss work. */
 	mutex_lock(&tb->lock);
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&connector, 1, next));
-	tb_dp_source_stop(tunnel, true);
+	tb_dp_source_stop(tunnel, tunnel->src_port);
 	list_del_init(&tunnel->list);
 	mutex_unlock(&tb->lock);
 	flush_work(&source->loss);

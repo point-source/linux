@@ -145,7 +145,7 @@ struct tb_tunnel *tb_tunnel_alloc_usb3(struct tb *tb, struct tb_port *up,
 				       int max_down);
 
 void tb_dp_source_start(struct tb_tunnel *tunnel);
-void tb_dp_source_stop(struct tb_tunnel *tunnel, bool unplug);
+void tb_dp_source_stop(struct tb_tunnel *tunnel, const struct tb_port *lost);
 void tb_tunnel_put(struct tb_tunnel *tunnel);
 int tb_tunnel_activate(struct tb_tunnel *tunnel);
 void tb_tunnel_deactivate(struct tb_tunnel *tunnel);

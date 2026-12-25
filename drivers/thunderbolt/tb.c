@@ -909,7 +909,8 @@ void tb_dp_source_start(struct tb_tunnel *tunnel)
 	nhi->ops->dp_source(nhi, in->port, tunnel->dp_source_id, true);
 }
 
-void tb_dp_source_stop(struct tb_tunnel *tunnel, bool unplug)
+/* Suspend and shutdown retire the ID without reporting a failed path. */
+void tb_dp_source_stop(struct tb_tunnel *tunnel, const struct tb_port *lost)
 {
 	struct tb *tb = tunnel->tb;
 	struct tb_nhi *nhi = tb->nhi;
@@ -921,7 +922,7 @@ void tb_dp_source_stop(struct tb_tunnel *tunnel, bool unplug)
 
 	scoped_guard(mutex, &tb_dp_sources_lock) {
 		list_del_init(&tunnel->dp_source_node);
-		if (unplug && tunnel->dp_loss)
+		if (lost && tunnel->dp_loss && tb_tunnel_port_on_path(tunnel, lost))
 			queue_work(system_freezable_wq, tunnel->dp_loss);
 		tunnel->dp_loss = NULL;
 	}
@@ -2147,7 +2148,7 @@ static void tb_discover_tunnels(struct tb *tb)
 	}
 }
 
-static void tb_deactivate_and_free_tunnel(struct tb_tunnel *tunnel, struct tb_port *unplug)
+static void tb_deactivate_and_free_tunnel(struct tb_tunnel *tunnel, const struct tb_port *lost)
 {
 	struct tb_port *src_port, *dst_port;
 	struct tb *tb;
@@ -2155,8 +2156,7 @@ static void tb_deactivate_and_free_tunnel(struct tb_tunnel *tunnel, struct tb_po
 	if (!tunnel)
 		return;
 
-	tb_dp_source_stop(tunnel, unplug && tunnel->dp_source_id &&
-			  tb_tunnel_port_on_path(tunnel, unplug));
+	tb_dp_source_stop(tunnel, lost);
 	tb_tunnel_deactivate(tunnel);
 	list_del(&tunnel->list);
 
@@ -2363,7 +2363,7 @@ static void tb_dp_tunnel_active(struct tb_tunnel *tunnel)
 		if (ret) {
 			tb_tunnel_warn(tunnel,
 				       "failed to read consumed bandwidth, tearing down\n");
-			tb_deactivate_and_free_tunnel(tunnel, NULL);
+			tb_deactivate_and_free_tunnel(tunnel, in);
 		} else {
 			tb_reclaim_usb3_bandwidth(tb, in, out);
 			/*
@@ -2634,7 +2634,7 @@ static void tb_dp_resource_unavailable(struct tb *tb, struct tb_port *port,
 
 	tunnel = tb_find_tunnel(tb, TB_TUNNEL_DP, in, out);
 	if (tunnel)
-		tb_deactivate_and_free_tunnel(tunnel, NULL);
+		tb_deactivate_and_free_tunnel(tunnel, port);
 	else
 		tb_enter_redrive(port);
 	list_del_init(&port->list);
@@ -3395,7 +3395,7 @@ static void tb_stop(struct tb *tb)
 		 * the driver to be functional so we tear them down.
 		 * Other protocol tunnels can be left intact.
 		 */
-		tb_dp_source_stop(tunnel, false);
+		tb_dp_source_stop(tunnel, NULL);
 		if (tb_tunnel_is_dma(tunnel) ||
 		    (tb_tunnel_is_dp(tunnel) && !tb_tunnel_is_active(tunnel)))
 			tb_tunnel_deactivate(tunnel);
