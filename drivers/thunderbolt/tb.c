@@ -700,11 +700,20 @@ EXPORT_SYMBOL_GPL(tb_dp_source_unlisten);
 bool tb_dp_source_offer(struct fwnode_handle *connector, unsigned int input, u64 id)
 {
 	struct tb_dp_source_listener *listener;
+	struct tb_tunnel *tunnel;
 
 	guard(mutex)(&tb_dp_sources_lock);
 	listener = tb_dp_source_lookup(connector, input);
-	if (!listener || !id || !tb_dp_source_find(id))
+	if (!listener || !id)
 		return false;
+	tunnel = tb_dp_source_find(id);
+	if (!tunnel)
+		return false;
+
+	lockdep_assert_held(&tunnel->tb->lock);
+	if (tunnel->dp_source_offered || tunnel->dp_prepare_started)
+		return false;
+	tunnel->dp_source_offered = true;
 
 	/* A replacement on this same input supersedes a pending offer. */
 	listener->pending = id;
@@ -928,6 +937,7 @@ void tb_dp_source_stop(struct tb_tunnel *tunnel, const struct tb_port *lost)
 	}
 	nhi->ops->dp_source(nhi, tunnel->src_port->port, tunnel->dp_source_id, false);
 	tunnel->dp_source_id = 0;
+	tunnel->dp_source_offered = false;
 }
 
 static struct tb_tunnel *tb_find_first_usb3_tunnel(struct tb *tb,

@@ -2146,11 +2146,15 @@ static void tb_test_dp_source_listener(struct kunit *test)
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&other, 1, first));
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&connector, 0, first));
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&connector, 1, 0));
+	KUNIT_EXPECT_FALSE(test, tunnel->dp_source_offered);
 	KUNIT_EXPECT_TRUE(test, tb_dp_source_offer(&connector, 1, first));
+	KUNIT_EXPECT_TRUE(test, tunnel->dp_source_offered);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&connector, 1, first));
 	KUNIT_EXPECT_NE(test, wait_for_completion_timeout(&ctx.entered, HZ), 0);
 
 	/* Replace the input while its first callback is waiting for the domain. */
 	tb_dp_source_stop(tunnel, tunnel->src_port);
+	KUNIT_EXPECT_FALSE(test, tunnel->dp_source_offered);
 	tb_dp_source_start(tunnel);
 	next = source->state.cookie;
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&connector, 1, first));
