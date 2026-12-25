@@ -387,15 +387,15 @@ static int __tb_path_deactivate_hop(struct tb_port *port, int hop_index,
 	if (ret)
 		return ret;
 
-	/* Already disabled */
-	if (!hop.enable)
+	/* A disabled USB4 path may still have packets queued. */
+	if (hop.enable) {
+		hop.enable = 0;
+		ret = tb_port_write(port, &hop, TB_CFG_HOPS, 2 * hop_index, 2);
+		if (ret)
+			return ret;
+	} else if (!tb_switch_is_usb4(port->sw) || !hop.pending) {
 		return 0;
-
-	hop.enable = 0;
-
-	ret = tb_port_write(port, &hop, TB_CFG_HOPS, 2 * hop_index, 2);
-	if (ret)
-		return ret;
+	}
 
 	/* Wait until it is drained */
 	timeout = ktime_add_ms(ktime_get(), 500);
@@ -405,6 +405,10 @@ static int __tb_path_deactivate_hop(struct tb_port *port, int hop_index,
 			return ret;
 
 		if (!hop.pending) {
+			/* USB4 section 5.4.1 requires tTeardown before reuse. */
+			if (tb_switch_is_usb4(port->sw))
+				udelay(2);
+
 			if (clear_fc) {
 				/*
 				 * Clear flow control. Protocol adapters
