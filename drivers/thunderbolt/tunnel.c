@@ -1485,7 +1485,7 @@ static void tb_dp_init_aux_path(struct tb_path *path, bool pm_support)
 	}
 }
 
-static int tb_dp_init_video_credits(struct tb_path_hop *hop)
+static int tb_dp_init_video_credits(struct tb_path_hop *hop, bool activated)
 {
 	struct tb_port *port = hop->in_port;
 	struct tb_switch *sw = port->sw;
@@ -1495,15 +1495,15 @@ static int tb_dp_init_video_credits(struct tb_path_hop *hop)
 		size_t max_dp_streams;
 
 		tb_available_credits(port, &max_dp_streams);
+
 		/*
-		 * Read the number of currently allocated NFC credits
-		 * from the lane adapter. Since we only use them for DP
-		 * tunneling we can use that to figure out how many DP
-		 * tunnels already go through the lane adapter.
+		 * A discovered path already contributes to the adapter's
+		 * NFC buffer count. Include the new stream only on setup.
 		 */
-		nfc_credits = port->config.nfc_credits &
-				ADP_CS_4_NFC_BUFFERS_MASK;
-		if (nfc_credits / sw->min_dp_main_credits > max_dp_streams)
+		nfc_credits = port->config.nfc_credits & ADP_CS_4_NFC_BUFFERS_MASK;
+		if (!activated)
+			nfc_credits += sw->min_dp_main_credits;
+		if (nfc_credits > max_dp_streams * sw->min_dp_main_credits)
 			return -ENOSPC;
 
 		hop->nfc_credits = sw->min_dp_main_credits;
@@ -1528,7 +1528,7 @@ static int tb_dp_init_video_path(struct tb_path *path, bool pm_support)
 	tb_path_for_each_hop(path, hop) {
 		int ret;
 
-		ret = tb_dp_init_video_credits(hop);
+		ret = tb_dp_init_video_credits(hop, path->activated);
 		if (ret)
 			return ret;
 		if (pm_support)
@@ -1755,8 +1755,9 @@ struct tb_tunnel *tb_tunnel_alloc_dp(struct tb *tb, struct tb_port *in,
 			     link_nr, "Video");
 	if (!path)
 		goto err_free;
-	tb_dp_init_video_path(path, pm_support);
 	paths[TB_DP_VIDEO_PATH_OUT] = path;
+	if (tb_dp_init_video_path(path, pm_support))
+		goto err_free;
 
 	path = tb_path_alloc(tb, in, TB_DP_AUX_TX_HOPID, out,
 			     TB_DP_AUX_TX_HOPID, link_nr, "AUX TX");
