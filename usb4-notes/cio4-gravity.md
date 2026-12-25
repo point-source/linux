@@ -707,3 +707,28 @@ allocation-mode setup. With 8640 Mb/s available and two full HBR3
 adapters, the automatic path selects HBR2 x2 even if the output
 also advertises UHBR. This needs a physical dual-capability adapter
 test. The lab has no UHBR clock or 128b/132b transport support.
+
+### For Humans — DisplayPort shutdown order
+
+The USB4 Connection Manager Guide, section 5.4.3.4, disables DP OUT
+and then DP IN. The main path goes first, followed by AUX from the
+display and AUX toward the display. AUX RX at the host is the guide's
+DP OUT AUX path. Setup uses the opposite AUX order. USB4 section
+10.4.3.5 leaves router behavior undefined if the source HPD clear
+precedes path teardown.
+
+An input error used to skip output shutdown altogether. Both ends
+now get independent attempts. On older adapters the driver clears
+the programmable Hop IDs only after disabling that adapter. The
+existing source HPD clear follows the path loop. This orders the
+requests. An unreachable router or a hop that fails to drain can
+still prevent complete cleanup.
+
+An isolated arm64 guest recorded calls with simulated ports and
+paths. The original code passed two non-display controls and
+failed 17 DisplayPort sequences. All 19 passed after the change,
+including partial discovery, missing output, errors at either end,
+mixed generations, bandwidth mode and recycling old paths. The
+28 setup and rollback cases still passed with simulated adapter
+configuration space. These tests cover ordering only. They do not
+measure physical HPD or prove a dock can reconnect.
