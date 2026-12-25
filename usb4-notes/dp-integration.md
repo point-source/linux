@@ -2499,3 +2499,60 @@ driver compiled, as did 19 object configurations.
 The prototype retains only the newest pending offer on one shared
 transmitter. It does not implement arbitration between simultaneous
 displays. It has no test result from a physical fast reconnect.
+
+### For Humans — one receiver read per work item on the direct display
+
+Build 49 combined the shared display worker, DP adapter loss reporting
+and the new receiver polling policy. Build 48 already started the
+display from the USB4 offer. Each build had one observed direct
+attachment. The policy was enabled for publication of one new input.
+The driver claimed the transmitter, prepared the source, selected the
+mux and asserted HPD without a userspace transmitter command.
+
+The first five rows measure function entries from the connection
+manager's source notification on a monotonic clock. The final two
+rows isolate shorter intervals. Times are in milliseconds.
+
+| Interval | Build 48 | Build 49 |
+| --- | ---: | ---: |
+| Source to preparation | 0.053 | 0.061 |
+| Source to HPD assertion | 26.462 | 6.215 |
+| Source to receiver completion callback | 534.894 | 527.619 |
+| Source to AV service initialization | 547.390 | 526.686 |
+| Source to first atomic modeset | 2267.935 | 2218.500 |
+| CM validation to host validation | 20.542 | 0.001 |
+| HPD assertion to AV service initialization | 520.928 | 520.471 |
+
+Each of the 21 receiver work items entered the receiver wait helper
+once and made one configuration read. The intervals between read
+entries ranged from 25.172 to 27.009 ms. Three later bandwidth
+queries are excluded. The observer traced calls already made by
+the driver. Build 48 had eight work items and no per-read trace.
+
+AV initialization began 0.868 ms before the last worker read on
+build 49. The callback timestamp therefore measures host observation
+of completion. It cannot identify the instant the receiver became
+ready. AV initialization to command 21 still took 1447.884 ms.
+The first modeset was 49.435 ms earlier in this pair of runs.
+One attachment per build cannot establish a typical latency gain
+or the time to the first visible frame.
+
+The native three-block EDID passed validation. Four maximum-rate
+replies matched HBR3 on four lanes. USB4 carried two 20 Gb/s lanes
+in each direction. The first mode was uncompressed RGB10 SDR at
+5120×2160 and 71.998 Hz. One temporary BT.2100 PQ request preserved
+the timing and HPD. KMS reported type 1 metadata with zero mastering
+and content light values. The camera distinguished both patterns in
+both modes. The saved desktop configuration was unchanged.
+
+On removal the driver entered HPD withdrawal once, 4 microseconds
+after entry to the loss worker. Hotplug work preceded atomic disable
+by 3482.223 ms. The driver released the mux once after hardware
+completion, 5.121 ms from disable entry. All claims cleared and all
+nine observed domains suspended. No FIFO, AER or DART errors appeared.
+
+The PHY pipe handler warning, early firmware transport timeouts,
+PCIe link down with an unauthorized peer and the DCP clock mismatch
+also appeared on build 48. Their impact remains undetermined.
+Physical overlap, a display unplugged behind a powered dock, lower
+rates, resume and artifacts on the other receiver remain open.
