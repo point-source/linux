@@ -45,8 +45,9 @@ config DRM_APPLE_KUNIT_TEST
 	  Check color priorities and uncompressed DisplayPort link limits.
 	  Exercise the native default, equal bandwidth choices, reduced
 	  lane counts and the clock margin for SDR and HDR. Also check
-	  that a lost output cannot block resume of a panel. These tests
-	  run without a display processor or a monitor. If unsure, say N.
+	  that an old vblank fallback leaves the next flip pending and
+	  a lost output cannot block resume of a panel. These tests run
+	  without a display processor or a monitor. If unsure, say N.
 
 config DRM_APPLE_KUNIT_RESUME_TEST
 	def_bool DRM_APPLE_KUNIT_TEST && PM_SLEEP && DRM=y

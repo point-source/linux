@@ -7,6 +7,8 @@
  * Copyright (C) 2014 Endless Mobile
  */
 
+#include <kunit/visibility.h>
+
 #include <linux/aperture.h>
 #include <linux/component.h>
 #include <linux/delay.h>
@@ -331,8 +333,8 @@ static void apple_crtc_atomic_disable(struct drm_crtc *crtc,
 	}
 }
 
-static void apple_crtc_atomic_begin(struct drm_crtc *crtc,
-				    struct drm_atomic_commit *commit)
+VISIBLE_IF_KUNIT void apple_crtc_atomic_begin(struct drm_crtc *crtc,
+					     struct drm_atomic_commit *commit)
 {
 	struct apple_crtc *apple_crtc = to_apple_crtc(crtc);
 	unsigned long flags;

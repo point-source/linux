@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 /* Copyright 2021 Alyssa Rosenzweig */
 
+#include <kunit/visibility.h>
+
 #include <linux/align.h>
 #include <linux/bitmap.h>
 #include <linux/clk.h>
@@ -216,7 +218,7 @@ int dcp_set_crc(struct drm_crtc *crtc, bool enabled)
 }
 
 /* A disconnect or missing swap may require a synthetic completion. */
-static void dcp_delayed_vblank(struct work_struct *work)
+VISIBLE_IF_KUNIT void dcp_delayed_vblank(struct work_struct *work)
 {
 	struct apple_dcp *dcp = container_of(work, struct apple_dcp, vblank_wq);
 	struct apple_crtc *crtc = dcp->crtc;

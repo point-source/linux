@@ -14,6 +14,11 @@
 
 extern const struct drm_mode_config_funcs apple_mode_config_funcs;
 
+#if IS_ENABLED(CONFIG_KUNIT)
+void apple_crtc_atomic_begin(struct drm_crtc *crtc, struct drm_atomic_commit *commit);
+void dcp_delayed_vblank(struct work_struct *work);
+#endif
+
 struct apple_crtc {
 	struct drm_crtc base;
 	struct drm_pending_vblank_event *event;
