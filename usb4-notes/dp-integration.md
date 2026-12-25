@@ -2742,3 +2742,40 @@ with 54 Thunderbolt and four crossbar tests under KASAN and lockdep.
 An offline harness also exercised the format budget through 2,016
 paired rate and lane requests across 36 adapter pairings. This does
 not establish receiver behavior on a real reduced link.
+
+### For Humans — identifying the display after a route change
+
+The DCP can reuse a transmitter and the same AV service across
+different displays. A delayed DisplayAttributes transfer could
+restore HDR support from the old display even though the timing
+table had already been retired. Physical dimensions and HDR
+support now follow the same connection generation as the table.
+A successful current transfer can arrive before or after the
+timings. A failed current transfer clears the attributes and
+keeps the panel fallback.
+
+The DRM EDID property is now the only cached EDID. Its generation
+changes on a service rebind, a change of tunnel owner, display
+loss or a controller crash. Recheck the generation after reading
+the service, before publishing a reply. A missing EDID leaves
+the firmware modes available and discards the previous identity.
+The old lab-only metadata override fallback has been removed.
+When the EDID omits dimensions, the firmware dimensions can still
+change on a later probe without a second EDID transaction.
+
+An arm64 guest split synthetic property lists across route
+changes. Eight of 16 checks failed before the fix. All 16 passed
+afterwards. A DRM connector fixture used synthetic AV replies.
+Reusing one service used to leave display A in the EDID property
+after display B supplied its timings. With the fix, two probes
+of A used one read, swapping to B caused a new read, and a failed
+read showed no EDID until a successful retry. A simulated HDR to
+SDR swap cleared PQ and Type 1 from the DRM display information.
+The expanded suite passed 15 cases including 343 combinations of
+capability fields. Replays of both saved timing tables preserved
+all 576 link and color decisions.
+
+A transfer first observed after the change cannot be attributed
+to a prior display from the host generation alone. This is guest
+coverage. A physical swap through a powered dock and a same-port
+reconnection still need validation.
