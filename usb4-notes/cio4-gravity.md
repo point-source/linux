@@ -732,3 +732,33 @@ mixed generations, bandwidth mode and recycling old paths. The
 28 setup and rollback cases still passed with simulated adapter
 configuration space. These tests cover ordering only. They do not
 measure physical HPD or prove a dock can reconnect.
+
+### For Humans — shared bandwidth and the adapter's grant
+
+In DP bandwidth allocation mode a 17280 Mb/s HBR2 x4 link can
+receive a grant of 17500 Mb/s with a 250 Mb/s granularity. The
+extra 220 Mb/s encodes the maximum. It cannot carry more video.
+The old code admitted this request with 17280 Mb/s available but
+subtracted another 220 Mb/s from an empty group. With the same
+grant in place, a rejected increase could return 17250 Mb/s after
+the unrounded value was converted back to adapter units.
+
+The group and link transition calculations now use the link's
+actual capacity. A failed change leaves the group intact, including
+the release timer. If USB3 has given up bandwidth, an unsuccessful
+link transition also runs the normal reclaim step. The driver keeps
+an existing allocation in the adapter's exact units for rollback.
+This avoids one redundant maximum calculation per managed request.
+See USB4 sections 10.7.2 and 10.7.3 and the Connection Manager
+Guide section 6.2.1.3.2.
+
+An arm64 guest exercised the driver with simulated grants and
+link transitions. Group cases went from 9 to 15 to 21 of 21.
+Grant recovery cases went from 9 to 17 of 17. A separate arithmetic
+sweep over 6870560 cases in both directions found 35744 negative
+group balances before the changes and zero afterwards. Across
+900032 cases with quantized grants, mismatches fell from 5220 to
+zero. These are synthetic boundary and fault tests. They include
+extended rate calculations without driving extended clocks. The
+direct display test used fixed link budgeting. No physical
+allocation-mode or multi-display test has been performed here.
