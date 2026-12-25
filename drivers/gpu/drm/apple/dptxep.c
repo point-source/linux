@@ -907,9 +907,9 @@ static void dptx_set_tunnel_hpd(struct apple_dcp *dcp, bool on)
 {
 	lockdep_assert_held(&dcp->hpd_mutex);
 
-	if (on) {
-		/* The claimed path already validated its wiring and transmitter. */
-		if (!dcp->tunnel_service && !dptx_legacy_hpd_ready(dcp))
+	/* Record a successful scoped assertion even if HDMI arrived during the RPC. */
+	if (on && !dcp->tunnel_service) {
+		if (!dptx_legacy_hpd_ready(dcp))
 			return;
 		if (!dcp->hdmi_hpd || gpiod_get_value_cansleep(dcp->hdmi_hpd) != 0)
 			return;
@@ -979,13 +979,18 @@ static int dptx_tunnel_hpd(struct apple_dcp *dcp, struct apple_epic_service *ser
 }
 
 /* Caller holds the lifecycle and HPD locks, in that order. */
-static bool dptx_tunnel_usable(struct apple_dcp *dcp)
+static bool dptx_tunnel_ready(struct apple_dcp *dcp)
 {
 	lockdep_assert_held(&dcp->hpd_mutex);
 	return dcp->dptxport[0].enabled && dcp->active && !dcp->unbinding &&
 	       !dcp->crashed && !dcp_lifecycle_sleeping() && !dcp_retirement_is_retired(dcp) &&
 	       !dcp_retirement_failed(dcp) && !READ_ONCE(dptx_bypass_phy) &&
-	       dcp->hdmi_hpd && gpiod_get_value_cansleep(dcp->hdmi_hpd) == 0;
+	       dcp->hdmi_hpd && !dcp->hdmi_phy_active && !dcp->xbar_selected;
+}
+
+static bool dptx_tunnel_can_start(struct apple_dcp *dcp)
+{
+	return dptx_tunnel_ready(dcp) && gpiod_get_value_cansleep(dcp->hdmi_hpd) == 0;
 }
 
 /* Explicit cleanup and path loss can arrive in either order. */
@@ -999,6 +1004,15 @@ static int dptx_tunnel_withdraw(struct apple_dcp *dcp, struct apple_epic_service
 		return -EINVAL;
 	if (watch->attempted)
 		return watch->result;
+
+	/*
+	 * A new HDMI sink blocks starting a tunnel. It must not prevent
+	 * the owner of the selected route from withdrawing its request.
+	 */
+	if (!dptx_tunnel_ready(dcp) || IS_ERR_OR_NULL(dcp->tunnel_mux) ||
+	    dcp->dptxport[0].connected || watch->claim != dcp->tunnel_cookie ||
+	    service != dcp->tunnel_service || service != dcp->dptxport[0].service)
+		return -ENODEV;
 
 	if (dcp->tunnel_phase == DCP_TUNNEL_REQUESTED && !dcp->tunnel_port) {
 		/* The request completed but HPD was never asserted. */
@@ -1129,7 +1143,7 @@ static bool dptx_source_current(struct apple_dcp *dcp)
 	lockdep_assert_held(&dcp->hpd_mutex);
 	return !IS_ERR_OR_NULL(dcp->tunnel_mux) && watch &&
 	       watch->claim == dcp->tunnel_cookie && !watch->attempted &&
-	       dptx_tunnel_usable(dcp) &&
+	       dptx_tunnel_can_start(dcp) &&
 	       tb_dp_source_is_current(watch->source, &watch->work);
 }
 
@@ -1160,8 +1174,7 @@ static void dptx_source_lost(struct work_struct *work)
 	mutex_lock(&dcp->hpd_mutex);
 	service = dcp->dptxport[0].service;
 	if (watch->attempted || dcp->tunnel_watch != watch || dcp->tunnel_cookie != watch->claim ||
-	    !service || dcp->tunnel_service != service || !dptx_tunnel_usable(dcp) ||
-	    dcp->tunnel_phase == DCP_TUNNEL_CLAIMED)
+	    !service || dcp->tunnel_phase == DCP_TUNNEL_CLAIMED)
 		goto out;
 
 	if (!dptx_tunnel_withdraw(dcp, service)) {
@@ -1214,7 +1227,7 @@ static int dptx_prepare_source(struct apple_dcp *dcp, u64 id, u32 *target)
 		ret = -ERANGE;
 	else if (dcp->xbar_mux_index >= mux_control_states(mux))
 		ret = -EINVAL;
-	else if (!dptx_tunnel_usable(dcp) || !tb_dp_source_is_current(id, &watch->work))
+	else if (!dptx_tunnel_can_start(dcp) || !tb_dp_source_is_current(id, &watch->work))
 		ret = -ESTALE;
 	else
 		ret = mux_control_try_select(mux, dcp->xbar_mux_index);
@@ -1475,9 +1488,7 @@ static int dptx_tunnel_activate(struct apple_dcp *dcp, u64 id)
 	ret = dptx_validate_source(dcp);
 	if (ret) {
 		/* No HPD was sent. Share the unwind with any pending loss work. */
-		if (dptx_tunnel_usable(dcp))
-			return dptx_tunnel_withdraw(dcp, service) ?: ret;
-		return ret;
+		return dptx_tunnel_withdraw(dcp, service) ?: ret;
 	}
 
 	return dptx_tunnel_hpd(dcp, service, dcp->tunnel_cookie, true);
@@ -1552,13 +1563,12 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 	    dcp->tunnel_phase != DCP_TUNNEL_CLAIMED || dcp->tunnel_watch ||
 	    dcp->tunnel_pending != id) {
 		ret = -ESTALE;
-	} else if (!dptx_tunnel_usable(dcp)) {
+	} else if (!dptx_tunnel_can_start(dcp)) {
 		ret = -ENODEV;
 	} else {
 		ret = dptx_tunnel_activate(dcp, id);
 		/* A failed request or HPD can still have reached firmware. */
-		if (ret && dcp->tunnel_phase == DCP_TUNNEL_WITHDRAW &&
-		    dptx_tunnel_usable(dcp))
+		if (ret && dcp->tunnel_phase == DCP_TUNNEL_WITHDRAW)
 			dptx_tunnel_withdraw(dcp, service);
 	}
 	/* Sleep can also start after the claim, before preparation. */
@@ -1761,10 +1771,6 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 		ret = -ESTALE;
 		goto out;
 	}
-	if (cookie && !dptx_tunnel_usable(dcp)) {
-		ret = -ENODEV;
-		goto out;
-	}
 	if (sysfs_streq(buf, "hpd") || sysfs_streq(buf, "nohpd")) {
 		bool on = sysfs_streq(buf, "hpd");
 
@@ -1790,7 +1796,9 @@ static ssize_t dptx_tunnel_test_store(struct device *dev,
 		size_t len = str_has_prefix(buf, "activate ");
 		u64 id;
 
-		if (!len)
+		if (!dptx_tunnel_can_start(dcp))
+			ret = -ENODEV;
+		else if (!len)
 			ret = -EOPNOTSUPP;
 		else if (kstrtou64(buf + len, 10, &id) || !id)
 			ret = -EINVAL;
