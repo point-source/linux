@@ -788,7 +788,7 @@ static bool display_capability(struct dcp_parse_ctx ctx)
 }
 
 int parse_display_attributes(struct dcp_parse_ctx *handle, int *width_mm,
-			     int *height_mm)
+			     int *height_mm, bool *hdr10)
 {
 	int ret = 0;
 	struct iterator it;
@@ -824,7 +824,7 @@ int parse_display_attributes(struct dcp_parse_ctx *handle, int *width_mm,
 			return ret;
 	}
 
-	WRITE_ONCE(handle->dcp->sink_hdr10, pq && type1 && bt2020);
+	*hdr10 = pq && type1 && bt2020;
 
 	/* 1cm = 10mm */
 	*width_mm = 10 * width_cm;

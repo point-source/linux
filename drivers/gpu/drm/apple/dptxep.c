@@ -934,6 +934,9 @@ static void dptx_set_tunnel_port(struct apple_dcp *dcp, struct dptx_port *port)
 	WRITE_ONCE(dcp->nr_modes, 0);
 	kfree(dcp->modes);
 	dcp->modes = NULL;
+	WRITE_ONCE(dcp->sink_hdr10, false);
+	WRITE_ONCE(dcp->width_mm, 0);
+	WRITE_ONCE(dcp->height_mm, 0);
 	WRITE_ONCE(dcp->tunnel_port, port);
 	/* Publish the port before dcp_host_prop_start() snapshots its generation. */
 	smp_store_release(&dcp->tunnel_generation, dcp->tunnel_generation + 1);

@@ -538,6 +538,31 @@ u8 dcp_host_prop_chunk(void *dcp_ptr, const u8 *data, u32 offset, u32 len)
 	return 1;
 }
 
+static void dcp_update_display_attributes(struct apple_dcp *dcp, int width_mm,
+					  int height_mm, bool hdr10)
+{
+	unsigned int i;
+
+	guard(mutex)(&dcp->modes_lock);
+	if (dcp->chunks.tunnel_generation != dcp->tunnel_generation)
+		return;
+
+	if (!width_mm || !height_mm) {
+		width_mm = dcp->panel.width_mm;
+		height_mm = dcp->panel.height_mm;
+	}
+
+	WRITE_ONCE(dcp->sink_hdr10, hdr10);
+	WRITE_ONCE(dcp->width_mm, width_mm);
+	WRITE_ONCE(dcp->height_mm, height_mm);
+
+	/* TimingElements may have arrived before DisplayAttributes. */
+	for (i = 0; i < dcp->nr_modes; i++) {
+		dcp->modes[i].mode.width_mm = width_mm;
+		dcp->modes[i].mode.height_mm = height_mm;
+	}
+}
+
 u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
 {
 	struct apple_dcp *dcp = dcp_ptr;
@@ -550,19 +575,28 @@ u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
 		return 0;
 	}
 
-	if (!strcmp(key, "DisplayAttributes"))
-		WRITE_ONCE(dcp->sink_hdr10, false);
-
 	ret = parse(dcp, dcp->chunks.data, dcp->chunks.length, &ctx);
-	if (ret) {
+	if (!strcmp(key, "DisplayAttributes")) {
+		int width_mm = 0, height_mm = 0;
+		bool hdr10 = false;
+
+		if (!ret)
+			ret = parse_display_attributes(&ctx, &width_mm, &height_mm, &hdr10);
+		if (ret) {
+			dev_warn(dcp->dev, "failed to parse display attributes\n");
+			ok = 0;
+		}
+
+		dcp_update_display_attributes(dcp, width_mm, height_mm, hdr10);
+	} else if (ret) {
 		dev_warn(dcp->dev, "bad header on dcpav props\n");
 		ok = 0;
 	} else if (!strcmp(key, "TimingElements")) {
 		struct dcp_display_mode *modes;
 		unsigned int count;
 
-		modes = enumerate_modes(&ctx, &count, dcp->width_mm, dcp->height_mm,
-					dcp->notch_height);
+		modes = enumerate_modes(&ctx, &count, READ_ONCE(dcp->width_mm),
+					READ_ONCE(dcp->height_mm), dcp->notch_height);
 		if (IS_ERR(modes)) {
 			dev_warn(dcp->dev, "failed to parse modes\n");
 			modes = NULL;
@@ -579,15 +613,6 @@ u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
 			WRITE_ONCE(dcp->nr_modes, count);
 		} else {
 			kfree(modes);
-		}
-	} else if (!strcmp(key, "DisplayAttributes")) {
-		ret = parse_display_attributes(&ctx, &dcp->width_mm,
-					       &dcp->height_mm);
-		if (ret) {
-			dev_warn(dcp->dev, "failed to parse display attribs\n");
-			ok = 0;
-		} else {
-			dcp_set_dimensions(dcp);
 		}
 	}
 
@@ -1129,6 +1154,13 @@ int dcp_get_modes(struct drm_connector *connector)
 		if (edid || connector->edid_blob_ptr)
 			drm_edid_connector_update(connector, edid);
 		drm_edid_free(edid);
+	}
+
+	/* Publish the current size under the DRM probe lock. Prefer the EDID. */
+	if (!apple_connector->drm_edid || !connector->display_info.width_mm ||
+	    !connector->display_info.height_mm) {
+		connector->display_info.width_mm = dcp->width_mm;
+		connector->display_info.height_mm = dcp->height_mm;
 	}
 
 	for (i = 0; i < dcp->nr_modes; ++i) {
