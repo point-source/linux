@@ -762,3 +762,30 @@ zero. These are synthetic boundary and fault tests. They include
 extended rate calculations without driving extended clocks. The
 direct display test used fixed link budgeting. No physical
 allocation-mode or multi-display test has been performed here.
+
+### For Humans — bandwidth estimate range
+
+USB4 section 10.7.2.1 and Connection Manager Guide section
+6.2.1.3.1 include unallocated path capacity in the estimate.
+ADP_DP_CS_2 has eight bits for this field. With 250 Mb/s units
+the largest value is 63.75 Gb/s. In an emulated configuration
+space a 64 Gb/s estimate wrapped to zero, 72 to 8 and 108 to
+44 Gb/s. Capping a preconfigured estimate prevents wraparound
+but can still underreport capacity.
+
+During setup choose units covering the DP capabilities, the
+current estimate and the path when competing traffic leaves.
+Cached link speeds give a conservative bound, allowing three
+transmit lanes. A Gen 4 path can use 500 Mb/s units even for
+an HBR3 source. A slower hop can keep 250 Mb/s units. Coarser
+units can increase rounding of individual allocations. No
+change to the rate or lane count is implied.
+
+The guest tests went from 5 to 7 to 11 of 11. The last run
+covered both directions, a busy path that later became idle,
+mixed links, the field limits and read and write failures.
+Three updates with two distinct values took three reads and
+two writes instead of six reads and three writes. The in-tree
+granularity test requires no hardware. This is allocation-mode
+coverage in software. The direct display trial did not use
+allocation mode.
