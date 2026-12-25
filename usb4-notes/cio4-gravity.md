@@ -606,3 +606,20 @@ of the initial charge. After receiver completion the old and new
 results agreed on 10213632 static samples and 9184 allocation
 samples, including granularity rounding. These are software checks.
 Actual shared-link throughput and dual scanout remain untested.
+
+### For Humans — DP Hop IDs on older adapters
+
+Older Thunderbolt DP adapters need the video and AUX Hop IDs
+programmed before enable. USB4 fixes these IDs in hardware.
+The previous activation path ignored a failed configuration read
+or write on either older adapter. In the guest both adapters then
+enabled and receiver polling started.
+
+An ARM64 guest simulated the adapter configuration space and
+tracked enable, receiver polling and path cleanup. The cases
+covered a legacy pair, a USB4 pair and each mixed direction, with
+timeouts on reads and I/O errors on writes. All 28 cases passed.
+The eight Hop ID errors now return the original error before either
+adapter is enabled. All three paths unwind. A USB4 pair still skips
+both Hop ID writes. A live dock test is pending. This does not
+explain a display fault after a successful connection.
