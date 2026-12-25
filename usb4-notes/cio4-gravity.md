@@ -623,3 +623,29 @@ The eight Hop ID errors now return the original error before either
 adapter is enabled. All three paths unwind. A USB4 pair still skips
 both Hop ID writes. A live dock test is pending. This does not
 explain a display fault after a successful connection.
+
+### For Humans — Interrupted path setup and reuse
+
+An ARM64 guest allocated three-hop video and AUX paths and supplied
+in-memory router configuration operations. With 18 video buffers
+already reserved on each of two lane adapters, a failed final hop
+read used to leave two entries enabled and 36 buffers reserved on
+each adapter. The failed path was marked inactive, so normal tunnel
+teardown skipped it. Rolling back the attempted hops and the entire
+new buffer reservation restored the previous 18 buffers per adapter.
+
+USB4 section 5.4.1 and the Connection Manager Guide section 5.2.2
+require draining pending packets and waiting at least two microseconds
+before reusing an entry. A disabled entry can still have packets in
+flight. The guest checked a delayed drain, a permanently pending
+entry, stale enabled entries, field preservation and a failed write
+that had already reached the simulated router.
+
+The combined run passed 71 cases under KASAN and lockdep. These
+included 24 PCIe, USB3 and DMA cases checking path configuration in
+both directions. No data transfer was measured. For three already
+idle hops, configuration reads fell from six to three per path with
+three writes in both versions. The full DP tunnel saved nine reads
+in this topology. That count excludes separate buffer operations.
+The actual effect on startup time and behavior on a real dock still
+need measurement.
