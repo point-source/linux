@@ -2556,3 +2556,39 @@ PCIe link down with an unauthorized peer and the DCP clock mismatch
 also appeared on build 48. Their impact remains undetermined.
 Physical overlap, a display unplugged behind a powered dock, lower
 rates, resume and artifacts on the other receiver remain open.
+
+### For Humans — display ownership at the suspend boundary
+
+A new input can arrive while workqueues are running but the display
+driver is still blocking new requests for sleep. A claim can also
+outlive its offer if the sleep gate closes before preparation.
+For a path that disappears without a loss callback the old watch
+can block a replacement on wake.
+
+The display driver now retains an unprepared ID across the gate
+and associates any deferred release with its claim. The saved atomic
+state excludes a watched output whose source has gone away. After
+the gate opens, registered outputs queue the normal loss or release
+work as needed. A failed withdrawal still blocks route reuse. The
+power notifier sends no firmware requests.
+
+An isolated arm64 guest reproduced eight failures in nine initial
+orderings. The unchanged-source control passed before the change.
+The final combined run passed 111 tests with KASAN and lockdep.
+It used the display workers and USB4 source code with simulated
+hardware, firmware calls and sleep transitions. Cases included
+32 replacements while paused after claim, eight preparation failures
+at the release boundary and unbind before activation.
+
+Four tests exercised the DRM resume filter with three saved outputs,
+checking modes, planes, connector assignments and reference counts.
+The previous filter failed both cases with a retired source. The new
+filter passed all four and preserved the other healthy outputs.
+
+On this Apple host an active link normally survives suspend-to-idle.
+Its NHI pauses the control channel and retains the tunnels. Look for
+the same source and claim on wake, with no second preparation or mux
+selection. A new offer after actual loss requires the host policy
+to be enabled at publication. A retained-link wake cannot validate
+replacement after teardown. Neither case has been tested on hardware
+with this change yet.
