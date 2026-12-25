@@ -527,3 +527,25 @@ hosts, disabled preferences, downstream inputs and extended rates.
 The ARM64 KUnit guests passed, including the second path case.
 Build 50 uses static allocation. No physical dynamic allocation
 or simultaneous display test is implied.
+
+### For Humans — Receiver timeout and host activation
+
+The DPRX worker decides on failure under the domain mutex. It drops
+the mutex before invoking the tunnel callback, which takes the same
+mutex for teardown. A display can become ready during that interval.
+
+An ARM64 guest held the callback at entry, after the final receiver
+check. It used real workqueues and locking, with simulated receiver
+reads, display commands and mux operations. With the normal 12 second
+deadline, finishing a native display disable at that point allowed a
+new preparation and HPD assertion on the failed tunnel. Retiring the
+ID at the decision instead prevented both operations.
+
+The same ordering covered a late listener, a terminal read error, a
+zero timeout and a display request in progress. An already prepared
+source got one withdrawal. A receiver ready at the final read, one
+recovering from a read failure and one in the slow indefinite window
+all kept their source. The combined guest passed 155 tests under
+KASAN and lockdep. The unmodified timeout and the gap after a failed
+read are distinct from reconnect behavior on subsequent attachments.
+The live build uses an indefinite wait and did not test this change.
