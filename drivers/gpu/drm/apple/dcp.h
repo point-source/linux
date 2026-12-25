@@ -12,6 +12,8 @@
 #include "dcp-internal.h"
 #include "parser.h"
 
+extern const struct drm_mode_config_funcs apple_mode_config_funcs;
+
 struct apple_crtc {
 	struct drm_crtc base;
 	struct drm_pending_vblank_event *event;

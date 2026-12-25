@@ -419,7 +419,7 @@ static const struct drm_crtc_funcs apple_crtc_funcs = {
 
 static int apple_atomic_check(struct drm_device *drm, struct drm_atomic_commit *state);
 
-static const struct drm_mode_config_funcs apple_mode_config_funcs = {
+const struct drm_mode_config_funcs apple_mode_config_funcs = {
 	.atomic_check		= apple_atomic_check,
 	.atomic_commit		= drm_atomic_helper_commit,
 	.fb_create		= drm_gem_fb_create,

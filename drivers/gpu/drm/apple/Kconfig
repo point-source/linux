@@ -38,11 +38,16 @@ config DRM_APPLE_DEBUG
 	depends on EXPERT # only for developers
 
 config DRM_APPLE_KUNIT_TEST
-	bool "KUnit tests for Apple display color selection" if !KUNIT_ALL_TESTS
+	bool "KUnit tests for Apple display modes" if !KUNIT_ALL_TESTS
 	depends on DRM_APPLE && KUNIT=y
 	default KUNIT_ALL_TESTS
 	help
 	  Check color priorities and uncompressed DisplayPort link limits.
 	  Exercise the native default, equal bandwidth choices, reduced
-	  lane counts and the clock margin for SDR and HDR. These tests
+	  lane counts and the clock margin for SDR and HDR. Also check
+	  that a lost output cannot block resume of a panel. These tests
 	  run without a display processor or a monitor. If unsure, say N.
+
+config DRM_APPLE_KUNIT_RESUME_TEST
+	def_bool DRM_APPLE_KUNIT_TEST && PM_SLEEP && DRM=y
+	select DRM_KUNIT_TEST_HELPERS
