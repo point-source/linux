@@ -340,6 +340,7 @@ static void apple_crtc_atomic_begin(struct drm_crtc *crtc,
 	if (crtc->state->event) {
 		spin_lock_irqsave(&crtc->dev->event_lock, flags);
 		apple_crtc->event = crtc->state->event;
+		apple_crtc->fallback_vblank = false;
 		spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
 		crtc->state->event = NULL;
 	}

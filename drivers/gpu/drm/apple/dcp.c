@@ -167,17 +167,20 @@ static void dcp_crtc_send_page_flip_event(struct apple_crtc *crtc,
 	send_vblank_event(dev, e, seq, flip);
 }
 
-/* HACK: moved here to avoid circular dependency between apple_drv and dcp */
-void dcp_drm_crtc_vblank(struct apple_crtc *crtc)
+static void dcp_send_vblank_locked(struct apple_crtc *crtc)
 {
-	unsigned long flags;
+	lockdep_assert_held(&crtc->base.dev->event_lock);
 
-	spin_lock_irqsave(&crtc->base.dev->event_lock, flags);
 	if (crtc->event) {
 		drm_crtc_send_vblank_event(&crtc->base, crtc->event);
 		crtc->event = NULL;
 	}
-	spin_unlock_irqrestore(&crtc->base.dev->event_lock, flags);
+}
+
+void dcp_drm_crtc_vblank(struct apple_crtc *crtc)
+{
+	guard(spinlock_irqsave)(&crtc->base.dev->event_lock);
+	dcp_send_vblank_locked(crtc);
 }
 
 void dcp_drm_crtc_page_flip(struct apple_dcp *dcp, ktime_t now)
@@ -212,18 +215,22 @@ int dcp_set_crc(struct drm_crtc *crtc, bool enabled)
 	return 0;
 }
 
-/*
- * Helper to send a DRM vblank event. We do not know how call swap_submit_dcp
- * without surfaces. To avoid timeouts in drm_atomic_helper_wait_for_vblanks
- * send a vblank event via a workqueue.
- */
+/* A disconnect or missing swap may require a synthetic completion. */
 static void dcp_delayed_vblank(struct work_struct *work)
 {
-	struct apple_dcp *dcp;
+	struct apple_dcp *dcp = container_of(work, struct apple_dcp, vblank_wq);
+	struct apple_crtc *crtc = dcp->crtc;
 
-	dcp = container_of(work, struct apple_dcp, vblank_wq);
 	mdelay(5);
-	dcp_drm_crtc_vblank(dcp->crtc);
+
+	/*
+	 * A real swap may have completed while this work was queued.
+	 * A new flip clears the flag. If it also needs a fallback, let
+	 * the requeued worker observe its own full delay.
+	 */
+	guard(spinlock_irqsave)(&crtc->base.dev->event_lock);
+	if (crtc->fallback_vblank && !work_pending(work))
+		dcp_send_vblank_locked(crtc);
 }
 
 static void dcp_recv_msg(void *cookie, u8 endpoint, u64 message)

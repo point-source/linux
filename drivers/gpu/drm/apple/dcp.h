@@ -17,6 +17,8 @@ extern const struct drm_mode_config_funcs apple_mode_config_funcs;
 struct apple_crtc {
 	struct drm_crtc base;
 	struct drm_pending_vblank_event *event;
+	/* Protected together with event by the DRM event lock. */
+	bool fallback_vblank;
 	bool vsync_disabled;
 
 	/* Reference to the DCP device owning this CRTC */
