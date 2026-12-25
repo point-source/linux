@@ -2859,7 +2859,7 @@ TMPDIR to choose a filesystem with room for a kernel tree
 and build output. The command prints the new working directory
 and leaves it for inspection. It does not install anything.
 
-The recipe pins the display tree at e252eb35fb26 and imports
+The recipe pins the display tree at f5d1ce2514db and imports
 the host series at eb41f98ad7ae. The latter includes the four
 USB, ATC, SPMI Type-C and Thunderbolt development branches.
 Keep its whole DWC3 driver together because the endpoint
@@ -2868,8 +2868,8 @@ the display tree. This is a test composition for the listed
 configuration. Do not use the resulting image on a Mac.
 
 The script checks configuration and linked symbols, runs the
-guest with KASAN and lockdep, and checks the five suite totals.
-Expect 4 color, 2 vblank, 3 resume, 58 Thunderbolt and 4 crossbar passes.
+guest with KASAN and lockdep, and checks the six suite totals.
+Expect 9 scanout, 4 color, 2 vblank, 3 resume, 58 Thunderbolt and 4 crossbar passes.
 The guest uses software emulation without device passthrough.
 These tests cover driver decisions and the build interfaces.
 There is no real display firmware, physical link or optical
@@ -2912,3 +2912,33 @@ sleeping variant with the narrower range yielded in all 40
 samples and preserved the requested minimum. This measures
 CPU availability in emulation. It does not predict hardware
 latency or establish a cause of physical display artifacts.
+
+### For Humans — keep the image until its layers are replaced
+
+An active CRTC can skip a flush when its command channel is busy
+or a frame allocation fails. The controller can also reject an
+update. DRM still needs to retire the application transaction.
+The old framebuffer list associated that retirement with the
+last completed swap, including swaps on other layers. A primary
+image could therefore lose its retained reference after an
+overlay update even though the primary had never been replaced.
+
+The driver now holds the visible framebuffer for each surface.
+It stages references to the next images before starting a flush,
+then associates them with the controller's swap ID. Only a matching
+completion changes scanout, and only for the supplied layers.
+A skipped or rejected frame leaves the previous image retained.
+Retired references are released in the existing submission context
+or after transport teardown. An unsent flush retains at most one
+staged set, including after repeated skips.
+
+Nine KUnit tests exercise the actual Linux framebuffer references.
+They cover 128 skipped updates, rejected primary frames followed
+by overlay updates, late and unmatched completions, partial layer
+replacement, a shared framebuffer on four layers, swap ID wraparound,
+completion before submission returns, interleaved clear responses
+and unbind. The public arm64 guest passed all 80 tests across its
+six suites with KASAN and lockdep enabled. The private integration
+guest passed 79 and the native configuration linked cleanly.
+These results verify software ownership decisions. Physical display
+artifacts and wake behavior still require hardware validation.
