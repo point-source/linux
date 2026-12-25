@@ -573,3 +573,36 @@ notifications. Each of the three original failures now reached
 one pairing. Twelve duplicates added no requests. The test
 observes pairing decisions only. New link training, simultaneous
 scanout and actual input availability still need hardware tests.
+
+### For Humans — Two displays sharing a link during receiver discovery
+
+The USB4 Connection Manager Guide sections 6.2.1.1 and 6.2.1.2 use
+the lower link rate and lower lane count of the two adapters at
+startup. The manager can limit the output capability it copies to the
+input. Once the receiver has been read, the common capability or the
+active allocation determines the charge.
+
+In an ARM64 guest, a pending HBR2 x2 input paired with an HBR3 x4
+output used to leave only 10080 Mb/s of a 36000 Mb/s budget for a
+second stream. With the initial limits saved, the first stream
+reserves 8640 Mb/s, leaving 27360 Mb/s. This allows the second pair
+of HBR3 x4 adapters to retain their full limit. Two HBR3 x4 pairs
+still leave 10080 Mb/s after the first reservation. Another case
+paired HBR3 x1 with HBR2 x4 and reserved 4320 Mb/s. Taking the lower
+of two bandwidth products would have reserved too much.
+
+The guest used the kernel path allocator and connection manager
+bandwidth walk with simulated register operations and link budgets.
+All 29 cases passed under KASAN and lockdep. The old code failed
+11 cases, including a configuration timeout and a changing sample
+where the ready bit and rate came from different reads. Rechecking
+a path after the ready bit clears uses the initial limits again.
+Discovered paths without those limits retain the remote fallback.
+
+A separate comparison swept 5297616 combinations of limits, host
+policy, direction and budgets. Exchange decisions were unchanged.
+The 5106816 successful exchanges agreed with an independent check
+of the initial charge. After receiver completion the old and new
+results agreed on 10213632 static samples and 9184 allocation
+samples, including granularity rounding. These are software checks.
+Actual shared-link throughput and dual scanout remain untested.
