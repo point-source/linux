@@ -3192,8 +3192,16 @@ static int tb_alloc_dp_bandwidth(struct tb_tunnel *tunnel, int *requested_up,
 
 	if ((*requested_up >= 0 && requested_up_corrected <= allocated_up) ||
 	    (*requested_down >= 0 && requested_down_corrected <= allocated_down)) {
-		if (tunnel->bw_mode) {
+		bool bw_mode = tunnel->bw_mode;
+
+		ret = tb_tunnel_alloc_bandwidth(tunnel, requested_up,
+						requested_down);
+		if (ret)
+			goto fail;
+
+		if (bw_mode) {
 			int reserved;
+
 			/*
 			 * If requested bandwidth is less or equal than
 			 * what is currently allocated to that tunnel we
@@ -3224,11 +3232,6 @@ static int tb_alloc_dp_bandwidth(struct tb_tunnel *tunnel, int *requested_up,
 					msecs_to_jiffies(TB_RELEASE_BW_TIMEOUT));
 			}
 		}
-
-		ret = tb_tunnel_alloc_bandwidth(tunnel, requested_up,
-						requested_down);
-		if (ret)
-			goto fail;
 
 		return 0;
 	}
@@ -3268,7 +3271,7 @@ static int tb_alloc_dp_bandwidth(struct tb_tunnel *tunnel, int *requested_up,
 					requested_down_corrected);
 		if (ret) {
 			tb_configure_sym(tb, in, out, true);
-			goto fail;
+			goto reclaim;
 		}
 
 		ret = tb_tunnel_alloc_bandwidth(tunnel, requested_up,
@@ -3276,6 +3279,7 @@ static int tb_alloc_dp_bandwidth(struct tb_tunnel *tunnel, int *requested_up,
 		if (ret) {
 			tb_tunnel_warn(tunnel, "failed to allocate bandwidth\n");
 			tb_configure_sym(tb, in, out, true);
+			goto reclaim;
 		}
 
 		/* The rounded maximum is only used on the adapter. */
