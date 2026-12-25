@@ -2859,8 +2859,8 @@ TMPDIR to choose a filesystem with room for a kernel tree
 and build output. The command prints the new working directory
 and leaves it for inspection. It does not install anything.
 
-The recipe pins the display tree at 996bf846831e and imports
-the host series at 0458e4565fcb. The latter includes the four
+The recipe pins the display tree at e252eb35fb26 and imports
+the host series at eb41f98ad7ae. The latter includes the four
 USB, ATC, SPMI Type-C and Thunderbolt development branches.
 Keep its whole DWC3 driver together because the endpoint
 callback changed between bases. Retain standalone DPTX from
@@ -2868,9 +2868,47 @@ the display tree. This is a test composition for the listed
 configuration. Do not use the resulting image on a Mac.
 
 The script checks configuration and linked symbols, runs the
-guest with KASAN and lockdep, and checks the four suite totals.
-Expect 4 color, 3 resume, 58 Thunderbolt and 4 crossbar passes.
+guest with KASAN and lockdep, and checks the five suite totals.
+Expect 4 color, 2 vblank, 3 resume, 58 Thunderbolt and 4 crossbar passes.
 The guest uses software emulation without device passthrough.
 These tests cover driver decisions and the build interfaces.
 There is no real display firmware, physical link or optical
 measurement in this test.
+
+### For Humans — a delayed fallback could signal the next frame
+
+DCP signals presentation with a swap completion. Disconnects
+and flushes that cannot submit a swap can also schedule a
+fallback. In an arm64 guest, the first swap completed while
+its fallback was outstanding. After the next flip started,
+the old worker signaled the new frame's DMA fence. That lets
+the application reuse a buffer before the new swap completes.
+
+Tie the fallback to the pending event under the DRM event lock.
+If the next flip also requests a fallback, the first worker
+must leave the event for the next pass. Two KUnit tests hold
+the first worker across the real driver callbacks. Both fail
+on the old code and pass with the change. The larger local
+test passed 4 of 17 cases before and all 17 after. It includes
+a DMA fence, 128 intervening swaps, two outputs sharing a DRM
+device and a missing CRTC. Omitting the check for a requeued
+worker broke both replacement cases needing another fallback.
+
+The AFK link change and synthetic vblank waits now sleep on
+their workers. They retain the 10 and 5 ms minimums. In an
+emulated arm64 kernel with high resolution timers, HZ=1000
+and KASAN and lockdep disabled, 40 interleaved samples
+per variant gave the following medians for a link change.
+
+| Wait | Scheduled worker time | Elapsed time |
+| --- | ---: | ---: |
+| Original delay | 10.04 ms | 10.02 ms |
+| Sleep with 500 microseconds of slack | 0.12 ms | 10.58 ms |
+| Sleep with 100 microseconds of slack | 0.12 ms | 10.25 ms |
+
+Worker runtime and wall time are separate guest measurements.
+The scheduling overhead differs with instrumentation. The
+sleeping variant with the narrower range yielded in all 40
+samples and preserved the requested minimum. This measures
+CPU availability in emulation. It does not predict hardware
+latency or establish a cause of physical display artifacts.
