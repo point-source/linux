@@ -2809,3 +2809,33 @@ or a color ID cannot verify the actual HDR secondary data
 packet. Full metadata support still needs transport evidence
 and an independent check on the wire. Keep this lab option off
 by default.
+
+### For Humans — independent restore of usable outputs
+
+System resume restores the saved DRM configuration in one commit.
+An external output may retain a source while losing the timing,
+PQ capability or lane budget. In a two-output arm64 guest those
+changes could reject the whole desktop. Dropping a lost route
+also left the old encoder selected after the CRTC reset. The DRM
+helper warned when it tried to detach that encoder.
+
+Check the saved state under the existing resume locks, after
+DRM reset. Remove unusable outputs with their planes, encoder,
+HDR blob, colorspace and VRR settings. A temporary disconnected
+flag alone does not invalidate an otherwise usable retained
+mode. Only the suspended state gets this special handling.
+Ordinary requests still have to validate as submitted.
+
+The guest fixture went from 7 of 17 to 17 of 17. Adding planes
+and dropping a timing during reset found one more failure.
+Moving the check into the restore transaction fixed it. The
+expanded suite passed 24 cases with the real DRM state helpers
+and simulated display operations. It checked re-enabling a
+discarded output, repeated framebuffer and PQ preservation,
+and keeping the external output when the panel fails.
+
+The in-tree apple-dcp-resume suite covers the retained, reduced
+link and lost timing cases. Build with DRM, system sleep, KUnit
+and DRM_APPLE_KUNIT_TEST enabled in the kernel. This does not
+test physical power transitions, firmware response or an unplug
+after validation. A discarded output needs a new valid modeset.
