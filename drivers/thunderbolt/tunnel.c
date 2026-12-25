@@ -1134,6 +1134,13 @@ static void tb_dp_dprx_work(struct work_struct *work)
 				mutex_unlock(&tb->lock);
 				return;
 			}
+
+			/*
+			 * The failure callback takes the domain lock again.
+			 * Retire the source now so a waiting display cannot
+			 * start preparation or validate HPD in between.
+			 */
+			tb_dp_source_stop(tunnel, tunnel->src_port);
 		} else {
 			tb_tunnel_set_active(tunnel, true);
 		}
