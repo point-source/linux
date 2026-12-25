@@ -43,6 +43,7 @@
 #include <drm/drm_of.h>
 #include <drm/drm_print.h>
 #include <drm/drm_probe_helper.h>
+#include <drm/drm_property.h>
 #include <drm/drm_vblank.h>
 #include <drm/drm_fixed.h>
 
@@ -994,8 +995,14 @@ static void apple_sanitize_resume_state(struct drm_device *drm)
 			continue;
 
 		for_each_new_connector_in_state(state, conn, conn_state, j) {
-			if (conn_state->crtc == crtc)
-				WARN_ON(drm_atomic_set_crtc_for_connector(conn_state, NULL));
+			if (conn_state->crtc != crtc)
+				continue;
+
+			WARN_ON(drm_atomic_set_crtc_for_connector(conn_state, NULL));
+			/* The reset CRTC will have no old encoder to detach. */
+			conn_state->best_encoder = NULL;
+			drm_property_replace_blob(&conn_state->hdr_output_metadata, NULL);
+			conn_state->colorspace = DRM_MODE_COLORIMETRY_DEFAULT;
 		}
 
 		for_each_new_plane_in_state(state, plane, plane_state, j) {
@@ -1005,6 +1012,8 @@ static void apple_sanitize_resume_state(struct drm_device *drm)
 			}
 		}
 
+		crtc_state->encoder_mask = 0;
+		crtc_state->vrr_enabled = false;
 		crtc_state->active = false;
 		crtc_state->enable = false;
 		WARN_ON(drm_atomic_set_mode_for_crtc(crtc_state, NULL));
