@@ -400,3 +400,35 @@ released once. The guest used KASAN and lockdep.
 This check leaves active and firmware-discovered tunnels alone.
 Testing the late path on hardware requires observing the offer
 before the display listener registers and the receiver completes.
+
+### For Humans — reduced DP lane counts
+
+The connection manager can grant a smaller link than either adapter
+supports. With HBR3 x4 adapters and 12960 Mb/s available it picks HBR3
+x2. Rejecting every grant below four lanes prevented the automatic
+source from using this path. The host now gives the transmitter the
+actual remote limits. The rate and DP lane count must both survive
+the clock and pre-HPD checks. These limits are distinct from the
+number of USB4 lanes and from the stream that eventually trains.
+
+A CPU-only test used the Linux bandwidth selector, adapter capability
+decoders and host preparation code with simulated port reads and
+clock calls. It covered each integer budget from 1296 through 25920
+Mb/s with an HBR3 x4 input and six output limits. Of 147750 cases,
+94612 HBR2 or HBR3 results were previously rejected for lane count.
+All those results now reach the transmitter interface. The 35856
+results below HBR2 remain outside the supported clock settings.
+The cases are a parameter sweep, not a distribution of real devices.
+
+The built-in and modular ARM64 configurations compiled. The public
+KUnit guest passed 53 Thunderbolt and four crossbar tests. A separate
+KASAN and lockdep guest passed 114 tests including ten simulated
+display activations at different limits. Across all 24 lane-only
+changes before clock or HPD, no HPD assertion was issued. The
+transmitter callbacks and color selection also passed a separate
+check using simulated link requests and Linux DP bandwidth helpers.
+
+The physical run on build 50 used the earlier four-lane code.
+One- and two-lane operation still need physical validation. Keep the
+manual path at four lanes. No clock sequence, USB4 lane configuration
+or generic bandwidth preference changed.
