@@ -2176,10 +2176,39 @@ static void tb_test_dp_source_listener(struct kunit *test)
 	mutex_lock(&tb->lock);
 	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&connector, 1, next));
 	tb_dp_source_stop(tunnel, tunnel->src_port);
-	list_del_init(&tunnel->list);
 	mutex_unlock(&tb->lock);
 	flush_work(&source->loss);
 	KUNIT_EXPECT_EQ(test, source->losses, 1);
+	tb_dp_source_unwatch(next, &source->loss);
+
+	/* Now publish the input before its display driver registers. */
+	ctx.calls = 0;
+	mutex_lock(&tb->lock);
+	tb_dp_source_start(tunnel);
+	next = source->state.cookie;
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&connector, 1, next));
+	KUNIT_EXPECT_FALSE(test, tunnel->dp_source_offered);
+	mutex_unlock(&tb->lock);
+
+	listener = tb_dp_source_listen(&connector, 1, tb_test_dp_start, &ctx);
+	KUNIT_EXPECT_NOT_ERR_OR_NULL(test, listener);
+	if (!IS_ERR_OR_NULL(listener)) {
+		KUNIT_EXPECT_NE(test, wait_for_completion_timeout(&ctx.ready, HZ), 0);
+		tb_dp_source_unlisten(listener);
+	}
+	KUNIT_EXPECT_EQ(test, ctx.calls, 1);
+	KUNIT_EXPECT_EQ(test, ctx.ids[0], next);
+	KUNIT_EXPECT_EQ(test, ctx.results[0], 0);
+	KUNIT_EXPECT_EQ(test, source->prepares, 2);
+	KUNIT_EXPECT_TRUE(test, tunnel->dp_source_offered);
+	KUNIT_EXPECT_NULL(test, tunnel->dp_wait_connector);
+
+	mutex_lock(&tb->lock);
+	tb_dp_source_stop(tunnel, tunnel->dst_port);
+	list_del_init(&tunnel->list);
+	mutex_unlock(&tb->lock);
+	flush_work(&source->loss);
+	KUNIT_EXPECT_EQ(test, source->losses, 2);
 	tb_dp_source_unwatch(next, &source->loss);
 	tunnel->state = TB_TUNNEL_INACTIVE;
 	for (i = 0; i < tunnel->npaths; i++)

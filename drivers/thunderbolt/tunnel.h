@@ -65,6 +65,8 @@ enum tb_tunnel_state {
  * @dp_source_id: Host DP activation cookie, zero if no source was notified
  * @dp_source_node: Active sources protected by the source list mutex
  * @dp_loss: Optional consumer work queued on loss of a prepared path
+ * @dp_wait_connector: Referenced connector of an offer waiting for a driver
+ * @dp_wait_input: Local input on that connector
  * @dp_prepare_started: A preparation attempt consumed this activation
  * @dp_source_offered: A driver on the host was offered this DP input
  * @dprx_started: DPRX negotiation was started (tb_dp_dprx_start() was called for it)
@@ -107,6 +109,8 @@ struct tb_tunnel {
 	u64 dp_source_id;
 	struct list_head dp_source_node;
 	struct work_struct *dp_loss;
+	struct fwnode_handle *dp_wait_connector;
+	unsigned int dp_wait_input;
 	bool dp_prepare_started;
 	bool dp_source_offered;
 	bool dprx_started;

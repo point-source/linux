@@ -618,15 +618,33 @@ static struct tb_dp_source_listener *tb_dp_source_lookup(struct fwnode_handle *c
 	return NULL;
 }
 
+static bool tb_dp_source_accept(struct tb *tb, struct tb_dp_source_listener *listener, u64 id);
+
 static void tb_dp_source_dispatch(struct work_struct *work)
 {
 	struct tb_dp_source_listener *listener = container_of(work, typeof(*listener), work);
+	struct tb *tb = NULL;
 	u64 id;
 
 	scoped_guard(mutex, &tb_dp_sources_lock) {
+		struct tb_tunnel *tunnel;
+
 		id = listener->pending;
 		listener->pending = 0;
-		if (!id || !tb_dp_source_find(id))
+		tunnel = tb_dp_source_find(id);
+		if (!tunnel)
+			return;
+
+		/* Drop the registry lock before rechecking the domain. */
+		if (tunnel->dp_wait_connector)
+			tb = tb_domain_get(tunnel->tb);
+	}
+
+	if (tb) {
+		bool accepted = tb_dp_source_accept(tb, listener, id);
+
+		tb_domain_put(tb);
+		if (!accepted)
 			return;
 	}
 
@@ -641,9 +659,10 @@ static void tb_dp_source_dispatch(struct work_struct *work)
  * @start: Called in process context with no connection manager locks held
  * @data: Consumer context, valid through tb_dp_source_unlisten()
  *
- * Only new activations are offered. An ID may already be stale by the time
- * @start runs. The consumer must use tb_dp_source_prepare() before driving
- * the input. Loss of a prepared source uses its own subscription.
+ * This includes a new input offered before registration if it is still
+ * waiting for the receiver. An ID may already be stale when @start runs.
+ * Use tb_dp_source_prepare() before driving the input. Loss of a prepared
+ * source uses its own subscription.
  *
  * Return: Listener handle or an error pointer.
  */
@@ -652,6 +671,7 @@ tb_dp_source_listen(struct fwnode_handle *connector, unsigned int input,
 		    void (*start)(void *data, u64 id), void *data)
 {
 	struct tb_dp_source_listener *listener __free(kfree) = NULL;
+	struct tb_tunnel *tunnel;
 
 	if (!connector || !start)
 		return ERR_PTR(-EINVAL);
@@ -670,6 +690,15 @@ tb_dp_source_listen(struct fwnode_handle *connector, unsigned int input,
 	if (!listener->connector)
 		return ERR_PTR(-ENODEV);
 	list_add_tail(&listener->node, &tb_dp_source_listeners);
+
+	/* Host and display drivers can probe in either order. */
+	list_for_each_entry_reverse(tunnel, &tb_dp_sources, dp_source_node) {
+		if (tunnel->dp_wait_connector != connector || tunnel->dp_wait_input != input)
+			continue;
+		listener->pending = tunnel->dp_source_id;
+		queue_work(system_freezable_wq, &listener->work);
+		break;
+	}
 	return no_free_ptr(listener);
 }
 EXPORT_SYMBOL_GPL(tb_dp_source_listen);
@@ -687,7 +716,7 @@ void tb_dp_source_unlisten(struct tb_dp_source_listener *listener)
 		return;
 
 	scoped_guard(mutex, &tb_dp_sources_lock) {
-		list_del(&listener->node);
+		list_del_init(&listener->node);
 		listener->pending = 0;
 	}
 	cancel_work_sync(&listener->work);
@@ -696,6 +725,13 @@ void tb_dp_source_unlisten(struct tb_dp_source_listener *listener)
 }
 EXPORT_SYMBOL_GPL(tb_dp_source_unlisten);
 
+static void tb_dp_source_forget_offer(struct tb_tunnel *tunnel)
+{
+	lockdep_assert_held(&tb_dp_sources_lock);
+	fwnode_handle_put(tunnel->dp_wait_connector);
+	tunnel->dp_wait_connector = NULL;
+}
+
 /* Called once by the host while publishing a new activation under tb->lock. */
 bool tb_dp_source_offer(struct fwnode_handle *connector, unsigned int input, u64 id)
 {
@@ -703,8 +739,7 @@ bool tb_dp_source_offer(struct fwnode_handle *connector, unsigned int input, u64
 	struct tb_tunnel *tunnel;
 
 	guard(mutex)(&tb_dp_sources_lock);
-	listener = tb_dp_source_lookup(connector, input);
-	if (!listener || !id)
+	if (!connector || !id)
 		return false;
 	tunnel = tb_dp_source_find(id);
 	if (!tunnel)
@@ -713,6 +748,13 @@ bool tb_dp_source_offer(struct fwnode_handle *connector, unsigned int input, u64
 	lockdep_assert_held(&tunnel->tb->lock);
 	if (tunnel->dp_source_offered || tunnel->dp_prepare_started)
 		return false;
+	tb_dp_source_forget_offer(tunnel);
+	listener = tb_dp_source_lookup(connector, input);
+	if (!listener) {
+		tunnel->dp_wait_connector = fwnode_handle_get(connector);
+		tunnel->dp_wait_input = input;
+		return false;
+	}
 	tunnel->dp_source_offered = true;
 
 	/* A replacement on this same input supersedes a pending offer. */
@@ -756,6 +798,27 @@ static struct tb_tunnel *tb_dp_source_pending(struct tb *tb, u64 id,
 	    tunnel->dprx_canceled || tb_dp_tunnel_output(tb, tunnel->src_port) != tunnel->dst_port)
 		return ERR_PTR(-ENOLINK);
 	return tunnel;
+}
+
+/* An early offer may have been consumed, retired or completed by now. */
+static bool tb_dp_source_accept(struct tb *tb, struct tb_dp_source_listener *listener, u64 id)
+{
+	struct tb_tunnel *tunnel;
+
+	guard(mutex)(&tb->lock);
+	tunnel = tb_dp_source_pending(tb, id, NULL);
+	if (IS_ERR(tunnel))
+		return false;
+
+	guard(mutex)(&tb_dp_sources_lock);
+	if (list_empty(&listener->node) || listener->pending ||
+	    tunnel->dp_wait_connector != listener->connector ||
+	    tunnel->dp_wait_input != listener->input)
+		return false;
+
+	tb_dp_source_forget_offer(tunnel);
+	tunnel->dp_source_offered = true;
+	return true;
 }
 
 static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct *loss,
@@ -930,6 +993,7 @@ void tb_dp_source_stop(struct tb_tunnel *tunnel, const struct tb_port *lost)
 		return;
 
 	scoped_guard(mutex, &tb_dp_sources_lock) {
+		tb_dp_source_forget_offer(tunnel);
 		list_del_init(&tunnel->dp_source_node);
 		if (lost && tunnel->dp_loss && tb_tunnel_port_on_path(tunnel, lost))
 			queue_work(system_freezable_wq, tunnel->dp_loss);
