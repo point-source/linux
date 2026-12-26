@@ -160,12 +160,9 @@ static inline void dpxbar_clear32(struct apple_dpxbar *xbar, u32 reg, u32 clear)
  * enable bits (DPPHY = bit 8, DPIN1 = bit 4, DPIN0 = bit 0) follow the
  * CROSSBAR_MUX_CTRL / ATC_* layout of the older crossbars.
  *
- * The DPPHY sequence is the one this driver has always used for DP alt mode
- * and HDMI. The DPIN sequence (USB4 DP tunnelling, the crossbar output that
- * feeds the host router's DP IN adapter) follows register writes observed in
- * m1n1 hypervisor traces of macOS driving a DP tunnel from dispext0 on a
- * T6041: +04, +14 and +24 clear the dispext/output bit, +08, +18, +28 set it,
- * +34 = 0, then +00, +0c, +1c, +38, +2c are set.
+ * DP Alt Mode and HDMI use the DPPHY gate. The USB4 DP IN adapters
+ * use a separate gate on the observed T6041 path. Clear an unused
+ * DPPHY gate on tunnel setup without disturbing a selected PHY.
  */
 static int apple_dpxbar_set_t602x(struct mux_control *mux, int state)
 {
@@ -175,8 +172,9 @@ static int apple_dpxbar_set_t602x(struct mux_control *mux, int state)
 	unsigned int mux_state;
 	unsigned int dispext_bit;
 	unsigned int dispext_bit_en;
-	u32 mux_mask, mux_set, atc_bit;
-	bool dpphy = index == MUX_DPPHY;
+	unsigned int atc_bit;
+	u32 mux_mask, mux_set;
+	u32 gate = index == MUX_DPPHY ? T602X_REG_034 : T602X_REG_038;
 	bool enable, was_active, now_active;
 	int ret = 0;
 
@@ -250,14 +248,10 @@ static int apple_dpxbar_set_t602x(struct mux_control *mux, int state)
 
 		dpxbar_clear32(dpxbar, T602X_FIFO_RD_UNK_EN, prev_dispext_bit);
 		dpxbar_clear32(dpxbar, T602X_FIFO_WR_DPTX_CLK_EN, prev_dispext_bit);
-		if (dpphy) {
-			dpxbar_clear32(dpxbar, T602X_REG_00C, prev_dispext_bit_en);
-			dpxbar_clear32(dpxbar, T602X_REG_01C, ATC_DPPHY);
-		} else {
-			dpxbar_clear32(dpxbar, T602X_REG_00C, prev_dispext_bit);
-			dpxbar_clear32(dpxbar, T602X_REG_01C, atc_bit);
-			dpxbar_clear32(dpxbar, T602X_REG_038, atc_bit);
-		}
+		dpxbar_clear32(dpxbar, T602X_REG_00C, prev_dispext_bit);
+
+		dpxbar_clear32(dpxbar, T602X_REG_01C, atc_bit);
+		dpxbar_clear32(dpxbar, gate, atc_bit);
 
 		dpxbar_clear32(dpxbar, T602X_FIFO_WR_UNK_EN, prev_dispext_bit);
 		dpxbar_clear32(dpxbar, T602X_REG_018, prev_dispext_bit_en);
@@ -265,14 +259,9 @@ static int apple_dpxbar_set_t602x(struct mux_control *mux, int state)
 		dpxbar_clear32(dpxbar, T602X_FIFO_RD_N_CLK_EN, atc_bit);
 
 		dpxbar_set32(dpxbar, T602X_FIFO_WR_N_CLK_EN, prev_dispext_bit);
-		if (dpphy) {
-			dpxbar_set32(dpxbar, T602X_REG_014, 0x4);
-			dpxbar_set32(dpxbar, FIFO_RD_PCLK1_EN, ATC_DPPHY);
-		} else {
-			/* Not traced: undo the enable path below. */
-			dpxbar_set32(dpxbar, T602X_REG_014, prev_dispext_bit);
-			dpxbar_set32(dpxbar, T602X_FIFO_RD_PCLK2_EN, atc_bit);
-		}
+		dpxbar_set32(dpxbar, T602X_REG_014, prev_dispext_bit);
+
+		dpxbar_set32(dpxbar, T602X_FIFO_RD_PCLK2_EN, atc_bit);
 
 		dpxbar->selected_dispext[index] = -1;
 	}
@@ -282,8 +271,7 @@ static int apple_dpxbar_set_t602x(struct mux_control *mux, int state)
 		udelay(10);
 
 		dpxbar_clear32(dpxbar, T602X_FIFO_WR_N_CLK_EN, dispext_bit);
-		dpxbar_clear32(dpxbar, T602X_REG_014,
-			       dpphy ? 0x4 : dispext_bit);
+		dpxbar_clear32(dpxbar, T602X_REG_014, dispext_bit);
 
 		dpxbar_clear32(dpxbar, T602X_FIFO_RD_PCLK2_EN, atc_bit);
 
@@ -291,17 +279,14 @@ static int apple_dpxbar_set_t602x(struct mux_control *mux, int state)
 		dpxbar_set32(dpxbar, T602X_REG_018, dispext_bit_en);
 
 		dpxbar_set32(dpxbar, T602X_FIFO_RD_N_CLK_EN, atc_bit);
-		if (!dpphy)
+		if (index != MUX_DPPHY && dpxbar->selected_dispext[MUX_DPPHY] < 0)
 			dpxbar_clear32(dpxbar, T602X_REG_034, ATC_DPPHY);
 
 		dpxbar_set32(dpxbar, T602X_FIFO_WR_DPTX_CLK_EN, dispext_bit);
 		dpxbar_set32(dpxbar, T602X_REG_00C, dispext_bit);
 
 		dpxbar_set32(dpxbar, T602X_REG_01C, atc_bit);
-		if (dpphy)
-			dpxbar_set32(dpxbar, T602X_REG_034, ATC_DPPHY);
-		else
-			dpxbar_set32(dpxbar, T602X_REG_038, atc_bit);
+		dpxbar_set32(dpxbar, gate, atc_bit);
 
 		dpxbar_set32(dpxbar, T602X_FIFO_RD_UNK_EN, dispext_bit);
 

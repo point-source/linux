@@ -272,9 +272,10 @@ static void dcp_recv_msg(void *cookie, u8 endpoint, u64 message)
 		afk_receive_message(dcp->remoteallocep, message);
 		return;
 	case EPIC2C_ENDPOINT:
-		/* Neo and T6041 external firmware expose DPTX on 0x2c. */
-		if (dcp->phy && (dcp->hw.dptx_endpoint == EPIC2C_ENDPOINT ||
-				dcp->fw_compat == DCP_FIRMWARE_V_26_6_T8140))
+		/* Neo and T6041/T6050 external firmware expose DPTX on 0x2c. */
+		if ((dcp->phy || dcp_typec_managed(dcp)) &&
+		    (dcp->hw.dptx_endpoint == EPIC2C_ENDPOINT ||
+		     dcp->fw_compat == DCP_FIRMWARE_V_26_6_T8140))
 			afk_receive_message(dcp->dptxep, message);
 		else
 			afk_receive_message(dcp->epicep2c, message);
@@ -652,7 +653,7 @@ static int dcp_dptx_connect(struct apple_dcp *dcp, u32 port)
 
 	reinit_completion(&dcp->dptxport[port].linkcfg_completion);
 	dcp->dptxport[port].atcphy = dcp->phy;
-	if (dcp->fixed_dp) {
+	if (dcp->fixed_dp || dcp->floating_port) {
 		union phy_configure_opts limits = {};
 
 		ret = phy_validate(dcp->phy, PHY_MODE_DP, 0, &limits);
@@ -955,6 +956,7 @@ static void dcp_hdmi_update_locked(struct apple_dcp *dcp, int connected, bool re
 	if (!connected) {
 		/* Firmware reports native disconnect to DRM. */
 		dcp_retirement_unplug_locked(dcp);
+		dcp_typec_kick_waiters_locked();
 		return;
 	}
 
@@ -981,6 +983,7 @@ void dcp_tunnel_released_locked(struct apple_dcp *dcp)
 		}
 	}
 	dcp_retirement_unplug_locked(dcp);
+	dcp_typec_kick_waiters_locked();
 }
 
 static irqreturn_t dcp_dp2hdmi_hpd(int irq, void *data)
@@ -3251,8 +3254,13 @@ static int dcp_platform_suspend(struct device *dev)
 	if (ret)
 		return ret < 0 ? ret : 0;
 
-	if (dcp->avep)
-		av_service_disconnect(dcp);
+	if (dcp->avep) {
+		/* A retained tunnel shares the HDMI IRQ but keeps its AV service. */
+		if (dcp->hdmi_hpd_irq && !dcp_tunnel_active(dcp) && !READ_ONCE(dcp->tunnel_service))
+			av_service_unplug(dcp);
+		else
+			av_service_disconnect(dcp);
+	}
 
 	if (dcp->hdmi_hpd_irq) {
 		disable_irq(dcp->hdmi_hpd_irq);
@@ -3362,6 +3370,8 @@ static const struct of_device_id of_match[] = {
 	{ .compatible = "apple,t8112-dcp", .data = &apple_dcp_hw_t8112,  },
 	{ .compatible = "apple,t8132-dcp", .data = &apple_dcp_hw_t8132,  },
 	{ .compatible = "apple,t8140-dcp", .data = &apple_dcp_hw_dcp, },
+	{ .compatible = "apple,t6050-dcp", .data = &apple_dcp_hw_dcp, },
+	{ .compatible = "apple,t6050-dcpext", .data = &apple_dcp_hw_t6041_dcpext, },
 	{ .compatible = "apple,t8142-dcp", .data = &apple_dcp_hw_dcp, },
 	{ .compatible = "apple,t8142-dcpext", .data = &apple_dcp_hw_dcpext, },
 	{ .compatible = "apple,t8140-dcpext", .data = &apple_dcp_hw_t8140_dcpext, },
