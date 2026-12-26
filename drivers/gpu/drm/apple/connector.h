@@ -4,6 +4,7 @@
 #ifndef __APPLE_CONNECTOR_H__
 #define __APPLE_CONNECTOR_H__
 
+#include <linux/bitmap.h>
 #include <linux/workqueue.h>
 
 #include <drm/drm_atomic.h>
@@ -20,6 +21,7 @@ struct apple_connector {
 	bool connected;
 	bool edid_has_size;
 	bool edid_hdr10;
+	DECLARE_BITMAP(y420_only, 256);
 
 	struct platform_device *dcp;
 
