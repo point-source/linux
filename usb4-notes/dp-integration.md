@@ -3072,3 +3072,36 @@ advertising the mode on wake. Keep the atomic bandwidth check and
 test a single joint enable as well as a panel already scanning out.
 A stale external mode can prevent a perfectly usable panel from
 being enabled in the same transaction.
+
+### For Humans — delayed link power-down without system sleep
+
+Two more direct attachments used the same kernel and boot, after
+separate automatic removals of the inactive output. The laptop panel
+stayed on. Each attachment had a new claim and a new USB4 source.
+
+On the first, the transmitter accepted HBR3 on four lanes and the
+desktop kept the panel-only layout. The automatic activation check
+failed. A later temporary extended configuration failed the atomic
+bandwidth check. The lower-bandwidth 30 Hz SDR control also failed.
+All five color candidates saw zero rate and zero lanes. That capture
+had a gap between the setup and the subsequent requests.
+
+The next attachment again negotiated HBR3 on four lanes. This time a
+temporary request as soon as the compositor detected the inactive sink
+produced uncompressed 5120 by 2160 at 71.998 Hz, RGB10 PQ. The camera
+confirmed both patterns. The transmitter setup was automatic. Selecting
+the desktop layout required a separate request.
+
+Disabling just this output reproduced the failure with continuous
+observation. About 10 seconds after the controller closed its video
+link it issued a link configuration change. The lane count and rate
+were both set to zero and both calls succeeded. The next request for
+the original mode failed the capacity check before display power-on.
+The panel stayed active, the EDID stayed present and the same source
+owned the USB4 tunnel throughout. There was no system suspend, new
+hotplug request or cable change during this interval.
+
+The short blank completed before this transition. A longer blank is
+therefore a useful independent test of the restore path. The observed
+delay is specific to the run. A driver should use explicit link state.
+Do not infer a timeout from this sample.
