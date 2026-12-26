@@ -1370,6 +1370,8 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim, u64 
 
 	if (cookie <= dcp->tunnel_cookie || (source && dcp->tunnel_pending != source))
 		return -ESTALE;
+	if (!dcp_typec_tunnel_available_locked(dcp))
+		return source ? -EAGAIN : -EBUSY;
 	if (retired)
 		return -EHOSTDOWN;
 	dcp->tunnel_cookie = cookie;
@@ -1594,7 +1596,7 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 	cookie = ktime_get_ns();
 	ret = dptx_tunnel_change_owner(dcp, cookie, true, id);
 	if (ret) {
-		/* Sleep and native disable can defer an unprepared offer. */
+		/* Sleep, native disable and display limits can defer an offer. */
 		if (ret != -EAGAIN) {
 			guard(mutex)(&dcp->hpd_mutex);
 			if (dcp->tunnel_pending == id)
@@ -1739,6 +1741,19 @@ bool dptxep_tunnel_lost(struct platform_device *pdev)
 	return dptx_watch_lost(dcp);
 #else
 	return false;
+#endif
+}
+
+/* A shared slot became available. Only retry registered, unclaimed offers. */
+void dptxep_retry_pending_locked(void)
+{
+#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
+	struct apple_dcp *dcp;
+
+	list_for_each_entry(dcp, &dptx_tunnel_outputs, tunnel_node) {
+		if (READ_ONCE(dcp->tunnel_pending) && !READ_ONCE(dcp->tunnel_service))
+			queue_work(system_freezable_wq, &dcp->tunnel_work);
+	}
 #endif
 }
 

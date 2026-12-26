@@ -176,16 +176,21 @@ static int fixed_dp_set(struct typec_mux_dev *mux, struct typec_mux_state *state
 static void floating_dp_kick_waiters_locked(struct apple_floating_dp *exclude)
 {
 	struct apple_floating_dp *port;
+	bool limited = false;
 
 	lockdep_assert_held(&display_lifecycle_lock);
 	if (display_sleeping)
 		return;
 	list_for_each_entry(port, &floating_ports, node) {
+		if (port->max_active_displays)
+			limited = true;
 		if (port == exclude)
 			continue;
 		if (!port->engine && READ_ONCE(port->hpd))
 			mod_delayed_work(system_unbound_wq, &port->work, 0);
 	}
+	if (limited)
+		dptxep_retry_pending_locked();
 }
 
 void dcp_typec_kick_waiters_locked(void)
@@ -439,7 +444,10 @@ static unsigned int floating_count_active_locked(struct apple_floating_dp *port)
 
 		if (!sdcp)
 			continue;
-		if (sdcp->hdmi_hpd) {
+		/* A USB4 claim shares the output even with physical HPD low. */
+		if (READ_ONCE(sdcp->tunnel_service)) {
+			active++;
+		} else if (sdcp->hdmi_hpd) {
 			if (gpiod_get_value_cansleep(sdcp->hdmi_hpd) > 0)
 				active++;
 		} else if (sdcp->dptxport[0].connected) {
@@ -447,6 +455,35 @@ static unsigned int floating_count_active_locked(struct apple_floating_dp *port)
 		}
 	}
 	return active;
+}
+
+/* A fixed output only participates when its engine is listed as shared. */
+static bool floating_dp_full_locked(struct apple_floating_dp *port, struct apple_dcp *shared)
+{
+	unsigned int i;
+
+	lockdep_assert_held(&display_lifecycle_lock);
+	if (!port->max_active_displays)
+		return false;
+	if (shared) {
+		for (i = 0; i < port->num_shared_engines; i++)
+			if (platform_get_drvdata(port->shared_engines[i]) == shared)
+				break;
+		if (i == port->num_shared_engines)
+			return false;
+	}
+	return floating_count_active_locked(port) >= port->max_active_displays;
+}
+
+bool dcp_typec_tunnel_available_locked(struct apple_dcp *dcp)
+{
+	struct apple_floating_dp *port;
+
+	lockdep_assert_held(&display_lifecycle_lock);
+	list_for_each_entry(port, &floating_ports, node)
+		if (floating_dp_full_locked(port, dcp))
+			return false;
+	return true;
 }
 
 static int floating_dp_claim_engine_locked(struct apple_floating_dp *port)
@@ -461,8 +498,7 @@ static int floating_dp_claim_engine_locked(struct apple_floating_dp *port)
 	if (port->engine)
 		return 0;
 
-	if (port->max_active_displays &&
-	    floating_count_active_locked(port) >= port->max_active_displays)
+	if (floating_dp_full_locked(port, NULL))
 		return -EBUSY;
 
 	for (i = 0; i < port->num_candidates; i++) {
@@ -471,7 +507,8 @@ static int floating_dp_claim_engine_locked(struct apple_floating_dp *port)
 		int score;
 
 		if (eng->owner || !dcp->typec_routing_ready || dcp->crashed ||
-		    dcp_retirement_failed(dcp) || dcp->fixed_dp)
+		    dcp_retirement_failed(dcp) || dcp->fixed_dp ||
+		    READ_ONCE(dcp->tunnel_service))
 			continue;
 
 		if (eng->ever_bound && eng->last_target == port->target) {

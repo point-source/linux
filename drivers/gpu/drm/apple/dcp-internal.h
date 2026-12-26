@@ -442,6 +442,7 @@ bool dcp_floating_dp_hpd(struct apple_dcp *dcp);
 bool dcp_floating_dp_settled(struct apple_dcp *dcp);
 void dcp_typec_engine_retired_locked(struct apple_dcp *dcp);
 void dcp_typec_kick_waiters_locked(void);
+bool dcp_typec_tunnel_available_locked(struct apple_dcp *dcp);
 
 #endif /* __APPLE_DCP_INTERNAL_H__ */
 

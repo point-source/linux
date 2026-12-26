@@ -99,6 +99,7 @@ void dptxep_register_inputs(struct drm_device *drm);
 bool dptxep_tunnel_lost(struct platform_device *pdev);
 u64 dptxep_retained_claim(struct apple_dcp *dcp);
 void dptxep_resume_inputs(void);
+void dptxep_retry_pending_locked(void);
 void dptxep_unregister_inputs(struct drm_device *drm);
 void dptxep_tunnel_idle(struct apple_dcp *dcp);
 void dptxep_remove_test(struct apple_dcp *dcp);
