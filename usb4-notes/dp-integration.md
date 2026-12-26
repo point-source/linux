@@ -3446,3 +3446,41 @@ earlier display service.
 These local cases supplement the 103 standard guest tests. The change
 preserves an existing restriction. It does not enable 4:2:0 or establish
 a cause for any physical display issue.
+
+### For Humans — display identity and late timing updates
+
+A disconnect need not arrive through the firmware callback. The
+driver can also report one directly, including when it discovers a
+different display owner on wake. A rapid reconnect can keep the
+same AV service. Retire the previous EDID generation at that point,
+before notifying DRM. Leave a continuously retained tunnel alone.
+
+In a local arm64 KUnit guest, three cases failed on a160faead2cc.
+A permissive replacement inherited a restriction, a restrictive
+replacement inherited permission and a reply spanning a disconnect
+was accepted. With dd91a90cd1f4 the guest discarded that reply and
+read the current EDID on the next probe. A repeated positive level
+still used one read. The fixture substitutes the AV transport and
+the outgoing hotplug notification. It uses the Linux EDID parser,
+synthetic CTA data and the normal timing property callback. All
+33 local cases passed. They also passed on the standalone
+usb4/dcp-modes series at 42fd00bfc1df.
+
+For the standalone build, take drivers/gpu/drm/apple from the series
+and the remaining tree from the Gravity integration at 1ebf7621b8b1.
+The isolated bits/200-dcp base lacks required RTKit and Rust code.
+The seven patches apply to d6ebd54fbec7 in order. This series covers
+mode selection, table lifetime and display identification. USB4 host
+policy and tunneled source management are separate.
+
+The standard display guest at 6e29087ec1ba with host eb41f98ad7ae
+has 107 tests in seven suites. Four new tests cover a saved display
+state when a table arrives. An empty reply from an earlier route
+must leave the current table intact. The other three start with
+a working 4K60 RGB mode, idle the link and replace the table. They
+model the cached CTA bitmap directly. Only a current 4:2:0-only
+restriction on the requested timing should drop the external output.
+A different timing or an earlier EDID must allow both outputs.
+In four independent local controls, changing just the corresponding
+decision broke only the expected test each time. These checks do
+not measure physical resume behavior.
