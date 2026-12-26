@@ -3545,3 +3545,44 @@ The unmodified Gravity display directory from d6ebd54fbec7 produced
 the same four unresolved arm64 references in appledrm.ko with the
 standalone configuration. The display series leaves that separate
 packaging limitation unchanged.
+
+### For Humans — a service that arrives after the first display probe
+
+DRM can ask for modes before the AV service can supply EDID. Without
+a new connector notification the desktop can keep using those initial
+results. A replacement interface can also invalidate a previous read
+while the display stays connected.
+
+The display branch at 207a1ef229f5 publishes the compact service
+after the start request has been sent successfully. This is a local
+send result. The first successful EDID reply is separate evidence.
+A probe with timings records its interest under the binding lock.
+The next binding queues one connector notification and consumes that
+interest. Disconnect clears it. Ordinary read errors do not schedule
+retries. Firmware timings remain available without EDID.
+
+In one arm64 fixture the Linux compact service handler received
+synthetic announcements. The transport tried an EDID read while
+sending the start request. On the old code this reached the command
+path even when the simulated start failed. Five of 31 checks failed.
+All 31 passed after moving publication to the started callback,
+including a different service unit and a later valid replacement.
+
+A second fixture tested how the desktop would learn of a change.
+The old driver missed seven notifications. The 51 cases include
+repeated probes, changing interfaces during a read, a rapid reconnect
+and the real hotplug worker with external delivery replaced. The
+standalone driver also marked an unassigned connector BAD in two
+cases. It now checks the CRTC assignment under the connection mutex.
+The recovery signal remains available for a lost assigned mode.
+All 51 passed on both branches.
+
+The standalone series at 56d7f7ed23ad has eleven patches against
+d6ebd54fbec7. Both arm64 images linked with Apple DRM built in.
+The normal guest with host eb41f98ad7ae runs 111 cases, including
+four new tests of compact service binding. Omitting the refresh
+broke the two cases that need it. Keeping interest across display
+loss broke the disconnect case. Keeping it after the first refresh
+broke the repeated binding case. The local fixtures overlap this
+suite. These tests do not establish the order of events on hardware
+or predict a physical wake result.
