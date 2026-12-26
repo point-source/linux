@@ -169,7 +169,7 @@ static int fixed_dp_set(struct typec_mux_dev *mux, struct typec_mux_state *state
 	port->mode = state->mode;
 	port->sequence++;
 	spin_unlock_irq(&port->lock);
-	queue_work(system_unbound_wq, &port->work);
+	queue_work(system_dfl_wq, &port->work);
 	return 0;
 }
 
@@ -187,7 +187,7 @@ static void floating_dp_kick_waiters_locked(struct apple_floating_dp *exclude)
 		if (port == exclude)
 			continue;
 		if (!port->engine && READ_ONCE(port->hpd))
-			mod_delayed_work(system_unbound_wq, &port->work, 0);
+			mod_delayed_work(system_dfl_wq, &port->work, 0);
 	}
 	if (limited)
 		dptxep_retry_pending_locked();
@@ -241,9 +241,9 @@ void dcp_typec_set_ready(struct apple_dcp *dcp, bool ready)
 	if (ready)
 		dcp_retirement_ready_locked(dcp);
 	if (dcp->fixed_dp)
-		queue_work(system_unbound_wq, &dcp->fixed_dp->work);
+		queue_work(system_dfl_wq, &dcp->fixed_dp->work);
 	if (dcp->floating_port)
-		mod_delayed_work(system_unbound_wq, &dcp->floating_port->work, 0);
+		mod_delayed_work(system_dfl_wq, &dcp->floating_port->work, 0);
 	else if (ready && dcp_is_floating_dp(dcp))
 		dcp_typec_kick_waiters_locked();
 	dcp_lifecycle_unlock();
@@ -357,7 +357,7 @@ static int fixed_dp_probe(struct platform_device *pdev)
 	port->debugfs = debugfs_create_dir(name, NULL);
 	debugfs_create_file("state", 0400, port->debugfs, port, &fixed_dp_fops);
 	dev_info(dev, "Fixed %s source %u to ATC%u\n", dev_name(port->dcp->dev), port->source, port->target);
-	queue_work(system_unbound_wq, &port->work);
+	queue_work(system_dfl_wq, &port->work);
 	return devm_add_action_or_reset(dev, fixed_dp_stop, port);
 deselect:
 	mux_control_deselect(port->xbar);
@@ -662,7 +662,7 @@ static void floating_dp_work(struct work_struct *work)
 					if (ret == -ENOLINK &&
 					    port->enolink_retries < FLOATING_DP_ENOLINK_MAX_RETRIES) {
 						port->enolink_retries++;
-						mod_delayed_work(system_unbound_wq, &port->work,
+						mod_delayed_work(system_dfl_wq, &port->work,
 								 FLOATING_DP_ENOLINK_RETRY_DELAY);
 					}
 				} else if (!ret) {
@@ -707,7 +707,7 @@ static int floating_dp_set(struct typec_mux_dev *mux, struct typec_mux_state *st
 	port->mode = state->mode;
 	port->sequence++;
 	spin_unlock_irq(&port->lock);
-	mod_delayed_work(system_unbound_wq, &port->work, 0);
+	mod_delayed_work(system_dfl_wq, &port->work, 0);
 	return 0;
 }
 
@@ -890,7 +890,7 @@ static int floating_dp_probe(struct platform_device *pdev)
 	debugfs_create_file("state", 0400, port->debugfs, port, &floating_dp_fops);
 	dev_info(dev, "Floating DP ATC%u registered (%u pool engines, max_active=%u)\n",
 		 port->target, port->num_candidates, port->max_active_displays);
-	mod_delayed_work(system_unbound_wq, &port->work, 0);
+	mod_delayed_work(system_dfl_wq, &port->work, 0);
 	return devm_add_action_or_reset(dev, floating_dp_stop, port);
 
 err_put_shared:
@@ -926,9 +926,9 @@ static int fixed_dp_pm_notify(struct notifier_block *nb, unsigned long action, v
 	display_sleeping = action == PM_SUSPEND_PREPARE;
 	if (!display_sleeping) {
 		list_for_each_entry(port, &fixed_ports, node)
-			queue_work(system_unbound_wq, &port->work);
+			queue_work(system_dfl_wq, &port->work);
 		list_for_each_entry(fport, &floating_ports, node)
-			mod_delayed_work(system_unbound_wq, &fport->work, 0);
+			mod_delayed_work(system_dfl_wq, &fport->work, 0);
 		dptxep_resume_inputs();
 	}
 	dcp_lifecycle_unlock();

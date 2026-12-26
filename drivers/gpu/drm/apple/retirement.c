@@ -92,12 +92,12 @@ static void idle_kick(struct dcp_retirement *idle)
 	if (READ_ONCE(idle->stopping))
 		return;
 	idle->retry_delay = DCP_IDLE_RETRY_MIN;
-	mod_delayed_work(system_unbound_wq, &idle->work, 0);
+	mod_delayed_work(system_dfl_wq, &idle->work, 0);
 }
 
 static void idle_retry(struct dcp_retirement *idle)
 {
-	mod_delayed_work(system_unbound_wq, &idle->work, idle->retry_delay);
+	mod_delayed_work(system_dfl_wq, &idle->work, idle->retry_delay);
 	idle->retry_delay = min(idle->retry_delay * 2, DCP_IDLE_RETRY_MAX);
 }
 
@@ -842,7 +842,7 @@ static void idle_work(struct work_struct *work)
 	if (dcp_lifecycle_sleeping()) {
 		/* The suspend callback retires during a transition; check later. */
 		if (!idle->stopping && idle->state == DCP_IDLE_READY)
-			mod_delayed_work(system_unbound_wq, &idle->work, DCP_IDLE_RETRY_MIN);
+			mod_delayed_work(system_dfl_wq, &idle->work, DCP_IDLE_RETRY_MIN);
 	} else {
 		ret = idle_retire_locked(idle->dcp);
 		if (idle_should_retry(idle->dcp, ret))
@@ -871,7 +871,7 @@ void dcp_retirement_crtc_off(struct apple_dcp *dcp)
 	struct dcp_retirement *idle = dcp->retirement;
 
 	if (idle && !idle->primary && dcp_has_fixed_output(dcp) && !READ_ONCE(idle->stopping))
-		mod_delayed_work(system_unbound_wq, &idle->work, 0);
+		mod_delayed_work(system_dfl_wq, &idle->work, 0);
 }
 
 void dcp_retirement_unplug_locked(struct apple_dcp *dcp)

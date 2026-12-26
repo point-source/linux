@@ -909,7 +909,7 @@ static int dcp_typec_hpd_set(struct typec_mux_dev *mux, struct typec_mux_state *
 	dcp->typec_hpd_irq |= irq;
 	dcp->typec_hpd_seq++;
 	spin_unlock_irq(&dcp->typec_hpd_lock);
-	queue_work(system_unbound_wq, &dcp->typec_hpd_work);
+	queue_work(system_dfl_wq, &dcp->typec_hpd_work);
 	return 0;
 }
 
@@ -2217,7 +2217,7 @@ static int dcp_enable_dp2hdmi_hpd(struct apple_dcp *dcp)
 		spin_lock_irq(&dcp->typec_hpd_lock);
 		dcp->typec_hpd_ready = true;
 		spin_unlock_irq(&dcp->typec_hpd_lock);
-		queue_work(system_unbound_wq, &dcp->typec_hpd_work);
+		queue_work(system_dfl_wq, &dcp->typec_hpd_work);
 	}
 
 	return 0;
