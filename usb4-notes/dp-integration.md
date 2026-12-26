@@ -3262,3 +3262,26 @@ The original hardware run had no assignment on either connector
 after the failed wake. The short display-only blank also removed
 both assignments. A new request after a full detach still needs
 a valid bandwidth budget. The power-only change is independent.
+
+### For Humans — distinguishing system wake from scanout recovery
+
+The same boot recorded one successful suspend and no failed suspend.
+The cached wake interrupt matched the receive interrupt on the
+built-in input controller shared by the keyboard and touchpad.
+The interrupt alone cannot distinguish an input action.
+
+The first compositor report of EINVAL from an atomic display commit
+was logged 105 ms after the kernel reported leaving suspend. The
+application journal contains 3,319 failed page flip messages before
+the temporary 60 Hz panel request. These are messages, not a count
+of distinct commits. Over a thousand were logged after a panel-only
+request at the unchanged refresh. Both connectors were unassigned
+in a cached DRM sample during that interval.
+
+The first panel modeset was logged about 133 seconds after suspend
+exit, directly after the request for a different refresh. The
+original 120 Hz panel mode was selected again about 17 seconds later.
+No matching failures were logged from panel power-on until the
+separate attempt to restore the external display. These timestamps
+measure the intervention in this run. They are not a driver timeout
+or a measurement of optical latency.
