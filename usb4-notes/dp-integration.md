@@ -3405,3 +3405,22 @@ new HPD request, manual transmitter request or second offer.
 This isolates display power management while the host stays awake.
 System sleep can involve both CRTCs and the compositor's own restore
 transaction. It needs a separate physical test.
+
+### For Humans — restoring the requested color on a narrower link
+
+A 148.5 MHz mode needs 3564 Mb/s in RGB8 and 4455 Mb/s in RGB10,
+before clock margin. Two HBR lanes provide 4320 Mb/s. The same
+timing therefore distinguishes a check of the default SDR mode
+from a check of the saved PQ mode.
+
+The two-output guest at 243d724f18a1 with host eb41f98ad7ae passes
+103 cases, including 24 display restore tests. After a completed
+idle shutdown, the HBR2 pair retained the HDR request. The HBR
+pair and a separate stale EDID case restored the panel alone and
+cleared the external assignment, metadata and colorspace. A blob
+represents EDID presence. These tests cover the DRM decision only.
+
+Three local controls changed one decision at a time. Treating the
+saved output as SDR made both panel-only cases fail the joint commit
+with EINVAL. Ignoring the EDID generation broke only the stale case.
+Removing the saved budget broke only the successful HDR case.
