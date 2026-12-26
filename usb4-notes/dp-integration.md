@@ -3170,3 +3170,36 @@ For an unavailable external mode it checked that the external
 encoder, HDR metadata and colorspace were cleared while the panel
 remained active. Physical display-off recovery and system sleep
 still require separate checks.
+
+### For Humans — a new desktop transaction after both CRTCs went off
+
+A compositor may detach both CRTCs before device suspend. The
+kernel then saves and restores an inactive pair. Only a later
+desktop request enables the displays. The saved-state correction
+cannot make that ordinary request succeed partially.
+
+Two KUnit cases now exercise this order. Both begin with a panel
+and an external display, turn both off and shut down the idle
+transmitter during the DRM sleep interval. The first enables both
+outputs with a fresh atomic commit. The second reduces the route to
+one RBR lane. The joint request fails with EINVAL and neither CRTC
+changes. A separate request for the panel succeeds.
+
+The combined arm64 guest passed all 93 tests in six suites with
+KASAN and lockdep. The display fixture checks DRM state without
+programming a physical screen.
+
+A separate simulated-controller fixture added twelve cases to the
+36 above. Both implementations passed all 48. The extra cases
+started from an active 849.25 MHz RGB10 PQ stream. Five recovered
+with sufficient bandwidth, including transmitter shutdown before,
+during and after the DRM suspend interval. Five invalid requests
+failed validation and allowed a separate panel commit. In two
+cases the controller failed to establish enough bandwidth during
+programming. Each signalled a bad link once and left the panel on.
+
+Removing just the idle budget lookup from the integration fixture
+left the five rejected cases unchanged. The other seven failed
+validation before power-on and left both outputs off. This isolates
+the effect of that lookup in the guest. The original physical wake
+trace does not identify the values accepted by the transmitter.
