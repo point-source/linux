@@ -24,6 +24,7 @@ struct test_output {
 	struct platform_device pdev;
 	struct apple_dcp dcp;
 	struct dcp_display_mode mode;
+	unsigned int probes;
 	bool lose_timing;
 };
 
@@ -371,6 +372,101 @@ static void dcp_resume_earlier_edid(struct kunit *test)
 	check_timing_replacement(test, 97, true);
 }
 
+static void count_probes(struct work_struct *work)
+{
+	struct apple_connector *conn = container_of(work, struct apple_connector, hotplug_wq);
+	struct test_output *out = container_of(conn, struct test_output, connector);
+
+	out->probes++;
+}
+
+enum av_order {
+	AV_EARLY,
+	AV_LATE,
+	AV_LOST,
+	AV_REBOUND,
+};
+
+/* Use only the service callbacks. There is no endpoint to send commands to. */
+static void check_av_start(struct kunit *test, enum av_order order)
+{
+	const struct apple_epic_service_ops *ops = dpavservep_ops;
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct apple_dcp *dcp = &out->dcp;
+	struct dcpavserv *av = &dcp->dcpavserv;
+	struct apple_epic_service *service;
+	struct apple_dcp_afkep *ep;
+
+	check_restore(test, true);
+	INIT_WORK(&out->connector.hotplug_wq, count_probes);
+	init_completion(&av->enable_completion);
+	ep = kunit_kzalloc(test, sizeof(*ep), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, ep);
+	ep->dcp = dcp;
+	ep->compact = true;
+	service = &ep->services[0];
+	service->ep = ep;
+	service->enabled = true;
+	service->ops = ops;
+
+	ops->init(service, "dcpav-service-epic", NULL, 0);
+	KUNIT_ASSERT_FALSE(test, av->enabled);
+	KUNIT_ASSERT_FALSE(test, completion_done(&av->enable_completion));
+
+	if (order != AV_EARLY) {
+		guard(mutex)(&display->drm.mode_config.mutex);
+
+		KUNIT_EXPECT_EQ(test, dcp_get_modes(&out->connector.base), 1);
+		KUNIT_EXPECT_PTR_EQ(test, out->connector.base.edid_blob_ptr, NULL);
+	}
+
+	if (order == AV_LOST)
+		dcpavserv_disconnect(av);
+
+	KUNIT_ASSERT_NOT_NULL(test, ops->started);
+	service->started = true;
+	ops->started(service);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_TRUE(test, av->enabled);
+	KUNIT_EXPECT_TRUE(test, completion_done(&av->enable_completion));
+	KUNIT_EXPECT_EQ(test, out->probes, order == AV_LATE || order == AV_REBOUND);
+
+	if (order == AV_REBOUND) {
+		/* Reuse the slot before DRM handles the first notification. */
+		ops->teardown(service);
+		service->channel++;
+		service->enabled = true;
+		service->started = false;
+		ops->init(service, "dcpav-service-epic", NULL, 0);
+		service->started = true;
+		ops->started(service);
+		flush_work(&out->connector.hotplug_wq);
+		KUNIT_EXPECT_EQ(test, out->probes, 1);
+	}
+	ops->teardown(service);
+}
+
+static void dcp_av_before_probe(struct kunit *test)
+{
+	check_av_start(test, AV_EARLY);
+}
+
+static void dcp_av_after_probe(struct kunit *test)
+{
+	check_av_start(test, AV_LATE);
+}
+
+static void dcp_av_after_disconnect(struct kunit *test)
+{
+	check_av_start(test, AV_LOST);
+}
+
+static void dcp_av_before_reprobe(struct kunit *test)
+{
+	check_av_start(test, AV_REBOUND);
+}
+
 static void clear_edid(void *data)
 {
 	struct drm_connector *conn = data;
@@ -664,6 +760,10 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_420_only),
 	KUNIT_CASE(dcp_resume_other_vic),
 	KUNIT_CASE(dcp_resume_earlier_edid),
+	KUNIT_CASE(dcp_av_before_probe),
+	KUNIT_CASE(dcp_av_after_probe),
+	KUNIT_CASE(dcp_av_after_disconnect),
+	KUNIT_CASE(dcp_av_before_reprobe),
 	KUNIT_CASE(dcp_resume_hdr_idle),
 	KUNIT_CASE(dcp_resume_hdr_reduced),
 	KUNIT_CASE(dcp_resume_hdr_stale),

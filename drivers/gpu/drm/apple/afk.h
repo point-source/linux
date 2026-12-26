@@ -79,6 +79,10 @@ struct apple_epic_service_ops {
 	void (*started)(struct apple_epic_service *service);
 };
 
+#if IS_ENABLED(CONFIG_KUNIT)
+extern const struct apple_epic_service_ops dpavservep_ops[];
+#endif
+
 struct afk_ringbuffer_header {
 	__le32 bufsz;
 	__le32 unk;

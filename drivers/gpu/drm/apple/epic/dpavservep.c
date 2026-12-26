@@ -3,6 +3,8 @@
 
 #include "dpavservep.h"
 
+#include <kunit/visibility.h>
+
 #include <drm/drm_edid.h>
 
 #include <linux/completion.h>
@@ -286,7 +288,7 @@ const struct drm_edid *dcpavserv_copy_edid(struct dcpavserv *av, u32 *generation
 	return edid;
 }
 
-static const struct apple_epic_service_ops dpavservep_ops[] = {
+VISIBLE_IF_KUNIT const struct apple_epic_service_ops dpavservep_ops[] = {
 	{
 		.name = "dcpav-service-epic",
 		.init = dcpavserv_init,
