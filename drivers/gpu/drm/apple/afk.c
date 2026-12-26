@@ -776,11 +776,12 @@ static void afk_recv_handle_compact_init(struct apple_dcp_afkep *ep,
 	 * every external-display hotplug, without a teardown message for the
 	 * previous interface.  Replace the same logical service in place so the
 	 * fixed service table does not fill after a handful of reconnects.
-	 * This behavior is specific to DPDEV, DPAVSERV, and AV.  Other compact
+	 * DPAVSERV may also use the former DPTX slot. Other compact
 	 * endpoints (notably DPAVCTRL) may publish several simultaneous services
 	 * with the same name and no unit, so name/unit is not a unique key there. */
 	ch_idx = ep->num_channels;
-	if (ep->endpoint >= DPDEV_ENDPOINT && ep->endpoint <= AV_ENDPOINT) {
+	if ((ep->endpoint >= DPDEV_ENDPOINT && ep->endpoint <= AV_ENDPOINT) ||
+	    ep == ep->dcp->dcpavservep) {
 		for (u32 i = 0; i < ep->num_channels; i++) {
 			service = &ep->services[i];
 			if (service->ops == ops && service->unit == unit &&

@@ -277,10 +277,14 @@ static void dcp_recv_msg(void *cookie, u8 endpoint, u64 message)
 			afk_receive_message(dcp->hdcpep, message);
 		return;
 	case DPAVSERV_ENDPOINT:
-		afk_receive_message(dcp->dcpavservep, message);
-		return;
 	case DPTX_ENDPOINT:
-		afk_receive_message(dcp->dptxep, message);
+		/* An external controller may reuse the former DPTX slot for AV. */
+		if (!IS_ERR_OR_NULL(dcp->dcpavservep) &&
+		    dcp->dcpavservep->endpoint == endpoint)
+			afk_receive_message(dcp->dcpavservep, message);
+		else if (!IS_ERR_OR_NULL(dcp->dptxep) &&
+			 dcp->dptxep->endpoint == endpoint)
+			afk_receive_message(dcp->dptxep, message);
 		return;
 	default:
 		WARN(endpoint, "unknown DCP endpoint %hhu\n", endpoint);
@@ -3106,6 +3110,7 @@ static const struct apple_dcp_hw_data apple_dcp_hw_t6041_dcpext = {
 	.num_dptx_ports = 2,
 	/* Native 26.6.2 announces dcpdptx-port-epic on 0x2c. */
 	.dptx_endpoint = EPIC2C_ENDPOINT,
+	.dpavserv_endpoint = DPTX_ENDPOINT,
 };
 
 static const struct of_device_id of_match[] = {
