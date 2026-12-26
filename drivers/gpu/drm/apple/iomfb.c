@@ -967,19 +967,25 @@ void dcp_host_log_rpc_err(void *dcp_ptr, u32 kind, u32 ctx, s32 tag, u32 a, u32 
 void dcp_hotplug(struct work_struct *work)
 {
 	struct apple_connector *connector;
+	struct drm_connector *base;
 	struct apple_dcp *dcp;
 
 	connector = container_of(work, struct apple_connector, hotplug_wq);
 
+	base = &connector->base;
 	dcp = platform_get_drvdata(connector->dcp);
 	dev_info(dcp->dev, "%s() connected:%d valid_mode:%d nr_modes:%u\n",
 		 __func__, connector->connected, dcp->valid_mode, READ_ONCE(dcp->nr_modes));
 
-	if (connector->base.state && !dcp->valid_mode && connector->connected)
-		drm_connector_set_link_status_property(&connector->base,
-						       DRM_MODE_LINK_STATUS_BAD);
+	if (READ_ONCE(connector->connected)) {
+		/* First connect can clear valid_mode before DRM assigns a CRTC. */
+		drm_modeset_lock(&base->dev->mode_config.connection_mutex, NULL);
+		if (base->state && base->state->crtc && !READ_ONCE(dcp->valid_mode))
+			base->state->link_status = DRM_LINK_STATUS_BAD;
+		drm_modeset_unlock(&base->dev->mode_config.connection_mutex);
+	}
 
-	drm_kms_helper_connector_hotplug_event(&connector->base);
+	drm_kms_helper_connector_hotplug_event(base);
 }
 
 static bool dcp_vrr_capable(struct apple_dcp *dcp)
