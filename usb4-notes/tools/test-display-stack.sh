@@ -7,7 +7,7 @@ export GIT_NO_LAZY_FETCH=1
 
 here=$(dirname "$(realpath "$0")")
 cd "$(git rev-parse --show-toplevel)"
-display=$(git rev-parse --verify 'b71dac1510c7^{commit}')
+display=$(git rev-parse --verify '12f67ea543ec^{commit}')
 host=$(git rev-parse --verify 'eb41f98ad7ae^{commit}')
 base=$(git rev-parse --verify 'd88db0afbbce^{commit}')
 git merge-base --is-ancestor "$base" "$host"
@@ -47,7 +47,7 @@ cp "$here/arm64-display.config" "$out/.config"
 build=(make -C "$src" O="$out" ARCH=arm64 CC=clang)
 "${build[@]}" olddefconfig >"$work/config.log" 2>&1
 for opt in DRM_APPLE DRM_APPLE_KUNIT_TEST DRM_APPLE_KUNIT_RESUME_TEST \
-	KUNIT RUST KASAN PROVE_LOCKING USB4_KUNIT_TEST USB4_APPLE_SOC \
+	GPIOLIB DEBUG_FS KUNIT RUST KASAN PROVE_LOCKING USB4_KUNIT_TEST USB4_APPLE_SOC \
 	MUX_APPLE_DPXBAR_KUNIT_TEST PHY_APPLE_CIO4 PHY_APPLE_ATC \
 	PHY_APPLE_DPTX RESET_APPLE_CIO SPMI_APPLE TYPEC_SN201202X \
 	TYPEC_TPS6598X USB_DWC3_APPLE USB_DWC3_DUAL_ROLE USB_XHCI_PLATFORM; do
@@ -67,7 +67,7 @@ timeout --kill-after=4 140 qemu-system-aarch64 -nodefaults -machine virt \
 	-append 'kunit.enable=1 kunit.filter_glob=[at]* console=ttyAMA0 kunit_shutdown=reboot' \
 	-nic none -nographic -serial stdio -no-reboot >"$log" 2>&1
 grep -E '^# Totals|^(not )?ok ' "$log"
-if grep -E 'BUG:|WARNING:|Call trace:|Oops:|Kernel panic|not ok ' "$log"; then
+if grep -E 'BUG:|WARNING:|Call trace:|Oops:|Kernel panic|deprecated workqueue|not ok ' "$log"; then
 	exit 1
 fi
 for pair in apple-dcp-scanout:9 apple-dcp-color:4 apple-dcp-vblank:2 apple-dcp-resume:21 \

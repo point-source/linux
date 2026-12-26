@@ -3324,3 +3324,56 @@ T6050 describes three floating engines and one shared engine.
 Neither tree specifies a display count limit. The limit tests use
 a synthetic topology. This integration does not add a T6050 USB4
 source listener or establish a cause for the physical wake issue.
+
+### For Humans — a USB4 offer during the HDMI sampling delay
+
+The threaded HDMI handler checks a rising signal again after 500 ms.
+A USB4 offer during that delay used to observe the initial high level
+and get dropped. If the signal fell before the second sample, there
+could be no native modeset to disable and no later offer.
+
+Keep the newest unprepared offer on an awake engine during this
+interval. The existing worker checks native ownership, the GPIO
+and source lifetime again when the handler finishes. A positive
+level outside this interval keeps the previous behavior. The
+receiver deadline is unchanged. There is no additional sleep.
+
+A trial that deferred every positive GPIO reading passed the new
+short-pulse test but failed four older cases involving native use,
+resume and powered-down engines. It was discarded.
+
+The combined display fixture used the driver handler with a callback
+in place of the delay. The old code passed 88 cases and failed the
+six new cases on the missing pending offer. With the narrower change
+in d5ee37e2ba5c all 94 passed. Only the newest of four offers started
+after a transient high signal. An offer pending at simulated suspend
+could start once after resume. Removal, ended receiver discovery,
+a failed second read and a persistent native connection produced
+no USB4 preparation.
+
+A separate arm64 guest used the normal delay and a software GPIO chip.
+The original worker missed the offer. The updated worker retried once
+after a low sample and left a failed read alone. This guest stops at
+a simulated claim without a crossbar. Its eight additional cases and
+the combined fixture above are local diagnostic tests. They do not
+measure physical signal quality or explain the earlier two-screen
+wake with no native HDMI connection.
+
+### For Humans — Type-C work dispatch
+
+A hardware boot logged the deprecated queue notice from
+dcp_typec_hpd_work. On this base system_dfl_wq and system_unbound_wq
+both use WQ_UNBOUND and WQ_MAX_ACTIVE. Only the latter sets the
+deprecation flag. Commit 12f67ea543ec switches native HPD, Type-C
+assignment and retirement work to the default unbound queue. The
+freezable USB4 workers keep their existing queue.
+
+A ninth local case delivered work to a fixed port and a floating
+port. Both ran once before and after the change. The deprecation
+notice was present only before the change. These local tests use
+substitute callbacks and the Type-C driver's normal dispatch path.
+
+The standard guest now enables GPIO and debugfs. It checks all
+100 in-tree tests at 12f67ea543ec with host eb41f98ad7ae and rejects
+a deprecated queue notice. A clean build needed about 3.2 GiB of
+temporary storage and 110,000 files including the source tree.
