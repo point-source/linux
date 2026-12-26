@@ -3484,3 +3484,36 @@ A different timing or an earlier EDID must allow both outputs.
 In four independent local controls, changing just the corresponding
 decision broke only the expected test each time. These checks do
 not measure physical resume behavior.
+
+### For Humans — finding the AV service before Type-C assignment
+
+The controller description determines the external AV service slot.
+On the 26.6 layout that moves DPTX to 0x2c, the service for EDID can
+appear at 0x2a on attachment. Check the layout and RTKit advertisement.
+A Type-C engine can be ready for messages before a PHY has been
+assigned. The previous lab code required a PHY to choose the slot.
+
+The standalone series at e3d8c972415b adds this routing as its eighth
+patch. It also checks the owner before dispatch and applies the normal
+compact service replacement policy at the relocated slot. It preserves
+the regular endpoint wait while allowing the new service to arrive
+later. The lab at b6f653c4e2cf keeps its earlier handling of compact
+teardown messages. The standalone series makes no new assumption
+about generic notifications.
+
+For a local emulation test, the Linux AV driver received synthetic
+endpoint advertisements, service announcements and EDID responses.
+The fixture replaced the transport, service startup and wait. It ran
+the service matching and response checks. All 25 cases passed. Both
+an in-flight replacement and replacement followed by reuse of the
+original channel invalidated the old reply. Without the generation
+test, four cases accepted an obsolete reply. Removing the advertisement
+test failed only the missing-endpoint case.
+
+On the earlier lab selector the simulated unassigned Type-C controller
+selected 0x28. A control using a distinct controller description with
+the same transmitter slot also selected the wrong AV service. The
+updated selector passed both. These are software checks. Only the
+earlier related integration kernel has run on a physical display.
+The normal guest recipe still runs 107 cases. The 25 local routing
+checks use a separate fixture.
