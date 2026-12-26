@@ -5,6 +5,7 @@
 
 #include <drm/display/drm_dp.h>
 #include <drm/drm_atomic_helper.h>
+#include <drm/drm_atomic_uapi.h>
 #include <drm/drm_crtc_helper.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_kunit_helpers.h>
@@ -132,15 +133,52 @@ static struct test_output *add_output(struct kunit *test, struct drm_device *drm
 	return out;
 }
 
-static int enable_output(struct kunit *test, struct drm_device *drm, struct test_output *out)
+static int set_output(struct drm_atomic_commit *state, struct test_output *out)
 {
-	struct drm_modeset_acquire_ctx ctx;
+	struct drm_connector_state *conn;
+	struct drm_crtc_state *crtc;
 	int ret;
 
+	conn = drm_atomic_get_connector_state(state, &out->connector.base);
+	if (IS_ERR(conn))
+		return PTR_ERR(conn);
+
+	ret = drm_atomic_set_crtc_for_connector(conn, &out->crtc.base);
+	if (ret)
+		return ret;
+
+	crtc = drm_atomic_get_crtc_state(state, &out->crtc.base);
+	if (IS_ERR(crtc))
+		return PTR_ERR(crtc);
+
+	crtc->active = true;
+	return drm_atomic_set_mode_for_crtc(crtc, &out->mode.mode);
+}
+
+/* A normal desktop request enables both outputs in one transaction. */
+static int enable_outputs(struct test_display *display, bool external)
+{
+	struct drm_device *drm = &display->drm;
+	struct drm_modeset_acquire_ctx ctx;
+	struct drm_atomic_commit *state;
+	int ret;
+
+	state = drm_atomic_commit_alloc(drm);
+	if (!state)
+		return -ENOMEM;
+	state->acquire_ctx = &ctx;
+
 	DRM_MODESET_LOCK_ALL_BEGIN(drm, ctx, 0, ret);
-	ret = drm_kunit_helper_enable_crtc_connector(test, drm, &out->crtc.base,
-						     &out->connector.base, &out->mode.mode, &ctx);
+	ret = set_output(state, display->panel);
+	if (!ret && external)
+		ret = set_output(state, display->external);
+	if (!ret)
+		ret = drm_atomic_commit(state);
+	if (ret == -EDEADLK)
+		drm_atomic_commit_clear(state);
 	DRM_MODESET_LOCK_ALL_END(drm, ctx, ret);
+	drm_atomic_commit_put(state);
+
 	return ret;
 }
 
@@ -160,8 +198,7 @@ static int setup_display(struct kunit *test)
 	display->panel = add_output(test, drm, true);
 	display->external = add_output(test, drm, false);
 	drm_mode_config_reset(drm);
-	KUNIT_ASSERT_EQ(test, enable_output(test, drm, display->panel), 0);
-	KUNIT_ASSERT_EQ(test, enable_output(test, drm, display->external), 0);
+	KUNIT_ASSERT_EQ(test, enable_outputs(display, true), 0);
 	return drm_mode_config_helper_suspend(drm);
 }
 
@@ -244,6 +281,53 @@ static void dcp_enable_idle_pair(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, drm_atomic_helper_resume(drm, pair), 0);
 	KUNIT_EXPECT_TRUE(test, display->panel->crtc.base.state->active);
 	KUNIT_EXPECT_TRUE(test, display->external->crtc.base.state->active);
+}
+
+static void suspend_blanked(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct drm_device *drm = &display->drm;
+
+	check_restore(test, true);
+
+	/* The compositor detached both CRTCs before system suspend. */
+	drm_atomic_helper_shutdown(drm);
+	KUNIT_ASSERT_FALSE(test, display->panel->crtc.base.state->enable);
+	KUNIT_ASSERT_FALSE(test, display->external->crtc.base.state->enable);
+	KUNIT_ASSERT_EQ(test, drm_mode_config_helper_suspend(drm), 0);
+	idle_output(test);
+	KUNIT_ASSERT_EQ(test, drm_mode_config_helper_resume(drm), 0);
+	KUNIT_ASSERT_FALSE(test, display->panel->crtc.base.state->active);
+	KUNIT_ASSERT_FALSE(test, display->external->crtc.base.state->active);
+}
+
+static void dcp_enable_after_blank(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+
+	suspend_blanked(test);
+	KUNIT_ASSERT_EQ(test, enable_outputs(display, true), 0);
+	KUNIT_EXPECT_TRUE(test, display->panel->crtc.base.state->active);
+	KUNIT_EXPECT_TRUE(test, display->external->crtc.base.state->active);
+}
+
+static void dcp_reject_after_blank(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+
+	suspend_blanked(test);
+	display->external->dcp.tunnel_limit = (struct dptx_link) {
+		.rate = DP_LINK_BW_1_62, .lanes = 1,
+	};
+
+	/* A failed desktop request must leave both outputs untouched. */
+	KUNIT_EXPECT_EQ(test, enable_outputs(display, true), -EINVAL);
+	KUNIT_EXPECT_FALSE(test, display->panel->crtc.base.state->active);
+	KUNIT_EXPECT_FALSE(test, display->external->crtc.base.state->active);
+
+	KUNIT_ASSERT_EQ(test, enable_outputs(display, false), 0);
+	KUNIT_EXPECT_TRUE(test, display->panel->crtc.base.state->active);
+	KUNIT_EXPECT_FALSE(test, display->external->crtc.base.state->active);
 }
 
 static void dcp_resume_incomplete_change(struct kunit *test)
@@ -333,6 +417,8 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_timing_lost),
 	KUNIT_CASE(dcp_resume_idle),
 	KUNIT_CASE(dcp_enable_idle_pair),
+	KUNIT_CASE(dcp_enable_after_blank),
+	KUNIT_CASE(dcp_reject_after_blank),
 	KUNIT_CASE(dcp_resume_incomplete_change),
 	KUNIT_CASE(dcp_resume_missing_rate),
 	KUNIT_CASE(dcp_resume_unannounced_loss),
