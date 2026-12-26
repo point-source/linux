@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 /* Copyright 2022 Sven Peter <sven@svenpeter.dev> */
 
+#include <kunit/visibility.h>
 #include <linux/bitfield.h>
 #include <linux/completion.h>
 #include <linux/phy/phy.h>
@@ -788,9 +789,9 @@ static int dptxport_call_group1(u32 idx, const void *data, size_t data_size,
 	return 0;
 }
 
-static int dptxport_call(struct apple_epic_service *service, u16 group, u32 idx,
-			 const void *data, size_t data_size, void *reply,
-			 size_t reply_size)
+VISIBLE_IF_KUNIT int dptxport_call(struct apple_epic_service *service, u16 group, u32 idx,
+				   const void *data, size_t data_size, void *reply,
+				   size_t reply_size)
 {
 	struct dptx_port *dptx = service->cookie;
 

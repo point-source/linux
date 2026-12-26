@@ -11,6 +11,7 @@
 #include <drm/drm_managed.h>
 #include <drm/drm_modeset_helper.h>
 
+#include "../afk.h"
 #include "../dcp.h"
 
 struct test_output {
@@ -108,11 +109,24 @@ static struct test_output *add_output(struct kunit *test, struct drm_device *drm
 	dcp->nr_modes = 1;
 	dcp->modes = &out->mode;
 	if (!panel) {
+		struct apple_dcp_afkep *ep;
+
+		ep = kunit_kzalloc(test, sizeof(*ep), GFP_KERNEL);
+		KUNIT_ASSERT_NOT_NULL(test, ep);
+		ep->dcp = dcp;
+		dcp->tunnel_service = &ep->services[0];
+		dcp->tunnel_service->ep = ep;
 		dcp->tunnel_port = &dcp->dptxport[0];
+		dcp->tunnel_service->cookie = dcp->tunnel_port;
+		dcp->tunnel_port->service = dcp->tunnel_service;
+		dcp->tunnel_port->lane_count = 2;
+		init_completion(&dcp->tunnel_port->linkcfg_completion);
+		dcp->tunnel_hpd = DCP_TUNNEL_HPD_ASSERTED;
 		out->mode.tunnel_port = dcp->tunnel_port;
 		dcp->tunnel_port->active_link = (struct dptx_link) {
 			.rate = DP_LINK_BW_5_4, .lanes = 2,
 		};
+		dcp->tunnel_limit = dcp->tunnel_port->active_link;
 	}
 
 	return out;
@@ -186,10 +200,148 @@ static void dcp_resume_timing_lost(struct kunit *test)
 	check_restore(test, false);
 }
 
+/* Exercise the same group-zero service callbacks as the transmitter. */
+static void link_command(struct kunit *test, u32 command, u32 value)
+{
+	struct test_display *display = test->priv;
+	struct apple_dcp *dcp = &display->external->dcp;
+	__le64 data[4] = { [2] = cpu_to_le64(value) };
+	__le64 reply[4] = {};
+
+	KUNIT_ASSERT_EQ(test, dptxport_call(dcp->tunnel_service, 0, command,
+					    data, sizeof(data), reply, sizeof(reply)), 0);
+	KUNIT_ASSERT_EQ(test, le64_to_cpu(reply[0]), 0);
+}
+
+static void idle_output(struct kunit *test)
+{
+	link_command(test, DPTX_APCALL_WILL_CHANGE_LINKG_CONFIG, 0);
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 0);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, 0);
+	link_command(test, DPTX_APCALL_DID_CHANGE_LINK_CONFIG, 0);
+}
+
+static void dcp_resume_idle(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct dptx_port *port = display->external->dcp.tunnel_port;
+
+	idle_output(test);
+	check_restore(test, true);
+	KUNIT_EXPECT_EQ(test, port->active_link.rate, 0);
+	KUNIT_EXPECT_EQ(test, port->active_link.lanes, 0);
+}
+
+static void dcp_enable_idle_pair(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct drm_device *drm = &display->drm;
+	struct drm_atomic_commit *pair = drm->mode_config.suspend_state;
+
+	/* Restore both outputs without the driver's system sleep fixups. */
+	drm->mode_config.suspend_state = NULL;
+	idle_output(test);
+	KUNIT_EXPECT_EQ(test, drm_atomic_helper_resume(drm, pair), 0);
+	KUNIT_EXPECT_TRUE(test, display->panel->crtc.base.state->active);
+	KUNIT_EXPECT_TRUE(test, display->external->crtc.base.state->active);
+}
+
+static void dcp_resume_incomplete_change(struct kunit *test)
+{
+	link_command(test, DPTX_APCALL_WILL_CHANGE_LINKG_CONFIG, 0);
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 0);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, 0);
+	check_restore(test, false);
+}
+
+static void dcp_resume_missing_rate(struct kunit *test)
+{
+	link_command(test, DPTX_APCALL_WILL_CHANGE_LINKG_CONFIG, 0);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, 0);
+	link_command(test, DPTX_APCALL_DID_CHANGE_LINK_CONFIG, 0);
+	check_restore(test, false);
+}
+
+static void dcp_resume_unannounced_loss(struct kunit *test)
+{
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 0);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, 0);
+	check_restore(test, false);
+}
+
+static void dcp_resume_changed_link(struct kunit *test)
+{
+	idle_output(test);
+	link_command(test, DPTX_APCALL_WILL_CHANGE_LINKG_CONFIG, 0);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_1_62);
+	link_command(test, DPTX_APCALL_DID_CHANGE_LINK_CONFIG, 0);
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 1);
+	check_restore(test, false);
+}
+
+static void dcp_resume_deactivated(struct kunit *test)
+{
+	idle_output(test);
+	link_command(test, DPTX_APCALL_DEACTIVATE, 0);
+	check_restore(test, false);
+}
+
+static void dcp_resume_active_loss(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+
+	display->external->dcp.crtc_active = true;
+	idle_output(test);
+	check_restore(test, false);
+}
+
+static void dcp_resume_unplug(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct apple_dcp *dcp = &display->external->dcp;
+
+	idle_output(test);
+	/* Even an HPD low ignored during a modeset must retire the budget. */
+	dcp->during_modeset = true;
+	dcp_host_on_hotplug(dcp, 0);
+	dcp->during_modeset = false;
+	check_restore(test, false);
+}
+
+static void dcp_resume_reallocated(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+
+	idle_output(test);
+	display->external->dcp.tunnel_limit.lanes = 1;
+	check_restore(test, false);
+}
+
+static void dcp_resume_replaced_service(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct apple_dcp *dcp = &display->external->dcp;
+
+	idle_output(test);
+	dcp->tunnel_service = &dcp->tunnel_service->ep->services[1];
+	check_restore(test, false);
+}
+
 static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_retained),
 	KUNIT_CASE(dcp_resume_reduced_link),
 	KUNIT_CASE(dcp_resume_timing_lost),
+	KUNIT_CASE(dcp_resume_idle),
+	KUNIT_CASE(dcp_enable_idle_pair),
+	KUNIT_CASE(dcp_resume_incomplete_change),
+	KUNIT_CASE(dcp_resume_missing_rate),
+	KUNIT_CASE(dcp_resume_unannounced_loss),
+	KUNIT_CASE(dcp_resume_changed_link),
+	KUNIT_CASE(dcp_resume_deactivated),
+	KUNIT_CASE(dcp_resume_active_loss),
+	KUNIT_CASE(dcp_resume_unplug),
+	KUNIT_CASE(dcp_resume_reallocated),
+	KUNIT_CASE(dcp_resume_replaced_service),
 	{}
 };
 

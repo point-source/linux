@@ -79,6 +79,11 @@ static inline void dptx_forget_idle_link(struct dptx_port *port)
 	port->idle_pending = false;
 }
 
+#if IS_ENABLED(CONFIG_KUNIT)
+int dptxport_call(struct apple_epic_service *service, u16 group, u32 idx,
+		  const void *data, size_t data_size, void *reply, size_t reply_size);
+#endif
+
 int dptxport_validate_connection(struct apple_epic_service *service, u8 core,
 				 u8 atc, u8 die);
 int dptxport_connect(struct apple_epic_service *service, u8 core, u8 atc,
