@@ -7,7 +7,7 @@ export GIT_NO_LAZY_FETCH=1
 
 here=$(dirname "$(realpath "$0")")
 cd "$(git rev-parse --show-toplevel)"
-display=$(git rev-parse --verify 'f5d1ce2514db^{commit}')
+display=$(git rev-parse --verify '1597fb04d049^{commit}')
 host=$(git rev-parse --verify 'eb41f98ad7ae^{commit}')
 base=$(git rev-parse --verify 'd88db0afbbce^{commit}')
 git merge-base --is-ancestor "$base" "$host"

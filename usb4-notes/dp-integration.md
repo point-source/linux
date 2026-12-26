@@ -2980,3 +2980,38 @@ check. Only the panel selected a mode on wake.
 Compare ordinary display disable and enable with a system sleep
 between the same two operations. Include a withdrawn source and
 a real sink disconnect so that retaining an output cannot hide loss.
+
+### For Humans — a pre-blanked connector can be lost in platform suspend
+
+A two-output arm64 guest isolated the shared connector lifecycle.
+Both CRTCs were disabled by DRM before device suspend. The control
+disabled and re-enabled the displays without sleep. For the sleep
+case the platform callbacks ran between the DRM suspend and resume
+helpers. The fixture substituted the IRQ, GPIO, firmware calls,
+hotplug notification and USB4 subscription result. It exercised
+the driver callbacks and connector detection with real DRM atomic
+state. No display hardware was attached to the guest.
+
+The control could enable the external CRTC again. Adding system
+sleep on the original driver cleared connector presence even with
+the same watched source. Three of the initial 18 cases failed.
+With 1597fb04d049 the driver saves the claim of an asserted
+watched tunnel and checks it again on resume. All 33 expanded cases
+passed, including removal, a replacement claim, an explicit
+negative sink callback and arrival of a fixed HDMI input.
+
+The last five cases kept the connector present but removed lanes,
+rate, both, sufficient bandwidth or the requested timing. Atomic
+enable failed in each case while the panel stayed active. After
+restoring the accepted link and timing the same connector could
+be enabled. The patch does not infer usable bandwidth from a
+live USB4 subscription.
+
+The separate unmodified public build passed all 80 in-tree cases
+using the pinned display stack recipe with KASAN and lockdep.
+The corresponding private integration guest passed 79. The private
+hardware candidate contains only this connector change relative to
+the kernel that reproduced the failed wake. Actual display wake
+still needs a display-only blank and restore control followed by
+a coordinated sleep test. Confirm output state, negotiated rate
+and lanes, accepted timing, HDR metadata and visible scanout.
