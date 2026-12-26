@@ -35,6 +35,14 @@ static void dcpavserv_started(struct apple_epic_service *service)
 	av->service = service;
 	WRITE_ONCE(av->enabled, true);
 	complete(&av->enable_completion);
+
+	/*
+	 * The connector may still be high. Request a new probe only if
+	 * DRM already looked for an EDID on this display.
+	 */
+	if (av->probed && dcp->connector && READ_ONCE(dcp->connector->connected))
+		schedule_work(&dcp->connector->hotplug_wq);
+	av->probed = false;
 }
 
 static void dcpavserv_init(struct apple_epic_service *service, const char *name,
@@ -305,7 +313,6 @@ int dpavservep_init(struct apple_dcp *dcp)
 	    !apple_rtkit_has_endpoint(dcp->rtk, endpoint))
 		endpoint = DPAVSERV_ENDPOINT;
 
-	spin_lock_init(&dcp->dcpavserv.lock);
 	init_completion(&dcp->dcpavserv.enable_completion);
 
 	ep = afk_init(dcp, endpoint, dpavservep_ops);

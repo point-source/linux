@@ -17,10 +17,19 @@ struct dcpavserv {
 	/* Changes on AV service replacement, route changes and display loss. */
 	atomic_t generation;
 	bool enabled;
+	/* A mode probe used this binding or ran before the service arrived. */
+	bool probed;
 	struct completion enable_completion;
 	u32 unit;
 	struct apple_epic_service *service;
 };
+
+static inline void dcpavserv_disconnect(struct dcpavserv *av)
+{
+	guard(spinlock_irqsave)(&av->lock);
+	av->probed = false;
+	atomic_inc(&av->generation);
+}
 
 const struct drm_edid *dcpavserv_copy_edid(struct dcpavserv *av, u32 *generation);
 

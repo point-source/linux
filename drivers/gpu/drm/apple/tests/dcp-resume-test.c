@@ -80,6 +80,7 @@ static struct test_output *add_output(struct kunit *test, struct drm_device *drm
 	mutex_init(&dcp->modes_lock);
 	mutex_init(&dcp->hpd_mutex);
 	spin_lock_init(&dcp->link_lock);
+	spin_lock_init(&dcp->dcpavserv.lock);
 	platform_set_drvdata(&out->pdev, dcp);
 	out->crtc.dcp = &out->pdev;
 	out->connector.dcp = &out->pdev;
