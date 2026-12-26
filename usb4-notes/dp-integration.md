@@ -2859,7 +2859,7 @@ TMPDIR to choose a filesystem with room for a kernel tree
 and build output. The command prints the new working directory
 and leaves it for inspection. It does not install anything.
 
-The recipe pins the display tree at f5d1ce2514db and imports
+The recipe pins the display tree at 8878dea0cb4f and imports
 the host series at eb41f98ad7ae. The latter includes the four
 USB, ATC, SPMI Type-C and Thunderbolt development branches.
 Keep its whole DWC3 driver together because the endpoint
@@ -2869,7 +2869,7 @@ configuration. Do not use the resulting image on a Mac.
 
 The script checks configuration and linked symbols, runs the
 guest with KASAN and lockdep, and checks the six suite totals.
-Expect 9 scanout, 4 color, 2 vblank, 3 resume, 58 Thunderbolt and 4 crossbar passes.
+Expect 9 scanout, 4 color, 2 vblank, 14 resume, 58 Thunderbolt and 4 crossbar passes.
 The guest uses software emulation without device passthrough.
 These tests cover driver decisions and the build interfaces.
 There is no real display firmware, physical link or optical
@@ -3105,3 +3105,39 @@ The short blank completed before this transition. A longer blank is
 therefore a useful independent test of the restore path. The observed
 delay is specific to the run. A driver should use explicit link state.
 Do not infer a timeout from this sample.
+
+### For Humans — restoring a powered-down transmitter
+
+The last display-only failure was followed by a monitored power
+removal of the inactive sink. The existing driver ran the withdrawal
+and deselected the mux 19.913 ms after the source loss callback.
+The internal panel stayed active.
+
+The virtual two-output fixture replayed the observed configuration
+change through the DPTX service callbacks. Before 41059d8d3ee2, the
+resume check dropped the external output and a separate joint enable
+failed with EINVAL. In the latter case both outputs stayed disabled.
+These are two independent ways to test the impact of a zero link.
+
+The change keeps an accepted pair as a budget for the next modeset
+when a connected, idle transmitter explicitly turns off its lanes and
+clock. Atomic check leaves the live link at zero. Successful programming
+requires the selected timing and color to fit the live link reported by
+the transmitter. The in-tree guest at 8878dea0cb4f passed all 91 cases
+including 14 in the resume suite. Cases include active-stream loss,
+partial and unannounced changes, HPD low, a different service, a reduced
+route limit and deactivation.
+
+A separate local guest replaced the firmware power and mode calls
+and counted connector notifications. It exercised 12 more cases with
+the real CRTC enable path. A link established during power-on or during
+programming succeeded. A missing or insufficient link, lost timing or
+firmware error produced a bad link status and a connector notification.
+The panel remained active. The guest cannot establish when a physical
+transmitter will report its new settings.
+
+Next, repeat the external-only interruption until the transmitter
+has explicitly accepted both zeros. Check that the same source and
+EDID persist, that the original mode is selected, and that fresh
+transmitter replies and visible scanout follow. System sleep remains
+a separate test. The physical results above predate this change.
