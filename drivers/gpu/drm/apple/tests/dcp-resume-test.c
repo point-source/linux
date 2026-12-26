@@ -133,11 +133,28 @@ static struct test_output *add_output(struct kunit *test, struct drm_device *drm
 	return out;
 }
 
-static int set_output(struct drm_atomic_commit *state, struct test_output *out)
+enum display_request {
+	SET_PANEL,
+	SET_BOTH,
+	BLANK_BOTH,
+	UNBLANK_BOTH,
+};
+
+static int set_output(struct drm_atomic_commit *state, struct test_output *out,
+		      enum display_request request)
 {
 	struct drm_connector_state *conn;
 	struct drm_crtc_state *crtc;
 	int ret;
+
+	crtc = drm_atomic_get_crtc_state(state, &out->crtc.base);
+	if (IS_ERR(crtc))
+		return PTR_ERR(crtc);
+
+	if (request == BLANK_BOTH || request == UNBLANK_BOTH) {
+		crtc->active = request == UNBLANK_BOTH;
+		return 0;
+	}
 
 	conn = drm_atomic_get_connector_state(state, &out->connector.base);
 	if (IS_ERR(conn))
@@ -147,16 +164,11 @@ static int set_output(struct drm_atomic_commit *state, struct test_output *out)
 	if (ret)
 		return ret;
 
-	crtc = drm_atomic_get_crtc_state(state, &out->crtc.base);
-	if (IS_ERR(crtc))
-		return PTR_ERR(crtc);
-
 	crtc->active = true;
 	return drm_atomic_set_mode_for_crtc(crtc, &out->mode.mode);
 }
 
-/* A normal desktop request enables both outputs in one transaction. */
-static int enable_outputs(struct test_display *display, bool external)
+static int commit_outputs(struct test_display *display, enum display_request request)
 {
 	struct drm_device *drm = &display->drm;
 	struct drm_modeset_acquire_ctx ctx;
@@ -169,9 +181,9 @@ static int enable_outputs(struct test_display *display, bool external)
 	state->acquire_ctx = &ctx;
 
 	DRM_MODESET_LOCK_ALL_BEGIN(drm, ctx, 0, ret);
-	ret = set_output(state, display->panel);
-	if (!ret && external)
-		ret = set_output(state, display->external);
+	ret = set_output(state, display->panel, request);
+	if (!ret && request != SET_PANEL)
+		ret = set_output(state, display->external, request);
 	if (!ret)
 		ret = drm_atomic_commit(state);
 	if (ret == -EDEADLK)
@@ -198,7 +210,7 @@ static int setup_display(struct kunit *test)
 	display->panel = add_output(test, drm, true);
 	display->external = add_output(test, drm, false);
 	drm_mode_config_reset(drm);
-	KUNIT_ASSERT_EQ(test, enable_outputs(display, true), 0);
+	KUNIT_ASSERT_EQ(test, commit_outputs(display, SET_BOTH), 0);
 	return drm_mode_config_helper_suspend(drm);
 }
 
@@ -306,7 +318,7 @@ static void dcp_enable_after_blank(struct kunit *test)
 	struct test_display *display = test->priv;
 
 	suspend_blanked(test);
-	KUNIT_ASSERT_EQ(test, enable_outputs(display, true), 0);
+	KUNIT_ASSERT_EQ(test, commit_outputs(display, SET_BOTH), 0);
 	KUNIT_EXPECT_TRUE(test, display->panel->crtc.base.state->active);
 	KUNIT_EXPECT_TRUE(test, display->external->crtc.base.state->active);
 }
@@ -321,11 +333,11 @@ static void dcp_reject_after_blank(struct kunit *test)
 	};
 
 	/* A failed desktop request must leave both outputs untouched. */
-	KUNIT_EXPECT_EQ(test, enable_outputs(display, true), -EINVAL);
+	KUNIT_EXPECT_EQ(test, commit_outputs(display, SET_BOTH), -EINVAL);
 	KUNIT_EXPECT_FALSE(test, display->panel->crtc.base.state->active);
 	KUNIT_EXPECT_FALSE(test, display->external->crtc.base.state->active);
 
-	KUNIT_ASSERT_EQ(test, enable_outputs(display, false), 0);
+	KUNIT_ASSERT_EQ(test, commit_outputs(display, SET_PANEL), 0);
 	KUNIT_EXPECT_TRUE(test, display->panel->crtc.base.state->active);
 	KUNIT_EXPECT_FALSE(test, display->external->crtc.base.state->active);
 }
@@ -435,6 +447,46 @@ static void dcp_resume_lower_rate(struct kunit *test)
 	check_restore(test, true);
 }
 
+static void blank_with_mode(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+
+	check_restore(test, true);
+	KUNIT_ASSERT_EQ(test, commit_outputs(display, BLANK_BOTH), 0);
+	KUNIT_ASSERT_TRUE(test, out->crtc.base.state->enable);
+	KUNIT_ASSERT_FALSE(test, out->crtc.base.state->active);
+	KUNIT_ASSERT_PTR_EQ(test, out->connector.base.state->crtc, &out->crtc.base);
+
+	/* No completed change to idle, so there is no saved link. */
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 0);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, 0);
+}
+
+static void dcp_unblank_assigned(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+
+	blank_with_mode(test);
+	KUNIT_ASSERT_EQ(test, commit_outputs(display, UNBLANK_BOTH), 0);
+	KUNIT_EXPECT_TRUE(test, display->panel->crtc.base.state->active);
+	KUNIT_EXPECT_TRUE(test, display->external->crtc.base.state->active);
+}
+
+static void dcp_unblank_new_mode(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+
+	blank_with_mode(test);
+	/* A different MODE_ID can have the same period in picoseconds. */
+	out->mode.mode.clock--;
+	KUNIT_ASSERT_TRUE(test, drm_mode_equal(&out->mode.mode, &out->crtc.base.state->mode));
+	KUNIT_EXPECT_EQ(test, commit_outputs(display, SET_BOTH), -EINVAL);
+	KUNIT_EXPECT_FALSE(test, display->panel->crtc.base.state->active);
+	KUNIT_EXPECT_FALSE(test, out->crtc.base.state->active);
+}
+
 static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_retained),
 	KUNIT_CASE(dcp_resume_reduced_link),
@@ -455,6 +507,8 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_lower_limit),
 	KUNIT_CASE(dcp_resume_changed_owner),
 	KUNIT_CASE(dcp_resume_lower_rate),
+	KUNIT_CASE(dcp_unblank_assigned),
+	KUNIT_CASE(dcp_unblank_new_mode),
 	{}
 };
 
