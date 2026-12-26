@@ -2254,6 +2254,10 @@ static void __maybe_unused dcp_sleep(struct apple_dcp *dcp)
 void dcp_poweron(struct platform_device *pdev)
 {
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
+
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+		dcp->crtc_active = true;
+
 	if (dcp->diag_idle_done) {
 		int ret = neo_diag_resume_one(dcp);
 
@@ -2292,6 +2296,10 @@ void dcp_poweron(struct platform_device *pdev)
 void dcp_poweroff(struct platform_device *pdev)
 {
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
+
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+		dcp->crtc_active = false;
+
 	if (dcp->diag_idle_done)
 		return;
 

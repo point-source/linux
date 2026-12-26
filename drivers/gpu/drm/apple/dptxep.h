@@ -54,6 +54,9 @@ struct dptx_link {
 struct dptx_port {
 	/* Accepted SET callbacks, independent of GET_MAX replies. */
 	struct dptx_link active_link;
+	/* Only a completed power-down can supply a budget for the next enable. */
+	struct dptx_link idle_link;
+	bool idle_pending;
 	bool enabled, connected;
 	struct completion enable_completion;
 	struct completion linkcfg_completion;
@@ -68,6 +71,13 @@ struct dptx_port {
 	u32 neo_drive[4][3];
 	bool neo_drive_valid;
 };
+
+/* Protected by the display controller's link_lock. */
+static inline void dptx_forget_idle_link(struct dptx_port *port)
+{
+	port->idle_link = (struct dptx_link){};
+	port->idle_pending = false;
+}
 
 int dptxport_validate_connection(struct apple_epic_service *service, u8 core,
 				 u8 atc, u8 die);

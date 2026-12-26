@@ -109,8 +109,8 @@ void dcp_mode_add_color(struct dcp_display_mode *mode, const struct dcp_color_mo
 }
 
 /* Uncompressed SST, 8b/10b. The USB4 connection manager owns path allocation. */
-static bool dcp_link_fits(struct dptx_link link, const struct drm_display_mode *mode,
-			  const struct dcp_color_mode *color)
+bool dcp_link_fits(struct dptx_link link, const struct drm_display_mode *mode,
+		   const struct dcp_color_mode *color)
 {
 	unsigned int bpp = dcp_color_bpp(color);
 	int rate, capacity, overhead;

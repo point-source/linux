@@ -759,6 +759,10 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 		return;
 
 	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		struct dptx_port *port = READ_ONCE(dcp->tunnel_port);
+
+		if (port && !connected)
+			dptx_forget_idle_link(port);
 		modesetting = dcp->during_modeset;
 		if (dcp->tunnel_hpd == DCP_TUNNEL_HPD_RESUMING ||
 		    dcp->tunnel_hpd == DCP_TUNNEL_HPD_CONNECT_PENDING) {
@@ -1338,8 +1342,16 @@ static struct dcp_color_mode *dcp_tunnel_color(struct apple_dcp *dcp,
 	if (!mode->tunnel_port || mode->tunnel_port != READ_ONCE(dcp->tunnel_port))
 		return NULL;
 
-	scoped_guard(spinlock_irqsave, &dcp->link_lock)
-		link = mode->tunnel_port->active_link;
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		struct dptx_port *port = mode->tunnel_port;
+
+		link = port->active_link;
+		if (!link.rate && !link.lanes && !port->idle_pending && dcp_tunnel_active(dcp) &&
+		    READ_ONCE(dcp->tunnel_service) == port->service &&
+		    port->idle_link.rate <= dcp->tunnel_limit.rate &&
+		    port->idle_link.lanes <= dcp->tunnel_limit.lanes)
+			link = port->idle_link;
+	}
 
 	return dcp_tunnel_link_color(mode, link, hdr);
 }
@@ -1469,7 +1481,7 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	bool modeset, hdr10;
 	u64 tunnel_generation;
 	u32 color_id;
-	int ret;
+	int ret = -EINVAL;
 
 	crtc_state = drm_atomic_get_new_crtc_state(commit, crtc);
 	if (!crtc_state)
@@ -1493,21 +1505,22 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	scoped_guard(mutex, &dcp->modes_lock) {
 		struct dcp_display_mode *match = lookup_mode(dcp, &crtc_state->mode);
 
+		tunnel_generation = dcp->tunnel_generation;
 		if (!match) {
 			dev_err(dcp->dev, "no match for " DRM_MODE_FMT "\n",
 				DRM_MODE_ARG(&crtc_state->mode));
-			return -EIO;
+			ret = -EIO;
+			goto failed;
 		}
 		if (hdr10 && !dcp_hdr10_supported(dcp, match))
-			return -EINVAL;
+			goto failed;
 		selected = *match;
-		tunnel_generation = dcp->tunnel_generation;
 	}
 
 	if (mode->tunnel_port || READ_ONCE(dcp->tunnel_port)) {
 		cmode = dcp_tunnel_color(dcp, mode, hdr10);
 		if (!cmode)
-			return -EINVAL;
+			goto failed;
 	} else {
 		cmode = hdr10 ? &mode->hdr10_rgb : &mode->colors[0];
 	}
@@ -1552,10 +1565,37 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	snap.mode_vrr = mode->vrr;
 
 	ret = dcp_rs_iomfb_modeset(dcp->iomfb_rs, &snap);
+	if (mode->tunnel_port) {
+		struct dptx_link link;
+
+		/* The old budget can start a modeset but cannot confirm it. */
+		scoped_guard(spinlock_irqsave, &dcp->link_lock)
+			link = mode->tunnel_port->active_link;
+		if (!ret && !dcp_link_fits(link, &mode->mode, cmode))
+			ret = -ENOLINK;
+	}
 	if (!ret)
 		dcp->hdr10_active = hdr10;
 	if (mode->tunnel_port)
 		mutex_unlock(&dcp->hpd_mutex);
+	if (!ret)
+		return 0;
+
+failed:
+	/* Atomic enable cannot return an error to userspace. */
+	if (!READ_ONCE(dcp->tunnel_port))
+		return ret;
+
+	guard(mutex)(&dcp->hpd_mutex);
+	if (!dcp->tunnel_port || tunnel_generation != dcp->tunnel_generation ||
+	    !dcp_tunnel_active(dcp) || !READ_ONCE(dcp->connector->connected))
+		return ret;
+
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		dptx_forget_idle_link(dcp->tunnel_port);
+		WRITE_ONCE(dcp->valid_mode, false);
+	}
+	schedule_work(&dcp->connector->hotplug_wq);
 	return ret;
 }
 

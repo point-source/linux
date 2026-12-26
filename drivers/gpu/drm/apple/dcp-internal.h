@@ -381,6 +381,7 @@ struct apple_dcp {
 
 	/* Serialize link updates and hotplug callbacks with modeset completion. */
 	spinlock_t link_lock;
+	bool crtc_active;
 	enum dcp_tunnel_hpd tunnel_hpd;
 
 	u32 dptx_phy;

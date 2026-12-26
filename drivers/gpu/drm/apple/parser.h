@@ -103,6 +103,8 @@ struct dcp_display_mode {
 
 bool dcp_hdr10_preset(const struct hdr_output_metadata *meta);
 void dcp_mode_add_color(struct dcp_display_mode *mode, const struct dcp_color_mode *color);
+bool dcp_link_fits(struct dptx_link link, const struct drm_display_mode *mode,
+		   const struct dcp_color_mode *color);
 struct dcp_color_mode *dcp_tunnel_link_color(struct dcp_display_mode *mode,
 					     struct dptx_link link, bool hdr);
 

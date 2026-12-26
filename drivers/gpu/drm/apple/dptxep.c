@@ -186,6 +186,7 @@ static void dptxport_reset_link(struct apple_epic_service *service)
 
 	guard(spinlock_irqsave)(&service->ep->dcp->link_lock);
 	dptx->active_link = (struct dptx_link){};
+	dptx_forget_idle_link(dptx);
 }
 
 int dptxport_request_display(struct apple_epic_service *service)
@@ -479,8 +480,11 @@ static int dptxport_call_set_active_lane_count(struct apple_epic_service *servic
 	}
 
 reply:
-	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		if (retcode || lane_count || !dptx->idle_pending)
+			dptx_forget_idle_link(dptx);
 		dptx->active_link.lanes = lane_count;
+	}
 
 	reply->retcode = cpu_to_le32(retcode);
 	reply->lane_count = cpu_to_le64(lane_count);
@@ -510,6 +514,24 @@ static int
 dptxport_call_will_change_link_config(struct apple_epic_service *service)
 {
 	struct dptx_port *dptx = service->cookie;
+	struct apple_dcp *dcp = service->ep->dcp;
+
+	/*
+	 * An idle DPTX can switch off both the lanes and the link clock
+	 * while the tunnel and sink remain present. Save the accepted
+	 * pair only across a single change to zero lanes and zero rate.
+	 */
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		if (READ_ONCE(dcp->tunnel_service) == service && dcp_tunnel_active(dcp) &&
+		    READ_ONCE(dcp->tunnel_port) == dptx && !dcp->crtc_active &&
+		    dcp->connector && READ_ONCE(dcp->connector->connected) &&
+		    dptx->active_link.rate && dptx->active_link.lanes && !dptx->idle_pending) {
+			dptx->idle_link = dptx->active_link;
+			dptx->idle_pending = true;
+		} else {
+			dptx_forget_idle_link(dptx);
+		}
+	}
 
 	dptx->phy_ops.dp.set_lanes = 0;
 	dptx->phy_ops.dp.set_rate = 0;
@@ -522,6 +544,15 @@ dptxport_call_will_change_link_config(struct apple_epic_service *service)
 static int
 dptxport_call_did_change_link_config(struct apple_epic_service *service)
 {
+	struct dptx_port *dptx = service->cookie;
+
+	scoped_guard(spinlock_irqsave, &service->ep->dcp->link_lock) {
+		if (dptx->idle_pending && !dptx->active_link.lanes && !dptx->active_link.rate)
+			dptx->idle_pending = false;
+		else
+			dptx_forget_idle_link(dptx);
+	}
+
 	/* Let the link settle without occupying the AFK worker CPU. */
 	usleep_range(10000, 10100);
 
@@ -573,8 +604,11 @@ static int dptxport_call_set_link_rate(struct apple_epic_service *service,
 	/* A later lane change must not repeat the rate request. */
 	dptx->phy_ops.dp.link_rate = opts.dp.link_rate;
 	dptx->link_rate = link_rate;
-	scoped_guard(spinlock_irqsave, &service->ep->dcp->link_lock)
+	scoped_guard(spinlock_irqsave, &service->ep->dcp->link_lock) {
+		if (link_rate || !dptx->idle_pending)
+			dptx_forget_idle_link(dptx);
 		dptx->active_link.rate = link_rate;
+	}
 
 	reply->retcode = cpu_to_le32(0);
 	reply->link_rate = cpu_to_le32(link_rate);
