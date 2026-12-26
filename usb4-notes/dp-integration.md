@@ -3424,3 +3424,25 @@ Three local controls changed one decision at a time. Treating the
 saved output as SDR made both panel-only cases fail the joint commit
 with EINVAL. Ignoring the EDID generation broke only the stale case.
 Removing the saved budget broke only the successful HDR case.
+
+### For Humans — an EDID restriction lost between probes
+
+The DCP can replace its timing table independently of a DRM probe.
+This driver cannot program 4:2:0. A test receiver advertised 4K60
+as 4:2:0 only in its CTA extension, while the timing table included
+an RGB choice. The first probe correctly omitted it. After a second
+table arrived, a desktop request for the same RGB mode succeeded.
+
+The local guest fixture used Linux's EDID parser, synthetic CTA
+blocks and the normal TimingElements callback. It tested the interval
+before a second probe. The old driver accepted five invalid requests
+and two saved-state restores. With 66f78c75addb the requests returned
+EINVAL and the restores kept the panel active alone. All 15 cases
+passed. They included a fractional clock, different sync polarities,
+a newly listed mode and multiple restricted video codes. RGB remained
+usable when 4:2:0 was optional or belonged to another timing or an
+earlier display service.
+
+These local cases supplement the 103 standard guest tests. The change
+preserves an existing restriction. It does not enable 4:2:0 or establish
+a cause for any physical display issue.
