@@ -4,6 +4,7 @@
 #ifndef __APPLE_CONNECTOR_H__
 #define __APPLE_CONNECTOR_H__
 
+#include <linux/bitmap.h>
 #include <linux/workqueue.h>
 
 #include <drm/drm_atomic.h>
@@ -23,6 +24,7 @@ struct apple_connector {
 	struct platform_device *dcp;
 
 	u32 edid_generation;
+	DECLARE_BITMAP(y420_only, 256);
 
 	/* Workqueue for sending hotplug events to the associated device */
 	struct work_struct hotplug_wq;

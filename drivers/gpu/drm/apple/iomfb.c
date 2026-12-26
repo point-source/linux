@@ -534,6 +534,8 @@ u8 dcp_host_prop_chunk(void *dcp_ptr, const u8 *data, u32 offset, u32 len)
 	return 1;
 }
 
+static void dcp_filter_420_modes(struct apple_dcp *dcp);
+
 static void dcp_update_dimensions(struct apple_dcp *dcp, int width_mm, int height_mm)
 {
 	unsigned int i;
@@ -590,6 +592,7 @@ u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
 		kfree(dcp->modes);
 		dcp->modes = modes;
 		WRITE_ONCE(dcp->nr_modes, count);
+		dcp_filter_420_modes(dcp);
 	} else if (!strcmp(key, "DisplayAttributes")) {
 		int width_mm, height_mm;
 
@@ -1005,39 +1008,53 @@ static bool dcp_mode_clock_matches(int clock, int cea_clock)
 		abs(clock - fractional) <= 1 || abs(clock - integer) <= 1;
 }
 
-static bool dcp_mode_requires_420(struct drm_connector *connector,
-				  const struct drm_display_mode *mode)
+/*
+ * TimingElements may be replaced between DRM probes. Reapply the current
+ * sink's exclusions to every new table before a modeset can look it up.
+ * Only the probe owns display_info. Use the bitmap saved under modes_lock.
+ */
+static void dcp_filter_420_modes(struct apple_dcp *dcp)
 {
-	const struct drm_display_info *info = &connector->display_info;
+	struct apple_connector *conn = dcp->connector;
+	const u32 sync = DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NHSYNC |
+			 DRM_MODE_FLAG_PVSYNC | DRM_MODE_FLAG_NVSYNC;
 	unsigned long vic;
+	unsigned int i;
 
-	if (connector->ycbcr_420_allowed)
-		return false;
+	lockdep_assert_held(&dcp->modes_lock);
 
-	for_each_set_bit(vic, info->hdmi.y420_vdb_modes,
-			 sizeof(info->hdmi.y420_vdb_modes) * 8) {
+	/* A new EDID may lift a previous restriction. */
+	for (i = 0; i < dcp->nr_modes; i++)
+		if (dcp->modes[i].mode.status == MODE_NO_420)
+			dcp->modes[i].mode.status = MODE_OK;
+
+	if (!conn || !dcp->nr_modes || !READ_ONCE(dcp->dcpavserv.enabled) ||
+	    conn->edid_generation != atomic_read(&dcp->dcpavserv.generation))
+		return;
+
+	for_each_set_bit(vic, conn->y420_only, BITS_PER_TYPE(conn->y420_only)) {
 		struct drm_display_mode *cea;
-		struct drm_display_mode candidate = *mode;
-		u32 sync_flags = DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NHSYNC |
-				 DRM_MODE_FLAG_PVSYNC | DRM_MODE_FLAG_NVSYNC;
-		bool match;
 
-		cea = drm_display_mode_from_cea_vic(connector->dev, vic);
+		cea = drm_display_mode_from_cea_vic(conn->base.dev, vic);
 		if (!cea)
 			continue;
 
-		candidate.flags &= ~sync_flags;
-		candidate.flags |= cea->flags & sync_flags;
-		match = drm_mode_match(&candidate, cea,
-				       DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_FLAGS) &&
-			dcp_mode_clock_matches(mode->clock, cea->clock) &&
-			drm_mode_is_420_only(info, cea);
-		drm_mode_destroy(connector->dev, cea);
-		if (match)
-			return true;
-	}
+		for (i = 0; i < dcp->nr_modes; i++) {
+			struct drm_display_mode *mode = &dcp->modes[i].mode;
+			struct drm_display_mode candidate;
 
-	return false;
+			if (!dcp_mode_clock_matches(mode->clock, cea->clock))
+				continue;
+
+			candidate = *mode;
+			candidate.flags &= ~sync;
+			candidate.flags |= cea->flags & sync;
+			if (drm_mode_match(&candidate, cea,
+					   DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_FLAGS))
+				mode->status = MODE_NO_420;
+		}
+		drm_mode_destroy(conn->base.dev, cea);
+	}
 }
 
 static bool dcp_edid_current(struct apple_connector *connector, struct apple_dcp *dcp)
@@ -1086,6 +1103,13 @@ int dcp_get_modes(struct drm_connector *connector)
 	if (connector->edid_blob_ptr && !dcp_edid_current(apple_connector, dcp))
 		drm_edid_connector_update(connector, NULL);
 
+	if (connector->edid_blob_ptr && !connector->ycbcr_420_allowed)
+		bitmap_copy(apple_connector->y420_only, connector->display_info.hdmi.y420_vdb_modes,
+			    BITS_PER_TYPE(apple_connector->y420_only));
+	else
+		bitmap_zero(apple_connector->y420_only, BITS_PER_TYPE(apple_connector->y420_only));
+	dcp_filter_420_modes(dcp);
+
 	/* Publish the current size under the DRM probe lock. Prefer the EDID. */
 	if (!connector->edid_blob_ptr || !apple_connector->edid_has_size) {
 		connector->display_info.width_mm = dcp->width_mm;
@@ -1095,11 +1119,8 @@ int dcp_get_modes(struct drm_connector *connector)
 	for (i = 0; i < dcp->nr_modes; ++i) {
 		struct drm_display_mode *fw_mode = &dcp->modes[i].mode;
 
-		fw_mode->status = MODE_OK;
-		if (connector->edid_blob_ptr && dcp_mode_requires_420(connector, fw_mode)) {
-			fw_mode->status = MODE_NO_420;
+		if (fw_mode->status != MODE_OK)
 			continue;
-		}
 
 		mode = drm_mode_duplicate(dev, fw_mode);
 		if (!mode) {
