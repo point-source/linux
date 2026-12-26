@@ -990,15 +990,22 @@ static irqreturn_t dcp_dp2hdmi_hpd(int irq, void *data)
 {
 	struct apple_dcp *dcp = data;
 	int connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
+	bool debounce = connected > 0;
 
 	dev_info(dcp->dev, "DP2HDMI HPD irq, connected:%d\n", connected);
-	if (connected > 0)
+	if (debounce) {
+		WRITE_ONCE(dcp->hdmi_hpd_debouncing, true);
 		msleep(500);
+	}
 
 	dcp_lifecycle_lock();
-	if (connected > 0)
+	if (debounce) {
 		connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
+		WRITE_ONCE(dcp->hdmi_hpd_debouncing, false);
+	}
 	dcp_hdmi_update_locked(dcp, connected, true);
+	if (debounce && READ_ONCE(dcp->tunnel_pending))
+		dptxep_tunnel_idle(dcp);
 	dcp_lifecycle_unlock();
 
 	return IRQ_HANDLED;

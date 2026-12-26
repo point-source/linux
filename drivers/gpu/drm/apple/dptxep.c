@@ -1361,8 +1361,12 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim, u64 
 	    dcp->fw_compat == DCP_FIRMWARE_V_26_6_T8140)
 		return -EOPNOTSUPP;
 	if (dcp->tunnel_service || dcp->tunnel_mux || READ_ONCE(dptx_bypass_phy) ||
-	    dcp->hdmi_phy_active || dcp->xbar_selected || dcp->hdmi_release_failed ||
-	    gpiod_get_value_cansleep(dcp->hdmi_hpd) != 0)
+	    dcp->hdmi_phy_active || dcp->xbar_selected || dcp->hdmi_release_failed)
+		return -EBUSY;
+	/* The final HDMI sample will kick an unprepared offer. */
+	if (READ_ONCE(dcp->hdmi_hpd_debouncing))
+		return source && !retired ? -EAGAIN : -EBUSY;
+	if (gpiod_get_value_cansleep(dcp->hdmi_hpd) != 0)
 		return -EBUSY;
 	for (int i = 0; i < ARRAY_SIZE(dcp->dptxport); i++)
 		if (dcp->dptxport[i].connected)

@@ -378,6 +378,8 @@ struct apple_dcp {
 
 	struct mutex hpd_mutex;
 	bool legacy_display_requested;
+	/* The threaded HDMI IRQ is waiting for a stable level. */
+	bool hdmi_hpd_debouncing;
 	/* Debounced HDMI presence while a tunnel owns the output. */
 	bool hdmi_hpd_deferred;
 
