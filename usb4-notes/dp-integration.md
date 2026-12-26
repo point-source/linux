@@ -3517,3 +3517,31 @@ updated selector passed both. These are software checks. Only the
 earlier related integration kernel has run on a physical display.
 The normal guest recipe still runs 107 cases. The 25 local routing
 checks use a separate fixture.
+
+### For Humans — building with modules enabled
+
+The standalone display series at e3d8c972415b and the display guest
+sources at b6f653c4e2cf with host eb41f98ad7ae both link for arm64 with
+CONFIG_MODULES=y and CONFIG_DRM_APPLE=y. The combined build also has
+CONFIG_USB4=y and CONFIG_USB4_APPLE_SOC=y. Both passed modpost. These
+are compile checks. No module was loaded and no image was installed.
+
+For the standalone check, use the Gravity integration at 1ebf7621b8b1
+with just drivers/gpu/drm/apple from the review series. Start from the
+display guest configuration without the USB4 host dependencies or
+the display tests. For the combined check, use the existing recipe's
+source assembly and configuration. In both cases run olddefconfig.
+Then use the kernel's scripts/config on the output configuration
+before a second olddefconfig and a build of Image and modules.
+
+    scripts/config --file "$out/.config" -e MODULES -e DRM_APPLE \
+        -d KUNIT -d KASAN -d PROVE_LOCKING -d DEBUG_OBJECTS \
+        -d DEBUG_ATOMIC_SLEEP -d DEBUG_LIST
+    make O="$out" ARCH=arm64 CC=clang olddefconfig
+    make O="$out" ARCH=arm64 CC=clang Image modules
+
+Selecting CONFIG_DRM_APPLE=m instead fails modpost on both builds.
+The unmodified Gravity display directory from d6ebd54fbec7 produced
+the same four unresolved arm64 references in appledrm.ko with the
+standalone configuration. The display series leaves that separate
+packaging limitation unchanged.
