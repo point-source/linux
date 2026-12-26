@@ -732,16 +732,26 @@ static int floating_dp_show(struct seq_file *m, void *data)
 }
 DEFINE_SHOW_ATTRIBUTE(floating_dp);
 
+static void floating_dp_unlist(struct apple_floating_dp *port)
+{
+	/* Another output can still kick this port until list_del(). */
+	disable_delayed_work_sync(&port->work);
+	guard(mutex)(&display_lifecycle_lock);
+	if (port->engine)
+		floating_dp_release_engine_locked(port);
+	else if (port->max_active_displays && !display_sleeping)
+		dptxep_retry_pending_locked();
+	list_del(&port->node);
+}
+
 static void floating_dp_stop(void *data)
 {
 	struct apple_floating_dp *port = data;
 	unsigned int i;
 
 	typec_mux_unregister(port->mux);
-	cancel_delayed_work_sync(&port->work);
+	floating_dp_unlist(port);
 	dcp_lifecycle_lock();
-	floating_dp_release_engine_locked(port);
-	list_del(&port->node);
 	for (i = 0; i < port->num_candidates; i++)
 		floating_engine_put_locked(port->candidates[i]);
 	dcp_lifecycle_unlock();
@@ -871,9 +881,7 @@ static int floating_dp_probe(struct platform_device *pdev)
 	port->mux = typec_mux_register(dev, &desc);
 	if (IS_ERR(port->mux)) {
 		ret = PTR_ERR(port->mux);
-		dcp_lifecycle_lock();
-		list_del(&port->node);
-		dcp_lifecycle_unlock();
+		floating_dp_unlist(port);
 		goto err_put_shared;
 	}
 
