@@ -297,8 +297,7 @@ static void dcp_rtk_crashed(void *cookie, const void *crashlog, size_t crashlog_
 	dev_err(dcp->dev, "DCP has crashed\n");
 	if (dcp->connector) {
 		dcp->connector->connected = 0;
-		drm_edid_free(dcp->connector->drm_edid);
-		dcp->connector->drm_edid = NULL;
+		atomic_inc(&dcp->dcpavserv.generation);
 		schedule_work(&dcp->connector->hotplug_wq);
 	}
 	complete(&dcp->start_done);
@@ -703,9 +702,12 @@ out_unlock:
 	return ret;
 }
 
-static void disconnected_hpd_event(struct apple_connector *con)
+static void disconnected_hpd_event(struct apple_dcp *dcp)
 {
+	struct apple_connector *con = dcp->connector;
+
 	if (con && con->connected) {
+		atomic_inc(&dcp->dcpavserv.generation);
 		con->connected = 0;
 		drm_kms_helper_connector_hotplug_event(&con->base);
 	}
@@ -768,7 +770,7 @@ int dcp_dptx_disconnect_oob(struct platform_device *pdev, u32 port)
 
 	ret = dcp_dptx_disconnect(dcp, port);
 
-	disconnected_hpd_event(dcp->connector);
+	disconnected_hpd_event(dcp);
 
 	return ret;
 }
@@ -777,7 +779,7 @@ void dcp_hotplug_mark_disconnected_oob(struct platform_device *pdev)
 {
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
 
-	disconnected_hpd_event(dcp->connector);
+	disconnected_hpd_event(dcp);
 }
 
 void dcp_av_disconnect_oob(struct platform_device *pdev)
@@ -2115,7 +2117,7 @@ void dcp_poweroff(struct platform_device *pdev)
 	if (dcp->hdmi_hpd) {
 		bool connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
 		if (!connected) {
-			disconnected_hpd_event(dcp->connector);
+			disconnected_hpd_event(dcp);
 			dcp_dptx_disconnect(dcp, 0);
 		}
 	}
@@ -3014,7 +3016,7 @@ static int dcp_platform_suspend(struct device *dev)
 
 	if (dcp->hdmi_hpd_irq) {
 		disable_irq(dcp->hdmi_hpd_irq);
-		disconnected_hpd_event(dcp->connector);
+		disconnected_hpd_event(dcp);
 		dcp_dptx_disconnect(dcp, 0);
 	}
 	/*

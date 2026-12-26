@@ -754,6 +754,7 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 		 connected, dcp->valid_mode);
 
 	if (!connected) {
+		atomic_inc(&dcp->dcpavserv.generation);
 		dcp->valid_mode = false;
 		schedule_work(&dcp->vblank_wq);
 	}
@@ -855,6 +856,7 @@ void dcp_host_set_crashed(void *dcp_ptr)
 	dcp->crashed = true;
 	if (!was_crashed && dcp->connector) {
 		dcp->connector->connected = 0;
+		atomic_inc(&dcp->dcpavserv.generation);
 		schedule_work(&dcp->connector->hotplug_wq);
 	}
 }
@@ -970,11 +972,6 @@ void dcp_hotplug(struct work_struct *work)
 	dev_info(dcp->dev, "%s() connected:%d valid_mode:%d nr_modes:%u\n",
 		 __func__, connector->connected, dcp->valid_mode, READ_ONCE(dcp->nr_modes));
 
-	if (!connector->connected) {
-		drm_edid_free(connector->drm_edid);
-		connector->drm_edid = NULL;
-	}
-
 	if (connector->base.state && !dcp->valid_mode && connector->connected)
 		drm_connector_set_link_status_property(&connector->base,
 						       DRM_MODE_LINK_STATUS_BAD);
@@ -1043,37 +1040,54 @@ static bool dcp_mode_requires_420(struct drm_connector *connector,
 	return false;
 }
 
+static bool dcp_edid_current(struct apple_connector *connector, struct apple_dcp *dcp)
+{
+	return connector->base.edid_blob_ptr && READ_ONCE(dcp->nr_modes) &&
+	       READ_ONCE(dcp->dcpavserv.enabled) &&
+	       connector->edid_generation == atomic_read(&dcp->dcpavserv.generation);
+}
+
 int dcp_get_modes(struct drm_connector *connector)
 {
 	struct apple_connector *apple_connector = to_apple_connector(connector);
 	struct platform_device *pdev = apple_connector->dcp;
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
 	struct drm_device *dev = connector->dev;
+	struct dcpavserv *av = &dcp->dcpavserv;
+	const struct drm_edid *edid = NULL;
 	struct drm_display_mode *mode;
+	u32 generation = 0;
 	int i, count = 0;
 
 	drm_connector_set_vrr_capable_property(connector, dcp_vrr_capable(dcp));
 
-	if (READ_ONCE(dcp->nr_modes) && dcp->dcpavserv.enabled &&
-	    !apple_connector->drm_edid) {
-		const struct drm_edid *edid;
-
-		edid = dcpavserv_copy_edid(dcp->dcpavserv.service);
-		if (IS_ERR_OR_NULL(edid)) {
-			dev_info(dcp->dev, "copy_edid failed: %pe\n", edid);
-		} else {
-			drm_edid_free(apple_connector->drm_edid);
-			apple_connector->drm_edid = edid;
+	/* Keep the firmware call outside modes_lock. DRM owns the cached EDID. */
+	if (READ_ONCE(dcp->nr_modes) && READ_ONCE(av->enabled) &&
+	    !dcp_edid_current(apple_connector, dcp)) {
+		edid = dcpavserv_copy_edid(av, &generation);
+		if (IS_ERR(edid)) {
+			dev_dbg(dcp->dev, "copy_edid failed: %pe\n", edid);
+			edid = NULL;
 		}
 	}
 
 	guard(mutex)(&dcp->modes_lock);
-	if (dcp->nr_modes && apple_connector->drm_edid)
-		drm_edid_connector_update(connector, apple_connector->drm_edid);
+	if (edid && dcp->nr_modes && generation == atomic_read(&av->generation)) {
+		if (drm_edid_connector_update(connector, edid)) {
+			drm_edid_connector_update(connector, NULL);
+		} else {
+			apple_connector->edid_generation = generation;
+			apple_connector->edid_has_size = connector->display_info.width_mm &&
+							 connector->display_info.height_mm;
+		}
+	}
+	drm_edid_free(edid);
+
+	if (connector->edid_blob_ptr && !dcp_edid_current(apple_connector, dcp))
+		drm_edid_connector_update(connector, NULL);
 
 	/* Publish the current size under the DRM probe lock. Prefer the EDID. */
-	if (!apple_connector->drm_edid || !connector->display_info.width_mm ||
-	    !connector->display_info.height_mm) {
+	if (!connector->edid_blob_ptr || !apple_connector->edid_has_size) {
 		connector->display_info.width_mm = dcp->width_mm;
 		connector->display_info.height_mm = dcp->height_mm;
 	}
@@ -1082,8 +1096,7 @@ int dcp_get_modes(struct drm_connector *connector)
 		struct drm_display_mode *fw_mode = &dcp->modes[i].mode;
 
 		fw_mode->status = MODE_OK;
-		if (apple_connector->drm_edid &&
-		    dcp_mode_requires_420(connector, fw_mode)) {
+		if (connector->edid_blob_ptr && dcp_mode_requires_420(connector, fw_mode)) {
 			fw_mode->status = MODE_NO_420;
 			continue;
 		}

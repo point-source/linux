@@ -21,6 +21,8 @@ static void dcpavserv_init(struct apple_epic_service *service, const char *name,
 	trace_dcpavserv_init(dcp, unit);
 
 	if (unit == 0 && name && !strcmp(name, "dcpav-service-epic")) {
+		guard(spinlock_irqsave)(&dcp->dcpavserv.lock);
+		atomic_inc(&dcp->dcpavserv.generation);
 		if (dcp->dcpavserv.service &&
 		    dcp->dcpavserv.service != service) {
 			dev_info(dcp->dev,
@@ -31,7 +33,7 @@ static void dcpavserv_init(struct apple_epic_service *service, const char *name,
 			dcp->dcpavserv.service->enabled = false;
 		}
 		dcp->dcpavserv.service = service;
-		dcp->dcpavserv.enabled = true;
+		WRITE_ONCE(dcp->dcpavserv.enabled, true);
 		service->cookie = &dcp->dcpavserv;
 		complete(&dcp->dcpavserv.enable_completion);
 	}
@@ -45,8 +47,10 @@ static void dcpavserv_teardown(struct apple_epic_service *service)
 	/* Firmware republishes this service under a new compact interface ID
 	 * after hotplug.  A delayed teardown for the old instance must not
 	 * invalidate the replacement. */
+	guard(spinlock_irqsave)(&dcp->dcpavserv.lock);
 	if (dcp->dcpavserv.service == service) {
-		dcp->dcpavserv.enabled = false;
+		atomic_inc(&dcp->dcpavserv.generation);
+		WRITE_ONCE(dcp->dcpavserv.enabled, false);
 		dcp->dcpavserv.service = NULL;
 		service->cookie = NULL;
 		reinit_completion(&dcp->dcpavserv.enable_completion);
@@ -164,7 +168,7 @@ static int dcpdpserv_report(struct apple_epic_service *service,
 	return parse_report(service, type, data, data_size);
 }
 
-const struct drm_edid *dcpavserv_copy_edid(struct apple_epic_service *service)
+static const struct drm_edid *read_edid(struct apple_epic_service *service)
 {
 	struct dpavserv_copy_edid_cmd cmd;
 	struct dpavserv_copy_edid_resp *resp __free(kfree) = NULL;
@@ -216,6 +220,51 @@ const struct drm_edid *dcpavserv_copy_edid(struct apple_epic_service *service)
 			      data_size - EDID_LEADING_DATA_SIZE);
 }
 
+/*
+ * Compact interfaces are replaced in place on hotplug. Snapshot the
+ * command destination while bound, then let the endpoint worker process
+ * replies and teardown without holding the binding lock.
+ */
+const struct drm_edid *dcpavserv_copy_edid(struct dcpavserv *av, u32 *generation)
+{
+	struct apple_epic_service *cmd __free(kfree) = NULL;
+	struct apple_epic_service *service;
+	const struct drm_edid *edid;
+	u32 current_gen;
+
+	cmd = kzalloc_obj(*cmd);
+	if (!cmd)
+		return ERR_PTR(-ENOMEM);
+
+	scoped_guard(spinlock_irqsave, &av->lock) {
+		service = av->service;
+		if (!av->enabled || !service)
+			return ERR_PTR(-ENODEV);
+
+		current_gen = atomic_read(&av->generation);
+		if (service->ep->compact) {
+			cmd->ep = service->ep;
+			cmd->channel = service->channel;
+			spin_lock_init(&cmd->lock);
+			scoped_guard(spinlock, &service->lock)
+				cmd->cmd_tag = service->cmd_tag++;
+			service = cmd;
+		}
+	}
+
+	edid = read_edid(service);
+	if (IS_ERR_OR_NULL(edid))
+		return edid;
+
+	if (current_gen != atomic_read(&av->generation) || !drm_edid_valid(edid)) {
+		drm_edid_free(edid);
+		return ERR_PTR(-EIO);
+	}
+
+	*generation = current_gen;
+	return edid;
+}
+
 static const struct apple_epic_service_ops dpavservep_ops[] = {
 	{
 		.name = "dcpav-service-epic",
@@ -236,6 +285,7 @@ int dpavservep_init(struct apple_dcp *dcp)
 {
 	int ret;
 
+	spin_lock_init(&dcp->dcpavserv.lock);
 	init_completion(&dcp->dcpavserv.enable_completion);
 
 	dcp->dcpavservep = afk_init(dcp, DPAVSERV_ENDPOINT, dpavservep_ops);
