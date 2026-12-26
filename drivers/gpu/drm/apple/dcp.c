@@ -192,40 +192,6 @@ void dcp_drm_crtc_page_flip(struct apple_dcp *dcp, ktime_t now)
 	spin_unlock_irqrestore(&crtc->base.dev->event_lock, flags);
 }
 
-void dcp_set_dimensions(struct apple_dcp *dcp)
-{
-	int i;
-	int width_mm = dcp->width_mm;
-	int height_mm = dcp->height_mm;
-
-	if (width_mm == 0 || height_mm == 0) {
-		width_mm = dcp->panel.width_mm;
-		height_mm = dcp->panel.height_mm;
-	}
-
-	/* Set the connector info */
-	if (dcp->connector) {
-		struct drm_connector *connector = &dcp->connector->base;
-
-		mutex_lock(&connector->dev->mode_config.mutex);
-		connector->display_info.width_mm = width_mm;
-		connector->display_info.height_mm = height_mm;
-		mutex_unlock(&connector->dev->mode_config.mutex);
-	}
-
-	guard(mutex)(&dcp->modes_lock);
-
-	/*
-	 * Fix up any probed modes. Modes are created when parsing
-	 * TimingElements, dimensions are calculated when parsing
-	 * DisplayAttributes, and TimingElements may be sent first
-	 */
-	for (i = 0; i < dcp->nr_modes; ++i) {
-		dcp->modes[i].mode.width_mm = width_mm;
-		dcp->modes[i].mode.height_mm = height_mm;
-	}
-}
-
 bool dcp_has_panel(struct apple_dcp *dcp)
 {
 	return dcp->panel.width_mm > 0;

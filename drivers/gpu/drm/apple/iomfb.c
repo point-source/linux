@@ -534,6 +534,27 @@ u8 dcp_host_prop_chunk(void *dcp_ptr, const u8 *data, u32 offset, u32 len)
 	return 1;
 }
 
+static void dcp_update_dimensions(struct apple_dcp *dcp, int width_mm, int height_mm)
+{
+	unsigned int i;
+
+	guard(mutex)(&dcp->modes_lock);
+
+	if (!width_mm || !height_mm) {
+		width_mm = dcp->panel.width_mm;
+		height_mm = dcp->panel.height_mm;
+	}
+
+	WRITE_ONCE(dcp->width_mm, width_mm);
+	WRITE_ONCE(dcp->height_mm, height_mm);
+
+	/* TimingElements may have arrived before DisplayAttributes. */
+	for (i = 0; i < dcp->nr_modes; i++) {
+		dcp->modes[i].mode.width_mm = width_mm;
+		dcp->modes[i].mode.height_mm = height_mm;
+	}
+}
+
 u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
 {
 	struct apple_dcp *dcp = dcp_ptr;
@@ -554,8 +575,8 @@ u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
 		struct dcp_display_mode *modes;
 		unsigned int count;
 
-		modes = enumerate_modes(&ctx, &count, dcp->width_mm, dcp->height_mm,
-					dcp->notch_height);
+		modes = enumerate_modes(&ctx, &count, READ_ONCE(dcp->width_mm),
+					READ_ONCE(dcp->height_mm), dcp->notch_height);
 		if (IS_ERR(modes)) {
 			dev_warn(dcp->dev, "failed to parse modes\n");
 			modes = NULL;
@@ -570,13 +591,14 @@ u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
 		dcp->modes = modes;
 		WRITE_ONCE(dcp->nr_modes, count);
 	} else if (!strcmp(key, "DisplayAttributes")) {
-		ret = parse_display_attributes(&ctx, &dcp->width_mm,
-					       &dcp->height_mm);
+		int width_mm, height_mm;
+
+		ret = parse_display_attributes(&ctx, &width_mm, &height_mm);
 		if (ret) {
 			dev_warn(dcp->dev, "failed to parse display attribs\n");
 			ok = 0;
 		} else {
-			dcp_set_dimensions(dcp);
+			dcp_update_dimensions(dcp, width_mm, height_mm);
 		}
 	}
 
@@ -1048,6 +1070,13 @@ int dcp_get_modes(struct drm_connector *connector)
 	guard(mutex)(&dcp->modes_lock);
 	if (dcp->nr_modes && apple_connector->drm_edid)
 		drm_edid_connector_update(connector, apple_connector->drm_edid);
+
+	/* Publish the current size under the DRM probe lock. Prefer the EDID. */
+	if (!apple_connector->drm_edid || !connector->display_info.width_mm ||
+	    !connector->display_info.height_mm) {
+		connector->display_info.width_mm = dcp->width_mm;
+		connector->display_info.height_mm = dcp->height_mm;
+	}
 
 	for (i = 0; i < dcp->nr_modes; ++i) {
 		struct drm_display_mode *fw_mode = &dcp->modes[i].mode;
