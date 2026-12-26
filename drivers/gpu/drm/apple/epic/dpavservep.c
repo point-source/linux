@@ -7,6 +7,7 @@
 
 #include <linux/completion.h>
 #include <linux/device.h>
+#include <linux/soc/apple/rtkit.h>
 #include <linux/types.h>
 
 #include "../afk.h"
@@ -281,35 +282,35 @@ static const struct apple_epic_service_ops dpavservep_ops[] = {
 	{},
 };
 
-int dpavservep_init(struct apple_dcp *dcp, u32 endpoint)
+int dpavservep_init(struct apple_dcp *dcp)
 {
+	u32 endpoint = dcp->hw.dpavserv_endpoint;
+	struct apple_dcp_afkep *ep;
 	int ret;
+
+	if (!endpoint || dcp->fw_compat != DCP_FIRMWARE_V_26_6 ||
+	    !apple_rtkit_has_endpoint(dcp->rtk, endpoint))
+		endpoint = DPAVSERV_ENDPOINT;
 
 	spin_lock_init(&dcp->dcpavserv.lock);
 	init_completion(&dcp->dcpavserv.enable_completion);
 
-	dcp->dcpavservep = afk_init(dcp, endpoint, dpavservep_ops);
-	if (IS_ERR(dcp->dcpavservep)) {
-		ret = PTR_ERR(dcp->dcpavservep);
-		dcp->dcpavservep = NULL;
-		return ret;
-	}
+	ep = afk_init(dcp, endpoint, dpavservep_ops);
+	if (IS_ERR(ep))
+		return PTR_ERR(ep);
 
-	dcp->dcpavservep->match_epic_name = true;
-	dcp->dcpavservep->compact_teardown = endpoint == DPTX_ENDPOINT;
+	ep->match_epic_name = true;
+	ep->compact_teardown = endpoint == DPTX_ENDPOINT;
+	dcp->dcpavservep = ep;
 
-	ret = afk_start(dcp->dcpavservep);
+	ret = afk_start(ep);
 	if (ret)
 		return ret;
 
-	/* The external service is published on attachment. */
-	if (endpoint == DPTX_ENDPOINT)
-		return 0;
+	/* The relocated service is only published on display attachment. */
+	if (endpoint == DPAVSERV_ENDPOINT)
+		wait_for_completion_timeout(&dcp->dcpavserv.enable_completion,
+					    msecs_to_jiffies(1000));
 
-	ret = wait_for_completion_timeout(&dcp->dcpavserv.enable_completion,
-					  msecs_to_jiffies(1000));
-	if (ret >= 0)
-		return 0;
-
-	return ret;
+	return 0;
 }

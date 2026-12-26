@@ -109,7 +109,7 @@ int dptxep_release_route(struct apple_dcp *dcp);
 int ibootep_init(struct apple_dcp *dcp);
 int ibootep_set_surface(struct apple_dcp *dcp, dma_addr_t iova, u32 stride,
 			u32 width, u32 height, u32 drm_format);
-int dpavservep_init(struct apple_dcp *dcp, u32 endpoint);
+int dpavservep_init(struct apple_dcp *dcp);
 int avep_init(struct apple_dcp *dcp);
 
 

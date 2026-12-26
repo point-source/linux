@@ -1989,7 +1989,7 @@ int dcp_start(struct platform_device *pdev)
 	}
 
 	if (!v26_6 && unstable_edid && !dcp_has_panel(dcp)) {
-		ret = dpavservep_init(dcp, DPAVSERV_ENDPOINT);
+		ret = dpavservep_init(dcp);
 		if (ret)
 			dev_warn(dcp->dev, "Failed to start DPAVSERV endpoint: %d",
 				 ret);
@@ -2013,14 +2013,7 @@ int dcp_start(struct platform_device *pdev)
 			}
 
 			if (unstable_edid && !dcp_has_panel(dcp)) {
-				u32 ep = DPAVSERV_ENDPOINT;
-
-				/* The transmitter has moved to 0x2c on this layout. */
-				if (dcp_t6041_ep_layout(dcp) &&
-				    apple_rtkit_has_endpoint(dcp->rtk, DPTX_ENDPOINT))
-					ep = DPTX_ENDPOINT;
-
-				ret = dpavservep_init(dcp, ep);
+				ret = dpavservep_init(dcp);
 				if (ret)
 					return dev_err_probe(dcp->dev, ret,
 							     "Failed to start DPAVSERV endpoint\n");
@@ -3371,6 +3364,7 @@ static const struct apple_dcp_hw_data apple_dcp_hw_t6041_dcpext = {
 	.num_dptx_ports = 2,
 	/* Native 26.6.2 announces dcpdptx-port-epic on 0x2c. */
 	.dptx_endpoint = EPIC2C_ENDPOINT,
+	.dpavserv_endpoint = DPTX_ENDPOINT,
 };
 
 static const struct of_device_id of_match[] = {
