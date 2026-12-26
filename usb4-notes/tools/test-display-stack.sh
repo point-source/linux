@@ -7,7 +7,7 @@ export GIT_NO_LAZY_FETCH=1
 
 here=$(dirname "$(realpath "$0")")
 cd "$(git rev-parse --show-toplevel)"
-display=$(git rev-parse --verify '9e0af183323e^{commit}')
+display=$(git rev-parse --verify 'f3158aee6d8a^{commit}')
 host=$(git rev-parse --verify 'eb41f98ad7ae^{commit}')
 base=$(git rev-parse --verify 'd88db0afbbce^{commit}')
 git merge-base --is-ancestor "$base" "$host"
@@ -70,7 +70,7 @@ grep -E '^# Totals|^(not )?ok ' "$log"
 if grep -E 'BUG:|WARNING:|Call trace:|Oops:|Kernel panic|not ok ' "$log"; then
 	exit 1
 fi
-for pair in apple-dcp-scanout:9 apple-dcp-color:4 apple-dcp-vblank:2 apple-dcp-resume:16 \
+for pair in apple-dcp-scanout:9 apple-dcp-color:4 apple-dcp-vblank:2 apple-dcp-resume:19 \
 	thunderbolt:58 apple-display-crossbar:4; do
 	suite=${pair%:*}
 	n=${pair##*:}

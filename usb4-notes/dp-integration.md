@@ -2859,17 +2859,16 @@ TMPDIR to choose a filesystem with room for a kernel tree
 and build output. The command prints the new working directory
 and leaves it for inspection. It does not install anything.
 
-The recipe pins the display tree at 8878dea0cb4f and imports
-the host series at eb41f98ad7ae. The latter includes the four
-USB, ATC, SPMI Type-C and Thunderbolt development branches.
+The script pins both revisions at the top. The host series includes
+the USB, ATC, SPMI Type-C and Thunderbolt development branches.
 Keep its whole DWC3 driver together because the endpoint
 callback changed between bases. Retain standalone DPTX from
 the display tree. This is a test composition for the listed
 configuration. Do not use the resulting image on a Mac.
 
-The script checks configuration and linked symbols, runs the
-guest with KASAN and lockdep, and checks the six suite totals.
-Expect 9 scanout, 4 color, 2 vblank, 14 resume, 58 Thunderbolt and 4 crossbar passes.
+The script checks configuration and linked symbols, runs the guest
+with KASAN and lockdep, and checks the exact pass counts for all
+six suites. The expected counts are at the end of the script.
 The guest uses software emulation without device passthrough.
 These tests cover driver decisions and the build interfaces.
 There is no real display firmware, physical link or optical
@@ -3203,3 +3202,30 @@ left the five rejected cases unchanged. The other seven failed
 validation before power-on and left both outputs off. This isolates
 the effect of that lookup in the guest. The original physical wake
 trace does not identify the values accepted by the transmitter.
+
+### For Humans — applying the route limits to an active link
+
+During validation, the driver checked the limits on a saved idle
+link but used a trained link directly. Two tests keep a trained
+two-lane HBR2 pair and deliberately change another input to the
+restore check. A reduced RBR limit leaves too little bandwidth for
+1080p60 RGB8. A different transmitter owner makes the old pair
+irrelevant. The old check retained the external CRTC in both cases.
+
+The same owner and rate and lane checks now apply to both pairs.
+The two tests restore only the panel. A third test trains at HBR
+within the original limit. Both outputs resume because that rate
+is sufficient. The combined guest at f3158aee6d8a passed all 96
+cases, including 19 resume cases.
+
+A separate controller simulation injected an inconsistent owner,
+lane limit or rate limit at the return from programming. Each case
+now reports a bad link once and keeps the panel active. All 48
+previous scenarios and two unclaimed-port controls also passed.
+The unclaimed path accepts a live link and cannot borrow a saved
+idle budget even if both service pointers are empty.
+
+These are artificial inputs. The normal route transition clears
+the link and serializes ownership changes against programming.
+The tests enforce consistency at the point of use. They do not
+establish that a live route changed during the physical wake.
