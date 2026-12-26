@@ -757,7 +757,7 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 		 connected, dcp->valid_mode);
 
 	if (!connected) {
-		atomic_inc(&dcp->dcpavserv.generation);
+		dcpavserv_disconnect(&dcp->dcpavserv);
 		dcp->valid_mode = false;
 		schedule_work(&dcp->vblank_wq);
 	}
@@ -859,7 +859,7 @@ void dcp_host_set_crashed(void *dcp_ptr)
 	dcp->crashed = true;
 	if (!was_crashed && dcp->connector) {
 		dcp->connector->connected = 0;
-		atomic_inc(&dcp->dcpavserv.generation);
+		dcpavserv_disconnect(&dcp->dcpavserv);
 		schedule_work(&dcp->connector->hotplug_wq);
 	}
 }
@@ -1080,13 +1080,19 @@ int dcp_get_modes(struct drm_connector *connector)
 	const struct drm_edid *edid = NULL;
 	struct drm_display_mode *mode;
 	u32 generation = 0;
+	bool fetch = false;
 	int i, count = 0;
 
 	drm_connector_set_vrr_capable_property(connector, dcp_vrr_capable(dcp));
 
 	/* Keep the firmware call outside modes_lock. DRM owns the cached EDID. */
-	if (READ_ONCE(dcp->nr_modes) && READ_ONCE(av->enabled) &&
-	    !dcp_edid_current(apple_connector, dcp)) {
+	if (READ_ONCE(dcp->nr_modes)) {
+		guard(spinlock_irqsave)(&av->lock);
+
+		av->probed = READ_ONCE(apple_connector->connected);
+		fetch = av->enabled && !dcp_edid_current(apple_connector, dcp);
+	}
+	if (fetch) {
 		edid = dcpavserv_copy_edid(av, &generation);
 		if (IS_ERR(edid)) {
 			dev_dbg(dcp->dev, "copy_edid failed: %pe\n", edid);

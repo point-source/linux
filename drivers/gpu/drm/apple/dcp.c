@@ -301,7 +301,7 @@ static void dcp_rtk_crashed(void *cookie, const void *crashlog, size_t crashlog_
 	dev_err(dcp->dev, "DCP has crashed\n");
 	if (dcp->connector) {
 		dcp->connector->connected = 0;
-		atomic_inc(&dcp->dcpavserv.generation);
+		dcpavserv_disconnect(&dcp->dcpavserv);
 		schedule_work(&dcp->connector->hotplug_wq);
 	}
 	complete(&dcp->start_done);
@@ -711,7 +711,7 @@ static void disconnected_hpd_event(struct apple_dcp *dcp)
 	struct apple_connector *con = dcp->connector;
 
 	if (con && con->connected) {
-		atomic_inc(&dcp->dcpavserv.generation);
+		dcpavserv_disconnect(&dcp->dcpavserv);
 		con->connected = 0;
 		drm_kms_helper_connector_hotplug_event(&con->base);
 	}
@@ -2824,6 +2824,7 @@ static int dcp_platform_probe(struct platform_device *pdev)
 	dcp->chip_profile = chip_profile;
 	dcp->dev = dev;
 	mutex_init(&dcp->modes_lock);
+	spin_lock_init(&dcp->dcpavserv.lock);
 	dcp->hw = *(struct apple_dcp_hw_data *)of_device_get_match_data(dev);
 
 	platform_set_drvdata(pdev, dcp);
