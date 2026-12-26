@@ -3030,3 +3030,45 @@ mux 18.678 ms after entry to the loss worker. No userspace transmitter
 store or new display request was observed. All nine associated power
 domains suspended. This covers removal from an already idle output.
 The earlier display restoration failure remains a separate result.
+
+### For Humans — a retained connector can still block the whole desktop
+
+A fresh direct connection on the private kernel with the retained
+claim change went from source start to HPD in 6.26 ms and to the first
+atomic modeset in 2.220 s. The first mode was uncompressed 5120 by
+2160 at 71.998 Hz, RGB10 SDR over HBR3 with four lanes. A temporary
+change to BT.2100 PQ preserved the timing and the camera confirmed
+alternating patterns. The EDID came from the connected sink.
+
+A display-only blank turned off both CRTCs. Both came back with the
+same EDID and PQ output and the camera confirmed the patterns again.
+There was no rate or lane change in this control.
+
+On one suspend to idle the compositor again disabled both outputs
+before device suspend. The source checks ran on suspend, resume and
+after USB4 thaw. The same claim, route, dual 20 Gb/s lanes in each
+direction, connector presence and cached EDID survived. No new
+source request, withdrawal or connector invalidation was observed.
+Lane and rate setters ran during suspend. Entry tracing alone does
+not establish their target, arguments or results.
+
+Neither CRTC came back. The compositor reported the displays on,
+but its atomic updates failed with EINVAL. A temporary internal-only
+layout at the original refresh left the panel disabled. Changing
+the panel refresh forced a full modeset, restoring the panel. Its
+original refresh then worked again.
+
+A separate request to add the same external PQ mode while keeping
+the working panel fixed isolated the rejection with function return
+tracing. dcp_link_fits returned false, dcp_tunnel_color returned
+NULL, and dcp_hdr10_atomic_check and drm_atomic_check_only returned
+-EINVAL. This localizes the failure to bandwidth validation on that
+request. It does not distinguish a missing rate, missing lanes or a
+smaller negotiated budget. The panel remained active and the
+temporary desktop returned to panel only.
+
+Check how the accepted link changes across device suspend before
+advertising the mode on wake. Keep the atomic bandwidth check and
+test a single joint enable as well as a panel already scanning out.
+A stale external mode can prevent a perfectly usable panel from
+being enabled in the same transaction.
