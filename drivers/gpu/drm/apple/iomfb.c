@@ -9,6 +9,7 @@
  * power/modeset state machines live in `iomfb_engine.rs` and `iomfb_tables.rs`.
  */
 
+#include <kunit/visibility.h>
 #include <linux/align.h>
 #include <linux/backlight.h>
 #include <linux/bitfield.h>
@@ -565,6 +566,23 @@ static void dcp_update_display_attributes(struct apple_dcp *dcp, int width_mm,
 	}
 }
 
+/* Take ownership even when the transfer belongs to a retired route. */
+VISIBLE_IF_KUNIT void dcp_replace_modes(struct apple_dcp *dcp,
+					struct dcp_display_mode *modes,
+					unsigned int count)
+{
+	guard(mutex)(&dcp->modes_lock);
+	if (dcp->chunks.tunnel_generation != dcp->tunnel_generation) {
+		kfree(modes);
+		return;
+	}
+
+	kfree(dcp->modes);
+	dcp->modes = modes;
+	WRITE_ONCE(dcp->nr_modes, count);
+	dcp_filter_420_modes(dcp);
+}
+
 u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
 {
 	struct apple_dcp *dcp = dcp_ptr;
@@ -608,15 +626,7 @@ u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
 			dev_warn(dcp->dev, "TimingElements without valid modes!\n");
 		}
 
-		guard(mutex)(&dcp->modes_lock);
-		if (dcp->chunks.tunnel_generation == dcp->tunnel_generation) {
-			kfree(dcp->modes);
-			dcp->modes = modes;
-			WRITE_ONCE(dcp->nr_modes, count);
-			dcp_filter_420_modes(dcp);
-		} else {
-			kfree(modes);
-		}
+		dcp_replace_modes(dcp, modes, count);
 	}
 
 	/* move chunked data to connector to provide it via debugfs */

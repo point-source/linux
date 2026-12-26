@@ -283,6 +283,93 @@ static void dcp_resume_idle(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, port->active_link.lanes, 0);
 }
 
+static void free_replacement(void *data)
+{
+	struct apple_dcp *dcp = data;
+
+	kfree(dcp->modes);
+	dcp->modes = NULL;
+	dcp->nr_modes = 0;
+}
+
+/* The normal fixture embeds its mode. Replacement owns both arrays. */
+static void allow_replacement(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct apple_dcp *dcp = &display->external->dcp;
+
+	dcp->modes = kmemdup(dcp->modes, sizeof(*dcp->modes), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, dcp->modes);
+	KUNIT_ASSERT_EQ(test, kunit_add_action_or_reset(test, free_replacement, dcp), 0);
+}
+
+static void dcp_resume_retired_table(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct apple_dcp *dcp = &display->external->dcp;
+
+	allow_replacement(test);
+	/* A late, empty reply from the previous route must leave the mode intact. */
+	dcp->tunnel_generation++;
+	dcp_replace_modes(dcp, NULL, 0);
+	KUNIT_ASSERT_EQ(test, dcp->nr_modes, 1);
+	check_restore(test, true);
+}
+
+static void check_timing_replacement(struct kunit *test, unsigned int restricted_vic,
+				     bool stale_edid)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct apple_dcp *dcp = &out->dcp;
+	struct drm_display_mode *mode;
+	struct dcp_display_mode *next;
+	bool allowed = stale_edid || restricted_vic != 97;
+
+	/* Save a working RGB mode at 4K60 with enough capacity for restore. */
+	check_restore(test, true);
+	mode = drm_kunit_display_mode_from_cea_vic(test, &display->drm, 97);
+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, mode);
+	drm_mode_copy(&out->mode.mode, mode);
+	dcp->tunnel_limit.lanes = 4;
+	link_command(test, DPTX_APCALL_GET_MAX_LANE_COUNT, 0);
+	KUNIT_ASSERT_EQ(test, dcp->tunnel_port->lane_count, 4);
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 4);
+	KUNIT_ASSERT_EQ(test, commit_outputs(display, SET_BOTH), 0);
+	KUNIT_ASSERT_EQ(test, drm_mode_config_helper_suspend(&display->drm), 0);
+	idle_output(test);
+
+	/* Model the 4:2:0-only list cached at probe, then a new timing table. */
+	dcp->dcpavserv.enabled = true;
+	set_bit(restricted_vic, out->connector.y420_only);
+	if (stale_edid)
+		atomic_inc(&dcp->dcpavserv.generation);
+
+	allow_replacement(test);
+	next = kmemdup(&out->mode, sizeof(*next), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, next);
+	dcp_replace_modes(dcp, next, 1);
+	KUNIT_ASSERT_EQ(test, dcp->nr_modes, 1);
+	KUNIT_EXPECT_EQ(test, dcp_mode_valid(&out->connector.base, mode),
+			allowed ? MODE_OK : MODE_BAD);
+	check_restore(test, allowed);
+}
+
+static void dcp_resume_420_only(struct kunit *test)
+{
+	check_timing_replacement(test, 97, false);
+}
+
+static void dcp_resume_other_vic(struct kunit *test)
+{
+	check_timing_replacement(test, 96, false);
+}
+
+static void dcp_resume_earlier_edid(struct kunit *test)
+{
+	check_timing_replacement(test, 97, true);
+}
+
 static void clear_edid(void *data)
 {
 	struct drm_connector *conn = data;
@@ -572,6 +659,10 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_reduced_link),
 	KUNIT_CASE(dcp_resume_timing_lost),
 	KUNIT_CASE(dcp_resume_idle),
+	KUNIT_CASE(dcp_resume_retired_table),
+	KUNIT_CASE(dcp_resume_420_only),
+	KUNIT_CASE(dcp_resume_other_vic),
+	KUNIT_CASE(dcp_resume_earlier_edid),
 	KUNIT_CASE(dcp_resume_hdr_idle),
 	KUNIT_CASE(dcp_resume_hdr_reduced),
 	KUNIT_CASE(dcp_resume_hdr_stale),
