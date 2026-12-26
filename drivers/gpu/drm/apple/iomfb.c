@@ -1470,13 +1470,23 @@ int dcp_hdr10_atomic_check(struct drm_connector *connector,
 			return -EINVAL;
 	}
 
-	if ((tunnel || new->hdr_output_metadata) &&
-	    !dcp_mode_available(dcp, &cs->mode, !!new->hdr_output_metadata))
-		return -EINVAL;
-
 	if (old->colorspace != new->colorspace ||
 	    !drm_connector_atomic_hdr_metadata_equal(old, new))
 		cs->connectors_changed = true;
+
+	/*
+	 * DRM pulls the connector into an ACTIVE-only update. The mode
+	 * is still assigned even if its transmitter has powered down.
+	 * Recheck the link at enable, after the power-on callback.
+	 */
+	if (tunnel && cs->active_changed && !cs->mode_changed && !cs->connectors_changed &&
+	    cs->mode_blob == drm_atomic_get_old_crtc_state(commit, new->crtc)->mode_blob &&
+	    (!new->hdr_output_metadata || connector->edid_blob_ptr))
+		return 0;
+
+	if ((tunnel || new->hdr_output_metadata) &&
+	    !dcp_mode_available(dcp, &cs->mode, !!new->hdr_output_metadata))
+		return -EINVAL;
 
 	return 0;
 }
