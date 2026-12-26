@@ -421,10 +421,14 @@ static inline bool dcp_is_floating_dp(const struct apple_dcp *dcp)
 	return of_property_present(dcp->dev->of_node, "apple,floating-dcpext");
 }
 
+static inline bool dcp_typec_assigned(const struct apple_dcp *dcp)
+{
+	return READ_ONCE(dcp->fixed_dp) || READ_ONCE(dcp->floating_port);
+}
+
 static inline bool dcp_typec_managed(const struct apple_dcp *dcp)
 {
-	return READ_ONCE(dcp->fixed_dp) ||
-	       READ_ONCE(dcp->floating_port) ||
+	return dcp_typec_assigned(dcp) ||
 	       dcp_is_floating_dp(dcp) ||
 	       of_property_present(dcp->dev->of_node, "apple,typec-connector") ||
 	       of_property_present(dcp->dev->of_node, "apple,dp-altmode");

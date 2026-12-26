@@ -440,7 +440,7 @@ static int dptxport_call_set_active_lane_count(struct apple_epic_service *servic
 			"count:%llu phy: %d\n", lane_count, dptx->lane_count);
 
 	/* Check the current path even if the cached lane count is higher. */
-	if ((dcp->fixed_dp && lane_count > dptx->lane_count) ||
+	if ((dcp_typec_assigned(dcp) && lane_count > dptx->lane_count) ||
 	    (dptx_tunnel_limit(service, &limit) && lane_count > limit.lanes)) {
 		retcode = 1;
 		lane_count = 0;
