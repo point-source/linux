@@ -2868,7 +2868,7 @@ configuration. Do not use the resulting image on a Mac.
 
 The script checks configuration and linked symbols, runs the guest
 with KASAN and lockdep, and checks the exact pass counts for all
-six suites. The expected counts are at the end of the script.
+seven suites. The expected counts are at the end of the script.
 The guest uses software emulation without device passthrough.
 These tests cover driver decisions and the build interfaces.
 There is no real display firmware, physical link or optical
@@ -3285,3 +3285,42 @@ No matching failures were logged from panel power-on until the
 separate attempt to restore the external display. These timestamps
 measure the intervention in this run. They are not a driver timeout
 or a measurement of optical latency.
+
+### For Humans — integrating the floating Type-C allocator
+
+The display branch now includes Gravity bits/200-dcp through
+d6ebd54fbec7. Merge d93266afe1fe keeps the fixed HDMI suspend
+change for a physical sink and retains the AV service for a
+tunnel using that engine. Native Type-C work and pending USB4
+offers resume under the same lifecycle lock.
+
+A comparison using in-memory substitutes for the crossbar and
+runtime power operations covered 77,792 calls. The native output
+matched Gravity. The USB4 outputs retained their separate gate.
+When a physical output was already selected, setting up a tunnel
+left its gate enabled. This checks the software sequence only.
+It does not demonstrate concurrent scanout.
+
+The new allocator and DPTX callback disagreed on a two-lane
+assignment. A four-lane request signalled completion on a floating
+port. The same request failed on a fixed port. Both now enforce
+the assignment, and a USB4 route retains its own limit.
+
+Where a port declares a display limit, a shared HDMI engine can
+be in use even with physical HPD low. Account for a USB4 claim
+through final release. Check the same limit when admitting a
+tunnel after a floating route. Leave an automatic offer pending
+while full and retry after a release or removal of the constraint.
+
+The combined arm64 guest at b71dac1510c7 with host eb41f98ad7ae
+runs 100 KUnit cases in seven suites. Two new cases exercise lane
+requests and shared output accounting. Seven additional local
+guest cases used simulated ports, a software HPD value and work
+receipts to check both claim orders and teardown. Those extra
+fixtures are outside the standard test command.
+
+Gravity's device trees at e8d0a02f0a38 have fixed paths on T6041.
+T6050 describes three floating engines and one shared engine.
+Neither tree specifies a display count limit. The limit tests use
+a synthetic topology. This integration does not add a T6050 USB4
+source listener or establish a cause for the physical wake issue.
