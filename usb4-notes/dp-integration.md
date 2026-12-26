@@ -3229,3 +3229,36 @@ These are artificial inputs. The normal route transition clears
 the link and serializes ownership changes against programming.
 The tests enforce consistency at the point of use. They do not
 establish that a live route changed during the physical wake.
+
+### For Humans — a power change with the mode still assigned
+
+A desktop can clear ACTIVE while keeping MODE_ID and the connector
+assignment. The DRM contract in drivers/gpu/drm/drm_crtc.c lets it
+switch ACTIVE back on without a new resource allocation. This differs
+from the earlier tests which fully detached both connectors.
+
+With the modes still assigned, an unannounced loss of the transmitter
+rate and lanes left no idle budget. A joint request to turn both
+outputs back on failed validation before the driver could power up
+either one. The driver now lets a power change on the same tunnel
+mode proceed to enable. It still checks the actual timing, color
+and link before programming. Other configurations need the normal
+atomic checks, including a change of HDR metadata or MODE_ID.
+
+The two new KUnit cases cover a power-only request and a change
+from 148500 to 148499 kHz. Both clocks have a 6734 ps period after
+rounding. Removing just the mode blob comparison caused the second
+case to accept the new mode without a link. The clean combined guest
+at 0c7ffff87a1c passed 98 tests including 21 in the resume suite.
+
+A separate mock controller exercised 11 power sequences. Seven had
+failed before the change. Six now program the external display and
+five signal a bad external link once. All preserve an active panel
+in DRM state. The latter group includes missing or insufficient
+training, lost PQ support and a lost timing. A successful power
+transaction alone does not demonstrate working video.
+
+The original hardware run had no assignment on either connector
+after the failed wake. The short display-only blank also removed
+both assignments. A new request after a full detach still needs
+a valid bandwidth budget. The power-only change is independent.
