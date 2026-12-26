@@ -75,6 +75,8 @@ struct apple_epic_service_ops {
 	int (*report)(struct apple_epic_service *service, enum epic_subtype type,
 		      const void *data, size_t data_size);
 	void (*teardown)(struct apple_epic_service *service);
+	/* Called once the AP has sent the start message (0x12). */
+	void (*started)(struct apple_epic_service *service);
 };
 
 struct afk_ringbuffer_header {

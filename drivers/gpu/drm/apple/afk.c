@@ -633,8 +633,11 @@ int afk_start_service(struct apple_epic_service *service)
 
 	ret = afk_send_compact(service->ep, service->channel, 0x12, 0,
 			       NULL, 0, 0);
-	if (!ret)
+	if (!ret) {
 		service->started = true;
+		if (service->ops && service->ops->started)
+			service->ops->started(service);
+	}
 	return ret;
 }
 

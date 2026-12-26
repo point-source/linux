@@ -15,29 +15,41 @@
 #include "../dcp-internal.h"
 #include "../trace.h"
 
+/* Compact services cannot accept an EDID request until start was sent. */
+static void dcpavserv_started(struct apple_epic_service *service)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+	struct dcpavserv *av = service->cookie;
+
+	if (!av)
+		return;
+
+	guard(spinlock_irqsave)(&av->lock);
+	atomic_inc(&av->generation);
+	if (av->service && av->service != service) {
+		dev_info(dcp->dev, "DCPAVSERV: rebinding interface %u to %u\n",
+			 av->service->channel, service->channel);
+		av->service->cookie = NULL;
+		av->service->enabled = false;
+	}
+	av->service = service;
+	WRITE_ONCE(av->enabled, true);
+	complete(&av->enable_completion);
+}
+
 static void dcpavserv_init(struct apple_epic_service *service, const char *name,
 			  const char *class, s64 unit)
 {
 	struct apple_dcp *dcp = service->ep->dcp;
+
 	trace_dcpavserv_init(dcp, unit);
 
-	if (unit == 0 && name && !strcmp(name, "dcpav-service-epic")) {
-		guard(spinlock_irqsave)(&dcp->dcpavserv.lock);
-		atomic_inc(&dcp->dcpavserv.generation);
-		if (dcp->dcpavserv.service &&
-		    dcp->dcpavserv.service != service) {
-			dev_info(dcp->dev,
-				 "DCPAVSERV: rebinding unit %lld from interface %u to %u\n",
-				 unit, dcp->dcpavserv.service->channel,
-				 service->channel);
-			dcp->dcpavserv.service->cookie = NULL;
-			dcp->dcpavserv.service->enabled = false;
-		}
-		dcp->dcpavserv.service = service;
-		WRITE_ONCE(dcp->dcpavserv.enabled, true);
-		service->cookie = &dcp->dcpavserv;
-		complete(&dcp->dcpavserv.enable_completion);
-	}
+	if (unit || !name || strcmp(name, "dcpav-service-epic"))
+		return;
+
+	service->cookie = &dcp->dcpavserv;
+	if (!service->ep->compact)
+		dcpavserv_started(service);
 }
 
 static void dcpavserv_teardown(struct apple_epic_service *service)
@@ -270,6 +282,7 @@ static const struct apple_epic_service_ops dpavservep_ops[] = {
 	{
 		.name = "dcpav-service-epic",
 		.init = dcpavserv_init,
+		.started = dcpavserv_started,
 		.teardown = dcpavserv_teardown,
 		.report = dcpavserv_report,
 	},
