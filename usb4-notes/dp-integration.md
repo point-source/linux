@@ -3015,3 +3015,18 @@ the kernel that reproduced the failed wake. Actual display wake
 still needs a display-only blank and restore control followed by
 a coordinated sleep test. Confirm output state, negotiated rate
 and lanes, accepted timing, HDR metadata and visible scanout.
+
+### For Humans — removal with the external CRTC already off
+
+Following the failed physical wake, a separate observation verified
+the same USB4 source and route with no cached EDID, no CRTC assignment
+and the internal panel active. The disconnected connector still held
+PQ metadata and the BT.2100 color property. Neither proves scanout.
+
+Powering down that sink produced the expected DP tunnel and domain
+removal events. The source loss worker withdrew the request once
+with a successful return. The route release worker deselected the
+mux 18.678 ms after entry to the loss worker. No userspace transmitter
+store or new display request was observed. All nine associated power
+domains suspended. This covers removal from an already idle output.
+The earlier display restoration failure remains a separate result.
