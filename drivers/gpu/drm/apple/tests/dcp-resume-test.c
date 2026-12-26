@@ -411,6 +411,30 @@ static void dcp_resume_replaced_service(struct kunit *test)
 	check_restore(test, false);
 }
 
+static void dcp_resume_lower_limit(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+
+	/* Two RBR lanes can no longer carry the saved 1080p60 RGB mode. */
+	display->external->dcp.tunnel_limit.rate = DP_LINK_BW_1_62;
+	check_restore(test, false);
+}
+
+static void dcp_resume_changed_owner(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct apple_dcp *dcp = &display->external->dcp;
+
+	dcp->tunnel_service = &dcp->tunnel_service->ep->services[1];
+	check_restore(test, false);
+}
+
+static void dcp_resume_lower_rate(struct kunit *test)
+{
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_2_7);
+	check_restore(test, true);
+}
+
 static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_retained),
 	KUNIT_CASE(dcp_resume_reduced_link),
@@ -428,6 +452,9 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_unplug),
 	KUNIT_CASE(dcp_resume_reallocated),
 	KUNIT_CASE(dcp_resume_replaced_service),
+	KUNIT_CASE(dcp_resume_lower_limit),
+	KUNIT_CASE(dcp_resume_changed_owner),
+	KUNIT_CASE(dcp_resume_lower_rate),
 	{}
 };
 
