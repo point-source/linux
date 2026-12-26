@@ -2,12 +2,14 @@
 /* Restore a panel and a tunneled output with no firmware or physical links. */
 
 #include <kunit/test.h>
+#include <linux/hdmi.h>
 
 #include <drm/display/drm_dp.h>
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_atomic_uapi.h>
 #include <drm/drm_crtc_helper.h>
 #include <drm/drm_drv.h>
+#include <drm/drm_edid.h>
 #include <drm/drm_kunit_helpers.h>
 #include <drm/drm_managed.h>
 #include <drm/drm_modeset_helper.h>
@@ -281,6 +283,84 @@ static void dcp_resume_idle(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, port->active_link.lanes, 0);
 }
 
+static void clear_edid(void *data)
+{
+	struct drm_connector *conn = data;
+
+	drm_property_replace_blob(&conn->edid_blob_ptr, NULL);
+}
+
+/* Exercise the saved HDR request without a DCP or an EDID transaction. */
+static void check_hdr_restore(struct kunit *test, bool external)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct drm_connector *conn = &out->connector.base;
+	struct drm_device *drm = &display->drm;
+	struct drm_connector_state *saved;
+	u32 colorspaces = BIT(DRM_MODE_COLORIMETRY_BT2020_RGB);
+	struct drm_property_blob *blob;
+	struct hdr_output_metadata pq = {
+		.hdmi_metadata_type1.eotf = HDMI_EOTF_SMPTE_ST2084,
+	};
+
+	KUNIT_ASSERT_EQ(test, drm_mode_create_dp_colorspace_property(conn, colorspaces), 0);
+	KUNIT_ASSERT_EQ(test, drm_connector_attach_colorspace_property(conn), 0);
+	drm_connector_attach_hdr_output_metadata_property(conn);
+
+	out->mode.hdr10_rgb = (struct dcp_color_mode) {
+		.format = DCP_COLOR_FORMAT_RGB,
+		.colorimetry = DCP_COLORIMETRY_BT2020_RGB,
+		.eotf = DCP_EOTF_ST_2084,
+		.depth = 10,
+	};
+	out->dcp.sink_hdr10 = true;
+	out->dcp.dcpavserv.enabled = true;
+	out->connector.edid_hdr10 = true;
+	saved = drm_atomic_get_new_connector_state(drm->mode_config.suspend_state, conn);
+	KUNIT_ASSERT_NOT_NULL(test, saved);
+	KUNIT_ASSERT_NULL(test, saved->hdr_output_metadata);
+	blob = drm_property_create_blob(drm, sizeof(pq), &pq);
+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, blob);
+	saved->hdr_output_metadata = blob;
+	saved->colorspace = DRM_MODE_COLORIMETRY_BT2020_RGB;
+
+	/* Only the presence and generation of the cached EDID are checked. */
+	blob = drm_property_create_blob(drm, EDID_LENGTH, NULL);
+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, blob);
+	conn->edid_blob_ptr = blob;
+	KUNIT_ASSERT_EQ(test, kunit_add_action_or_reset(test, clear_edid, conn), 0);
+
+	check_restore(test, external);
+	KUNIT_EXPECT_EQ(test, !!conn->state->hdr_output_metadata, external);
+	KUNIT_EXPECT_EQ(test, conn->state->colorspace, external ?
+			DRM_MODE_COLORIMETRY_BT2020_RGB : DRM_MODE_COLORIMETRY_DEFAULT);
+}
+
+static void dcp_resume_hdr_idle(struct kunit *test)
+{
+	idle_output(test);
+	check_hdr_restore(test, true);
+}
+
+static void dcp_resume_hdr_reduced(struct kunit *test)
+{
+	/* Two HBR lanes can carry 1080p60 RGB8 but cannot carry RGB10. */
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_2_7);
+	idle_output(test);
+	check_hdr_restore(test, false);
+}
+
+static void dcp_resume_hdr_stale(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+
+	idle_output(test);
+	/* The display service changed while the old EDID was still cached. */
+	atomic_inc(&display->external->dcp.dcpavserv.generation);
+	check_hdr_restore(test, false);
+}
+
 static void dcp_enable_idle_pair(struct kunit *test)
 {
 	struct test_display *display = test->priv;
@@ -492,6 +572,9 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_reduced_link),
 	KUNIT_CASE(dcp_resume_timing_lost),
 	KUNIT_CASE(dcp_resume_idle),
+	KUNIT_CASE(dcp_resume_hdr_idle),
+	KUNIT_CASE(dcp_resume_hdr_reduced),
+	KUNIT_CASE(dcp_resume_hdr_stale),
 	KUNIT_CASE(dcp_enable_idle_pair),
 	KUNIT_CASE(dcp_enable_after_blank),
 	KUNIT_CASE(dcp_reject_after_blank),
