@@ -3141,3 +3141,32 @@ has explicitly accepted both zeros. Check that the same source and
 EDID persist, that the original mode is selected, and that fresh
 transmitter replies and visible scanout follow. System sleep remains
 a separate test. The physical results above predate this change.
+
+### For Humans — keeping the panel usable during restore
+
+A comparison with an older integration tree separated two failures.
+That tree had the idle-link change but still checked for a lost
+tunnel before DRM reset the CRTCs. It passed both idle-link cases.
+In all eleven cases with an invalid external mode the combined
+restore returned EINVAL. Both CRTCs stayed inactive.
+
+Using the saved-state check from 9d19c9c41b after reset preserved the
+panel in those eleven cases. All fourteen cases passed in the same
+arm64 guest. This check applies to the duplicated suspend state. It
+does not permit a normal desktop transaction to succeed partially.
+
+Supplemental guest tests used a 5120 by 2160 timing at 849.25 MHz,
+a four-lane HBR3 path and a saved RGB10 PQ request. The in-tree
+cases and ten HDR scenarios passed on each branch with its own
+color selector. A DRM blob stood in for cached EDID presence. The
+tests covered the state transitions without parsing EDID or
+sampling a physical sink.
+
+The combined integration fixture passed 36 cases, including those
+24 and the 12 controller simulations. For a supported saved HDR
+mode it checked that the selected color ID reached the programming
+path and that the accepted live rate and lane count came back.
+For an unavailable external mode it checked that the external
+encoder, HDR metadata and colorspace were cleared while the panel
+remained active. Physical display-off recovery and system sleep
+still require separate checks.
