@@ -2960,17 +2960,23 @@ fault counters remained zero.
 
 The LG nevertheless remained logically disconnected and disabled
 after wake. Both CRTCs were disabled before kernel suspend.
-Kernel logs show the external IOMFB entering its software-off
-state and reporting hotplug false during that interval. The
-saved DRM configuration then contained no active external
-scanout to restore. After wake the built-in display powered
-on and selected its mode. The external controller did not
-perform an equivalent enable. The retained-source observer
-correctly refused to mark this as a successful display wake.
+Both controllers powered down. The explicit HPD removal message
+came from the controller that selected the internal panel mode.
+The controller that selected the external mode closed its video
+link without a logged unplug. The two generic hotplug function
+entries have no argument data. Neither entry ran the connector
+hotplug worker. The earlier attribution of a negative hotplug
+to the external controller was unsupported.
 
-This narrows the next investigation to the display off/on
-handover while the transport remains present. It does not
-justify another link training change or establish a cause
-for the other receiver's earlier artifacts. A display-only
-off/on test should distinguish the power and hotplug handling
-from host suspend before another sleep trial.
+The driver has a separate path that clears the external connector
+during platform suspend. It invalidates the fixed HDMI connector
+even when its transmitter belongs to an active USB4 route. This
+can strand a retained output if the compositor already disabled
+both CRTCs. In that case DRM has no active external mode to replay,
+and no new physical plug is required to occur. The resume trace
+contains one source check after thaw and no saved-output loss
+check. Only the panel selected a mode on wake.
+
+Compare ordinary display disable and enable with a system sleep
+between the same two operations. Include a withdrawn source and
+a real sink disconnect so that retaining an output cannot hide loss.
