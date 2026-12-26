@@ -958,3 +958,7 @@ void dcp_typec_unregister(void)
 	platform_driver_unregister(&fixed_dp_driver);
 	unregister_pm_notifier(&fixed_dp_pm_notifier);
 }
+
+#if IS_ENABLED(CONFIG_DRM_APPLE_KUNIT_TEST)
+#include "tests/dcp-typec-test.c"
+#endif
