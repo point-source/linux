@@ -3377,3 +3377,31 @@ The standard guest now enables GPIO and debugfs. It checks all
 100 in-tree tests at 12f67ea543ec with host eb41f98ad7ae and rejects
 a deprecated queue notice. A clean build needed about 3.2 GiB of
 temporary storage and 110,000 files including the source tree.
+
+### For Humans — a powered-down transmitter recovered on hardware
+
+The external-only test now passes on a T6041 with one direct USB4
+sink. The hardware build carried the idle budget and saved-state
+changes on the earlier integration driver. It predates the later
+Type-C and shared-output changes on this branch.
+
+One kernel offer led to a single HPD assertion. The desktop selected
+5120 by 2160 at 71.998 Hz in SDR. A temporary color change selected
+10-bit RGB PQ at the same 849.25 MHz pixel clock. A camera confirmed
+both test patterns in each mode.
+
+With the panel still active, the compositor disabled only the external
+output. About ten seconds later the transmitter accepted zero lanes
+and zero rate and completed the link change. This was the point after
+which the previous driver rejected the same mode before power-on.
+
+The next capacity check passed. During power-on the controller accepted
+HBR3 and four lanes again. The programming checks passed on the new
+link. The external modeset succeeded once, with the same uncompressed
+timing, PQ and native EDID. The camera saw both patterns again. The
+USB4 peer and source claim stayed the same throughout. There was no
+new HPD request, manual transmitter request or second offer.
+
+This isolates display power management while the host stays awake.
+System sleep can involve both CRTCs and the compositor's own restore
+transaction. It needs a separate physical test.
