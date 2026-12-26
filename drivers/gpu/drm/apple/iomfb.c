@@ -1333,25 +1333,38 @@ static bool tunnel_rgb8;
 module_param(tunnel_rgb8, bool, 0644);
 MODULE_PARM_DESC(tunnel_rgb8, "Test 8-bit SDR RGB on the next lab DP tunnel modeset");
 
-static struct dcp_color_mode *dcp_tunnel_color(struct apple_dcp *dcp,
-					       struct dcp_display_mode *mode, bool hdr)
+static struct dptx_link dcp_tunnel_link(struct apple_dcp *dcp, const struct dptx_port *port,
+					bool allow_idle)
 {
+	struct apple_epic_service *service;
 	struct dptx_link link;
 
 	/* Only tables parsed with the unsafe and DSC exclusions are eligible. */
-	if (!mode->tunnel_port || mode->tunnel_port != READ_ONCE(dcp->tunnel_port))
-		return NULL;
+	if (!port || port != READ_ONCE(dcp->tunnel_port))
+		return (struct dptx_link){};
 
-	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
-		struct dptx_port *port = mode->tunnel_port;
+	guard(spinlock_irqsave)(&dcp->link_lock);
+	link = port->active_link;
+	service = READ_ONCE(dcp->tunnel_service);
+	if (!service)
+		return link; /* Legacy unclaimed tunnels have no route limit. */
+	if (service != port->service)
+		return (struct dptx_link){};
 
-		link = port->active_link;
-		if (!link.rate && !link.lanes && !port->idle_pending && dcp_tunnel_active(dcp) &&
-		    READ_ONCE(dcp->tunnel_service) == port->service &&
-		    port->idle_link.rate <= dcp->tunnel_limit.rate &&
-		    port->idle_link.lanes <= dcp->tunnel_limit.lanes)
-			link = port->idle_link;
-	}
+	if (allow_idle && !link.rate && !link.lanes && !port->idle_pending &&
+	    dcp_tunnel_active(dcp))
+		link = port->idle_link;
+
+	if (link.rate > dcp->tunnel_limit.rate || link.lanes > dcp->tunnel_limit.lanes)
+		return (struct dptx_link){};
+
+	return link;
+}
+
+static struct dcp_color_mode *dcp_tunnel_color(struct apple_dcp *dcp,
+					       struct dcp_display_mode *mode, bool hdr)
+{
+	struct dptx_link link = dcp_tunnel_link(dcp, mode->tunnel_port, true);
 
 	return dcp_tunnel_link_color(mode, link, hdr);
 }
@@ -1565,13 +1578,12 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	snap.mode_vrr = mode->vrr;
 
 	ret = dcp_rs_iomfb_modeset(dcp->iomfb_rs, &snap);
-	if (mode->tunnel_port) {
+	if (!ret && mode->tunnel_port) {
 		struct dptx_link link;
 
 		/* The old budget can start a modeset but cannot confirm it. */
-		scoped_guard(spinlock_irqsave, &dcp->link_lock)
-			link = mode->tunnel_port->active_link;
-		if (!ret && !dcp_link_fits(link, &mode->mode, cmode))
+		link = dcp_tunnel_link(dcp, mode->tunnel_port, false);
+		if (!dcp_link_fits(link, &mode->mode, cmode))
 			ret = -ENOLINK;
 	}
 	if (!ret)
