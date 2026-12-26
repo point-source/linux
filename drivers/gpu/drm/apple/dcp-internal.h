@@ -218,6 +218,8 @@ struct apple_dcp {
 	/* Prepared maximum, distinct from the link accepted by firmware. */
 	struct dptx_link tunnel_limit;
 	u64 tunnel_cookie;
+	/* Snapshot for the platform system sleep callbacks only. */
+	u64 suspended_tunnel;
 	struct dptx_loss_watch *tunnel_watch;
 	/* Subscription for the Type-C connector wired to this native path. */
 	struct tb_dp_source_listener *tunnel_input;

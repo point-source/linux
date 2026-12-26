@@ -1663,6 +1663,37 @@ void dptxep_register_inputs(struct drm_device *drm)
 #endif
 }
 
+/*
+ * Only an asserted and watched USB4 path owns the shared HDMI connector
+ * across sleep. Check the existing subscription even while new requests
+ * are blocked. A current claim never implies a new hotplug assertion.
+ */
+u64 dptxep_retained_claim(struct apple_dcp *dcp)
+{
+#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
+	struct dptx_loss_watch *watch;
+	struct dptx_port *port;
+
+	guard(mutex)(&dcp->hpd_mutex);
+	if (!dcp_tunnel_active(dcp) || !dcp->active || dcp->crashed || dcp->unbinding ||
+	    dcp->tunnel_phase != DCP_TUNNEL_WITHDRAW || dcp->tunnel_retiring)
+		return 0;
+
+	port = dcp->tunnel_port;
+	if (!port || !port->enabled || !port->service || port->service != dcp->tunnel_service)
+		return 0;
+
+	watch = dcp->tunnel_watch;
+	if (IS_ERR_OR_NULL(dcp->tunnel_mux) || !watch || watch->attempted ||
+	    watch->claim != dcp->tunnel_cookie)
+		return 0;
+
+	return tb_dp_source_is_current(watch->source, &watch->work) ? watch->claim : 0;
+#else
+	return 0;
+#endif
+}
+
 /* Avoid restoring a saved scanout to a path removed during suspend. */
 bool dptxep_tunnel_lost(struct platform_device *pdev)
 {

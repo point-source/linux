@@ -3248,11 +3248,10 @@ static int dcp_platform_suspend(struct device *dev)
 
 	if (dcp->hdmi_hpd_irq) {
 		disable_irq(dcp->hdmi_hpd_irq);
-		/*
-		 * Invalidate DRM even on a retained route: the cable can
-		 * disappear during sleep. The lab owns its own DPTX request.
-		 */
-		disconnected_hpd_event(dcp->connector);
+		/* A blanked CRTC has no saved modeset to rediscover the sink. */
+		dcp->suspended_tunnel = dptxep_retained_claim(dcp);
+		if (!dcp->suspended_tunnel)
+			disconnected_hpd_event(dcp->connector);
 		if (!dcp_tunnel_active(dcp))
 			dcp_dptx_disconnect(dcp, 0);
 	}
@@ -3283,8 +3282,14 @@ static int dcp_platform_resume(struct device *dev)
 		if (dcp_tunnel_active(dcp))
 			WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_RESUMING);
 	}
-	if (dcp->hdmi_hpd_irq)
+	if (dcp->hdmi_hpd_irq) {
+		/* A new source cannot inherit the previous sink's presence. */
+		if (dcp->suspended_tunnel &&
+		    dcp->suspended_tunnel != dptxep_retained_claim(dcp))
+			disconnected_hpd_event(dcp->connector);
+		dcp->suspended_tunnel = 0;
 		enable_irq(dcp->hdmi_hpd_irq);
+	}
 
 	if (dcp->avep)
 		av_service_connect(dcp);
