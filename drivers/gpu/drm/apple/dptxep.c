@@ -13,9 +13,9 @@
 #include <linux/mux/apple-display-crossbar.h>
 #include <linux/mux/consumer.h>
 #include <linux/of.h>
-#include <linux/of_graph.h>
 #include <linux/platform_device.h>
 #include <linux/property.h>
+#include <linux/soc/apple/dp-graph.h>
 #include <linux/thunderbolt.h>
 
 #include "afk.h"
@@ -1037,35 +1037,6 @@ static int dptx_tunnel_withdraw(struct apple_dcp *dcp, struct apple_epic_service
 	return ret;
 }
 
-/* Require a single, reciprocal path from this connector to peer port 0. */
-static struct device_node *dptx_tunnel_peer(struct device_node *connector, u32 index)
-{
-	struct device_node *port __free(device_node) = of_graph_get_port_by_id(connector, index);
-	struct device_node *local __free(device_node) = NULL;
-	struct device_node *remote __free(device_node) = NULL;
-	struct device_node *back __free(device_node) = NULL;
-	struct device_node *peer __free(device_node) = NULL;
-	struct of_endpoint ep;
-
-	if (!of_device_is_available(port) || of_get_child_count(port) != 1)
-		return NULL;
-	local = of_graph_get_next_port_endpoint(port, NULL);
-	if (!of_device_is_available(local) || of_graph_parse_endpoint(local, &ep) || ep.id)
-		return NULL;
-	remote = of_graph_get_remote_endpoint(local);
-	if (!of_device_is_available(remote) || !of_node_name_eq(remote, "endpoint") ||
-	    of_graph_parse_endpoint(remote, &ep) || ep.port || ep.id)
-		return NULL;
-	peer = of_get_parent(remote);
-	if (!of_device_is_available(peer) || of_get_child_count(peer) != 1)
-		return NULL;
-	back = of_graph_get_remote_endpoint(remote);
-	if (back != local)
-		return NULL;
-
-	return of_graph_get_port_parent(remote);
-}
-
 /* Use the same named PHY as native DP, without requiring a bound provider. */
 static struct device_node *dptx_tunnel_phy(struct device_node *np)
 {
@@ -1110,15 +1081,15 @@ static struct device *dptx_tunnel_direct(struct device_node *connector)
 		return NULL;
 
 	/* Port 3 carries display HPD, port 1 the SuperSpeed lanes. */
-	direct = dptx_tunnel_peer(connector, 3);
-	if (!of_device_is_available(direct) || !of_device_is_compatible(direct, "apple,dcpext"))
+	direct = apple_dp_graph_peer(connector, 3, 0);
+	if (!of_device_is_compatible(direct, "apple,dcpext"))
 		return NULL;
 	if (of_property_count_u32_elems(direct, "apple,typec-connector") != 1)
 		return NULL;
 	port = of_parse_phandle(direct, "apple,typec-connector", 0);
 	phy = dptx_tunnel_phy(direct);
-	lanes = dptx_tunnel_peer(connector, 1);
-	if (port != connector || !of_device_is_available(lanes) || phy != lanes)
+	lanes = apple_dp_graph_peer(connector, 1, 0);
+	if (port != connector || !lanes || phy != lanes)
 		return NULL;
 
 	return bus_find_device_by_of_node(&platform_bus_type, direct);
@@ -1620,7 +1591,7 @@ static void dptx_listen(struct apple_dcp *source, struct apple_dcp *native)
 	connector = of_parse_phandle(native->dev->of_node, "apple,typec-connector", 0);
 	if (!connector)
 		return;
-	direct = of_graph_get_remote_node(connector, 3, 0);
+	direct = apple_dp_graph_peer(connector, 3, 0);
 	if (!direct || direct != native->dev->of_node)
 		return;
 
