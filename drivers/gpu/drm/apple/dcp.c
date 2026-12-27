@@ -92,7 +92,6 @@ static bool unstable_edid = true;
 module_param(unstable_edid, bool, 0644);
 MODULE_PARM_DESC(unstable_edid, "Enable unstable EDID retrival support");
 
-/* Send the pending event now, with the last vblank's count and time. */
 /* Keep event selection and transfer in one critical section. */
 void dcp_send_event_locked(struct apple_crtc *crtc, bool defer)
 {
@@ -505,9 +504,14 @@ static int dcp_hdmi_phy_set(struct apple_dcp *dcp, bool on)
 			else
 				dcp->xbar_selected = true;
 		}
+		if (!ret)
+			dcp->hdmi_release_failed = false;
 	} else {
+		int mux_ret = 0;
+
 		if (dcp->xbar && dcp->xbar_selected) {
-			mux_control_deselect(dcp->xbar);
+			mux_ret = mux_control_deselect(dcp->xbar);
+			/* Deselect drops the mux lock even if the operation failed. */
 			dcp->xbar_selected = false;
 		}
 		if (dcp->hdmi_phy_active) {
@@ -520,6 +524,9 @@ static int dcp_hdmi_phy_set(struct apple_dcp *dcp, bool on)
 				dev_warn(dcp->dev, "HDMI PHY disable failed: %d\n", ret);
 			dcp->hdmi_phy_active = false;
 		}
+		ret = ret ?: mux_ret;
+		if (ret)
+			dcp->hdmi_release_failed = true;
 	}
 
 	return ret;
@@ -539,6 +546,10 @@ static int dcp_dptx_connect(struct apple_dcp *dcp, u32 port)
 	dev_info(dcp->dev, "%s(port=%d)\n", __func__, port);
 
 	mutex_lock(&dcp->hpd_mutex);
+	if (dcp->tunnel_service) {
+		ret = -EBUSY;
+		goto out_unlock;
+	}
 	if (!dcp->dptxport[port].enabled) {
 		dev_warn(dcp->dev, "dcp_dptx_connect: dptx service for port %d not enabled\n", port);
 		ret = -ENODEV;
@@ -577,7 +588,7 @@ static int dcp_dptx_connect(struct apple_dcp *dcp, u32 port)
 
 	reinit_completion(&dcp->dptxport[port].linkcfg_completion);
 	dcp->dptxport[port].atcphy = dcp->phy;
-	if (dcp->fixed_dp || dcp->floating_port) {
+	if (dcp_typec_assigned(dcp)) {
 		union phy_configure_opts limits = {};
 
 		ret = phy_validate(dcp->phy, PHY_MODE_DP, 0, &limits);
@@ -673,19 +684,26 @@ static int dcp_dptx_disconnect(struct apple_dcp *dcp, u32 port)
 
 	dev_info(dcp->dev, "%s(port=%d)\n", __func__, port);
 
-	mutex_lock(&dcp->hpd_mutex);
+	guard(mutex)(&dcp->hpd_mutex);
+	/* A native disconnect must not race the tunnel's own withdrawal. */
+	if (dcp->tunnel_service)
+		return -EBUSY;
+
 	if (dcp->dptxport[port].enabled && dcp->dptxport[port].connected) {
 		ret = dptxport_release_display(dcp->dptxport[port].service);
 		if (!ret)
 			dcp->dptxport[port].connected = false;
 	}
 	if (dcp->hdmi_hpd && dcp->typec_mux) {
-		dcp_hdmi_phy_set(dcp, false);
+		int err = dcp_hdmi_phy_set(dcp, false);
+
+		ret = ret ?: err;
+		if (!ret)
+			dptxep_tunnel_idle(dcp);
 	} else if (dcp_typec_managed(dcp) && dcp->xbar && dcp->xbar_selected) {
 		mux_control_deselect(dcp->xbar);
 		dcp->xbar_selected = false;
 	}
-	mutex_unlock(&dcp->hpd_mutex);
 
 	return ret;
 }
@@ -857,38 +875,75 @@ static int dcp_typec_hpd_register(struct apple_dcp *dcp)
 	return devm_add_action_or_reset(dcp->dev, dcp_typec_hpd_unregister, dcp);
 }
 
+/* Caller holds the display lifecycle lock. */
+static void dcp_hdmi_update_locked(struct apple_dcp *dcp, int connected, bool restart)
+{
+	int ret;
+
+	if (connected < 0 || dcp->unbinding || dcp->crashed)
+		return;
+
+	/* The fixed output and the tunnel share a single transmitter. */
+	if (READ_ONCE(dcp->tunnel_service)) {
+		dcp->hdmi_hpd_deferred = connected;
+		return;
+	}
+	if (dcp_tunnel_active(dcp))
+		return;
+
+	if (!connected) {
+		/* Firmware reports native disconnect to DRM. */
+		dcp_retirement_unplug_locked(dcp);
+		dcp_typec_kick_waiters_locked();
+		return;
+	}
+
+	if (restart) {
+		ret = dcp_retirement_restart_locked(dcp);
+		if (ret) {
+			dev_err(dcp->dev, "Failed to restart retired engine on HDMI HPD: %d\n",
+				ret);
+			return;
+		}
+	}
+	dcp_dptx_connect(dcp, 0);
+}
+
+/* The tunnel has stopped scanout and released both mux and transmitter. */
+void dcp_tunnel_released_locked(struct apple_dcp *dcp)
+{
+	if (dcp->hdmi_hpd_deferred) {
+		dcp->hdmi_hpd_deferred = false;
+		/* HDMI is edge triggered. The sink may already be gone. */
+		if (gpiod_get_value_cansleep(dcp->hdmi_hpd) > 0) {
+			dcp_hdmi_update_locked(dcp, 1, false);
+			return;
+		}
+	}
+	dcp_retirement_unplug_locked(dcp);
+	dcp_typec_kick_waiters_locked();
+}
+
 static irqreturn_t dcp_dp2hdmi_hpd(int irq, void *data)
 {
 	struct apple_dcp *dcp = data;
-	bool connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
+	int connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
+	bool debounce = connected > 0;
 
-	/* do nothing on disconnect and trust that dcp detects it itself.
-	 * Parallel disconnect HPDs result drm disabling the CRTC even when it
-	 * should not.
-	 * The interrupt should be changed to rising but for now the disconnect
-	 * IRQs might be helpful for debugging.
-	 */
 	dev_info(dcp->dev, "DP2HDMI HPD irq, connected:%d\n", connected);
-
-	if (connected) {
+	if (debounce) {
+		WRITE_ONCE(dcp->hdmi_hpd_debouncing, true);
 		msleep(500);
-		connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
-		dev_info(dcp->dev, "DP2HDMI HPD irq, 500ms debounce: connected:%d\n", connected);
 	}
 
 	dcp_lifecycle_lock();
-	if (connected) {
-		int ret = dcp_retirement_restart_locked(dcp);
-
-		if (ret)
-			dev_err(dcp->dev, "Failed to restart retired engine on HDMI HPD: %d\n",
-				ret);
-		else
-			dcp_dptx_connect(dcp, 0);
-	} else {
-		dcp_retirement_unplug_locked(dcp);
-		dcp_typec_kick_waiters_locked();
+	if (debounce) {
+		connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
+		WRITE_ONCE(dcp->hdmi_hpd_debouncing, false);
 	}
+	dcp_hdmi_update_locked(dcp, connected, true);
+	if (debounce && READ_ONCE(dcp->tunnel_pending))
+		dptxep_tunnel_idle(dcp);
 	dcp_lifecycle_unlock();
 
 	return IRQ_HANDLED;
@@ -2143,6 +2198,10 @@ static void __maybe_unused dcp_sleep(struct apple_dcp *dcp)
 void dcp_poweron(struct platform_device *pdev)
 {
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
+
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+		dcp->crtc_active = true;
+
 	if (dcp->diag_idle_done) {
 		int ret = neo_diag_resume_one(dcp);
 
@@ -2164,7 +2223,7 @@ void dcp_poweron(struct platform_device *pdev)
 		return;
 	}
 
-	if (dcp->hdmi_hpd) {
+	if (dcp->hdmi_hpd && !dcp_tunnel_active(dcp)) {
 		bool connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
 		dev_info(dcp->dev, "%s: DP2HDMI HPD connected:%d\n", __func__, connected);
 
@@ -2181,6 +2240,10 @@ void dcp_poweron(struct platform_device *pdev)
 void dcp_poweroff(struct platform_device *pdev)
 {
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
+
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+		dcp->crtc_active = false;
+
 	if (dcp->diag_idle_done)
 		return;
 
@@ -2200,7 +2263,8 @@ void dcp_poweroff(struct platform_device *pdev)
 			 "keeping IOMFB alive across external connector disconnect\n");
 		dcp->hotplug_keepalive = true;
 		dcp->valid_mode = false;
-		if (dcp->hdmi_hpd && !gpiod_get_value_cansleep(dcp->hdmi_hpd))
+		if (dcp->hdmi_hpd && !dcp_tunnel_active(dcp) &&
+		    !gpiod_get_value_cansleep(dcp->hdmi_hpd))
 			dcp_dptx_disconnect(dcp, 0);
 		dcp_retirement_crtc_off(dcp);
 		return;
@@ -2221,7 +2285,7 @@ void dcp_poweroff(struct platform_device *pdev)
 			 idle_result);
 	}
 
-	if (dcp->hdmi_hpd) {
+	if (dcp->hdmi_hpd && !dcp_tunnel_active(dcp)) {
 		bool connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
 		if (!connected) {
 			disconnected_hpd_event(dcp);
@@ -2551,6 +2615,7 @@ static int dcp_comp_bind(struct device *dev, struct device *main, void *data)
 		dev_info(dev, "DCP index:%u dptx target phy: %u dptx die: %u\n",
 			 dcp->index, dcp->dptx_phy, dcp->dptx_die);
 	mutex_init(&dcp->hpd_mutex);
+	dptxep_init_tunnel(dcp);
 
 	if (!show_notch)
 		ret = of_property_read_u32(dev->of_node, "apple,notch-height",
@@ -2675,6 +2740,8 @@ int dcp_prepare_unbind(struct platform_device *pdev)
 	if (!dcp)
 		return 0;
 
+	/* Drain tunnel work before the DRM objects can be destroyed. */
+	dptxep_fini_tunnel(dcp);
 	ret = neo_diag_resume_one(dcp);
 	if (ret)
 		return ret;
@@ -2699,6 +2766,7 @@ static void dcp_comp_unbind(struct device *dev, struct device *main, void *data)
 	if (!dcp)
 		return;
 
+	dptxep_fini_tunnel(dcp);
 	dcp_retirement_stop(dcp);
 	dcp_typec_set_ready(dcp, false);
 	if (dcp->typec_hpd_mux) {
@@ -2780,6 +2848,8 @@ static void dcp_comp_unbind(struct device *dev, struct device *main, void *data)
 	if (dcp->dptxep) {
 		afk_shutdown(dcp->dptxep);
 		dcp->dptxep = NULL;
+		WRITE_ONCE(dcp->tunnel_service, NULL);
+		WRITE_ONCE(dcp->tunnel_port, NULL);
 	}
 
 	if (dcp->ibootep) {
@@ -2799,6 +2869,12 @@ static void dcp_comp_unbind(struct device *dev, struct device *main, void *data)
 
 	if (dcp->shmem && !dcp_retirement_is_retired(dcp))
 		iomfb_shutdown(dcp);
+
+	/* Unbind can bypass normal claim release. Wait for firmware shutdown. */
+	scoped_guard(mutex, &dcp->hpd_mutex) {
+		if (dptxep_release_route(dcp))
+			dev_warn(dev, "failed to disconnect tunneled display route\n");
+	}
 
 	if (dcp->piodma) {
 		dcp->iommu_dom = NULL;

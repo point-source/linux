@@ -176,16 +176,21 @@ static int fixed_dp_set(struct typec_mux_dev *mux, struct typec_mux_state *state
 static void floating_dp_kick_waiters_locked(struct apple_floating_dp *exclude)
 {
 	struct apple_floating_dp *port;
+	bool limited = false;
 
 	lockdep_assert_held(&display_lifecycle_lock);
 	if (display_sleeping)
 		return;
 	list_for_each_entry(port, &floating_ports, node) {
+		if (port->max_active_displays)
+			limited = true;
 		if (port == exclude)
 			continue;
 		if (!port->engine && READ_ONCE(port->hpd))
 			mod_delayed_work(system_dfl_wq, &port->work, 0);
 	}
+	if (limited)
+		dptxep_retry_pending_locked();
 }
 
 void dcp_typec_kick_waiters_locked(void)
@@ -734,6 +739,8 @@ static void floating_dp_unlist(struct apple_floating_dp *port)
 	guard(mutex)(&display_lifecycle_lock);
 	if (port->engine)
 		floating_dp_release_engine_locked(port);
+	else if (port->max_active_displays && !display_sleeping)
+		dptxep_retry_pending_locked();
 	list_del(&port->node);
 }
 

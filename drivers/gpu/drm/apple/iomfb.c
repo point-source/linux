@@ -772,15 +772,77 @@ void dcp_host_on_started(void *dcp_ptr, bool main_display,
 	complete(&dcp->start_done);
 }
 
+static bool dcp_set_connected(struct apple_dcp *dcp, bool connected)
+{
+	struct apple_connector *connector = dcp->connector;
+	bool changed;
+
+	lockdep_assert_held(&dcp->link_lock);
+	changed = connector && READ_ONCE(connector->connected) != connected;
+	if (!connected) {
+		WRITE_ONCE(dcp->sink_hdr10, false);
+		WRITE_ONCE(dcp->hdr10_active, false);
+	}
+	if (!connected || changed)
+		WRITE_ONCE(dcp->valid_mode, false);
+	if (changed)
+		WRITE_ONCE(connector->connected, connected);
+
+	return changed;
+}
+
+/*
+ * A modeset can mask the only low callback. Once the watched source
+ * has gone and withdrawal succeeded, no swap completion is guaranteed.
+ * Leave the route to the normal worker after scanout stops.
+ */
+void dcp_tunnel_disconnected(struct apple_dcp *dcp)
+{
+	bool notify;
+
+	lockdep_assert_held(&dcp->hpd_mutex);
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+		notify = dcp_set_connected(dcp, false);
+
+	dcp_drm_crtc_vblank_next(dcp->crtc);
+	if (notify)
+		schedule_work(&dcp->connector->hotplug_wq);
+}
+
 void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 {
 	struct apple_dcp *dcp = dcp_ptr;
-	struct apple_connector *connector = dcp->connector;
+	bool notify = false;
+	bool modesetting;
+	bool valid;
 
 	if (dcp->main_display || dcp_retirement_logically_off(dcp))
 		return;
 
-	if (dcp->during_modeset) {
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		struct dptx_port *port = READ_ONCE(dcp->tunnel_port);
+
+		/* Do not revive a lost route while the CRTC drains. */
+		if (connected && READ_ONCE(dcp->tunnel_retiring))
+			return;
+
+		if (port && !connected)
+			dptx_forget_idle_link(port);
+		modesetting = dcp->during_modeset;
+		if (dcp->tunnel_hpd == DCP_TUNNEL_HPD_RESUMING ||
+		    dcp->tunnel_hpd == DCP_TUNNEL_HPD_CONNECT_PENDING) {
+			/* A negative edge cancels any pending positive edge. */
+			if (modesetting && connected) {
+				WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_CONNECT_PENDING);
+				return;
+			}
+			WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);
+		}
+		valid = dcp->valid_mode;
+		if (!modesetting)
+			notify = dcp_set_connected(dcp, connected);
+	}
+	if (modesetting) {
 		dev_info(dcp->dev,
 			 "cb_hotplug() ignored during modeset connected:%llu\n",
 			 connected);
@@ -788,18 +850,14 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 	}
 
 	dev_info(dcp->dev, "cb_hotplug() connected:%llu, valid_mode:%d\n",
-		 connected, dcp->valid_mode);
+		 connected, valid);
 
 	if (!connected) {
-		dcp->valid_mode = false;
+		dcpavserv_disconnect(&dcp->dcpavserv);
 		dcp_drm_crtc_vblank_next(dcp->crtc);
 	}
-
-	if (connector && connector->connected != !!connected) {
-		connector->connected = !!connected;
-		dcp->valid_mode = false;
-		schedule_work(&connector->hotplug_wq);
-	}
+	if (notify)
+		schedule_work(&dcp->connector->hotplug_wq);
 }
 
 struct dcp_swap {
@@ -1019,17 +1077,35 @@ void dcp_host_set_mode_flags(void *dcp_ptr, s32 during_modeset, s32 valid_mode,
 			     s32 use_timestamps)
 {
 	struct apple_dcp *dcp = dcp_ptr;
+	bool notify = false;
 
-	if (during_modeset >= 0)
-		dcp->during_modeset = !!during_modeset;
-	if (valid_mode >= 0)
-		dcp->valid_mode = !!valid_mode;
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		if (during_modeset >= 0)
+			dcp->during_modeset = !!during_modeset;
+		if (valid_mode >= 0)
+			dcp->valid_mode = !!valid_mode;
+		if (!during_modeset &&
+		    (dcp->tunnel_hpd == DCP_TUNNEL_HPD_CONNECT_PENDING ||
+		     dcp->tunnel_hpd == DCP_TUNNEL_HPD_RESUMING)) {
+			if (dcp->tunnel_hpd == DCP_TUNNEL_HPD_CONNECT_PENDING && valid_mode == 1 &&
+			    !dcp->crashed && !dcp->unbinding && dcp->connector &&
+			    !dcp->connector->connected) {
+				dcp->connector->connected = true;
+				notify = true;
+			}
+			WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);
+		}
+	}
 	if (vrr_active >= 0)
 		dcp->vrr_active = !!vrr_active;
 	if (clear_present_ticks)
 		WRITE_ONCE(dcp->last_fw_present_ticks, 0);
 	if (use_timestamps >= 0)
 		dcp->use_timestamps = !!use_timestamps;
+	if (notify) {
+		dev_info(dcp->dev, "DP tunnel connected during resume modeset\n");
+		schedule_work(&dcp->connector->hotplug_wq);
+	}
 }
 
 void dcp_host_set_modeset_blank(void *dcp_ptr, u32 swap_id, bool valid)
@@ -1120,7 +1196,9 @@ void dcp_hotplug(struct work_struct *work)
 	dev_info(dcp->dev, "%s() connected:%d valid_mode:%d nr_modes:%u\n",
 		 __func__, connector->connected, dcp->valid_mode, READ_ONCE(dcp->nr_modes));
 
-	if (connector->connected) {
+	if (!connector->connected) {
+		dptxep_tunnel_idle(dcp);
+	} else {
 		/*
 		 * HPD clears valid_mode even on first connect. Only a connector
 		 * already assigned to a CRTC has a mode to recover. Check the
