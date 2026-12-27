@@ -9,6 +9,7 @@
  * power/modeset state machines live in `iomfb_engine.rs` and `iomfb_tables.rs`.
  */
 
+#include <kunit/visibility.h>
 #include <linux/align.h>
 #include <linux/backlight.h>
 #include <linux/bitfield.h>
@@ -26,9 +27,11 @@
 #include <linux/unaligned.h>
 
 #include <drm/drm_atomic.h>
+#include <linux/hdmi.h>
 #include <drm/drm_edid.h>
 #include <drm/drm_framebuffer.h>
 #include <drm/drm_modes.h>
+#include <drm/drm_modeset_lock.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_vblank.h>
 
@@ -161,7 +164,7 @@ void dcp_host_get_state(void *dcp_ptr, struct dcp_rs_host_state *out)
 	out->index = dcp->index;
 	out->connector_type = dcp->connector_type;
 	out->notch_height = dcp->notch_height;
-	out->nr_modes = dcp->nr_modes;
+	out->nr_modes = READ_ONCE(dcp->nr_modes);
 	out->brightness_nits = dcp->brightness.nits;
 	out->brightness_actual_nits = dcp->brightness.actual_nits;
 	out->brightness_dac = dcp->brightness.dac;
@@ -509,6 +512,8 @@ u8 dcp_host_prop_start(void *dcp_ptr, u32 len)
 		dev_warn(dcp->dev, "ignoring spurious transfer start\n");
 		return 0;
 	}
+	/* Pair with dptx_set_tunnel_port() before parsing any modes. */
+	dcp->chunks.tunnel_generation = smp_load_acquire(&dcp->tunnel_generation);
 	dcp->chunks.length = len;
 	dcp->chunks.data = devm_kzalloc(dcp->dev, len, GFP_KERNEL);
 	if (!dcp->chunks.data) {
@@ -534,6 +539,50 @@ u8 dcp_host_prop_chunk(void *dcp_ptr, const u8 *data, u32 offset, u32 len)
 	return 1;
 }
 
+static void dcp_filter_420_modes(struct apple_dcp *dcp);
+
+static void dcp_update_display_attributes(struct apple_dcp *dcp, int width_mm,
+					  int height_mm, bool hdr10)
+{
+	unsigned int i;
+
+	guard(mutex)(&dcp->modes_lock);
+	if (dcp->chunks.tunnel_generation != dcp->tunnel_generation)
+		return;
+
+	if (!width_mm || !height_mm) {
+		width_mm = dcp->panel.width_mm;
+		height_mm = dcp->panel.height_mm;
+	}
+
+	WRITE_ONCE(dcp->sink_hdr10, hdr10);
+	WRITE_ONCE(dcp->width_mm, width_mm);
+	WRITE_ONCE(dcp->height_mm, height_mm);
+
+	/* TimingElements may have arrived before DisplayAttributes. */
+	for (i = 0; i < dcp->nr_modes; i++) {
+		dcp->modes[i].mode.width_mm = width_mm;
+		dcp->modes[i].mode.height_mm = height_mm;
+	}
+}
+
+/* Take ownership even when the transfer belongs to a retired route. */
+VISIBLE_IF_KUNIT void dcp_replace_modes(struct apple_dcp *dcp,
+					struct dcp_display_mode *modes,
+					unsigned int count)
+{
+	guard(mutex)(&dcp->modes_lock);
+	if (dcp->chunks.tunnel_generation != dcp->tunnel_generation) {
+		kfree(modes);
+		return;
+	}
+
+	kfree(dcp->modes);
+	dcp->modes = modes;
+	WRITE_ONCE(dcp->nr_modes, count);
+	dcp_filter_420_modes(dcp);
+}
+
 u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
 {
 	struct apple_dcp *dcp = dcp_ptr;
@@ -547,30 +596,37 @@ u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
 	}
 
 	ret = parse(dcp, dcp->chunks.data, dcp->chunks.length, &ctx);
-	if (ret) {
+	if (!strcmp(key, "DisplayAttributes")) {
+		int width_mm = 0, height_mm = 0;
+		bool hdr10 = false;
+
+		if (!ret)
+			ret = parse_display_attributes(&ctx, &width_mm, &height_mm, &hdr10);
+		if (ret) {
+			dev_warn(dcp->dev, "failed to parse display attributes\n");
+			ok = 0;
+		}
+
+		dcp_update_display_attributes(dcp, width_mm, height_mm, hdr10);
+	} else if (ret) {
 		dev_warn(dcp->dev, "bad header on dcpav props\n");
 		ok = 0;
 	} else if (!strcmp(key, "TimingElements")) {
-		dcp->modes = enumerate_modes(&ctx, &dcp->nr_modes,
-					     dcp->width_mm, dcp->height_mm,
-					     dcp->notch_height);
-		if (IS_ERR(dcp->modes)) {
+		struct dcp_display_mode *modes;
+		unsigned int count;
+
+		modes = enumerate_modes(&ctx, &count, READ_ONCE(dcp->width_mm),
+					READ_ONCE(dcp->height_mm), dcp->notch_height);
+		if (IS_ERR(modes)) {
 			dev_warn(dcp->dev, "failed to parse modes\n");
-			dcp->modes = NULL;
-			dcp->nr_modes = 0;
+			modes = NULL;
+			count = 0;
 			ok = 0;
-		} else if (dcp->nr_modes == 0) {
+		} else if (!count) {
 			dev_warn(dcp->dev, "TimingElements without valid modes!\n");
 		}
-	} else if (!strcmp(key, "DisplayAttributes")) {
-		ret = parse_display_attributes(&ctx, &dcp->width_mm,
-					       &dcp->height_mm);
-		if (ret) {
-			dev_warn(dcp->dev, "failed to parse display attribs\n");
-			ok = 0;
-		} else {
-			dcp_set_dimensions(dcp);
-		}
+
+		dcp_replace_modes(dcp, modes, count);
 	}
 
 	/* move chunked data to connector to provide it via debugfs */
@@ -586,12 +642,13 @@ bool dcp_host_get_panel_dims(void *dcp_ptr, u32 *w_out, u32 *h_out)
 	struct device_node *fb;
 	u32 width = 0, height = 0;
 
-	if (dcp->modes && dcp->nr_modes == 1) {
-		*w_out = dcp->modes[0].mode.hdisplay;
-		*h_out = dcp->modes[0].mode.vdisplay;
-		dev_info(dcp->dev,
-			 "using the sole firmware-advertised panel timing\n");
-		return true;
+	scoped_guard(mutex, &dcp->modes_lock) {
+		if (dcp->nr_modes == 1) {
+			*w_out = dcp->modes[0].mode.hdisplay;
+			*h_out = dcp->modes[0].mode.vdisplay;
+			dev_info(dcp->dev, "using the sole firmware-advertised panel timing\n");
+			return true;
+		}
 	}
 	fb = of_find_compatible_node(NULL, NULL, "simple-framebuffer");
 	if (fb) {
@@ -694,7 +751,7 @@ void dcp_host_on_started(void *dcp_ptr, bool main_display,
 
 	connector = dcp->connector;
 	if (connector) {
-		connector->connected = dcp->nr_modes > 0;
+		connector->connected = READ_ONCE(dcp->nr_modes) > 0;
 		schedule_work(&connector->hotplug_wq);
 	}
 
@@ -942,6 +999,7 @@ void dcp_host_set_crashed(void *dcp_ptr)
 	dcp_drm_crtc_vblank(dcp->crtc);
 	if (!was_crashed && dcp->connector) {
 		dcp->connector->connected = 0;
+		dcpavserv_disconnect(&dcp->dcpavserv);
 		schedule_work(&dcp->connector->hotplug_wq);
 	}
 }
@@ -1042,24 +1100,30 @@ void dcp_host_log_rpc_err(void *dcp_ptr, u32 kind, u32 ctx, s32 tag, u32 a, u32 
 void dcp_hotplug(struct work_struct *work)
 {
 	struct apple_connector *connector;
+	struct drm_connector *base;
 	struct apple_dcp *dcp;
 
 	connector = container_of(work, struct apple_connector, hotplug_wq);
 
+	base = &connector->base;
 	dcp = platform_get_drvdata(connector->dcp);
 	dev_info(dcp->dev, "%s() connected:%d valid_mode:%d nr_modes:%u\n",
-		 __func__, connector->connected, dcp->valid_mode, dcp->nr_modes);
+		 __func__, connector->connected, dcp->valid_mode, READ_ONCE(dcp->nr_modes));
 
-	if (!connector->connected) {
-		drm_edid_free(connector->drm_edid);
-		connector->drm_edid = NULL;
+	if (connector->connected) {
+		/*
+		 * HPD clears valid_mode even on first connect. Only a connector
+		 * already assigned to a CRTC has a mode to recover. Check the
+		 * assignment and update link_status under the same lock as
+		 * drm_connector_set_link_status_property().
+		 */
+		drm_modeset_lock(&base->dev->mode_config.connection_mutex, NULL);
+		if (base->state && base->state->crtc && !READ_ONCE(dcp->valid_mode))
+			base->state->link_status = DRM_LINK_STATUS_BAD;
+		drm_modeset_unlock(&base->dev->mode_config.connection_mutex);
 	}
 
-	if (connector->base.state && !dcp->valid_mode && connector->connected)
-		drm_connector_set_link_status_property(&connector->base,
-						       DRM_MODE_LINK_STATUS_BAD);
-
-	drm_kms_helper_connector_hotplug_event(&connector->base);
+	drm_kms_helper_connector_hotplug_event(base);
 }
 
 static bool dcp_vrr_capable(struct apple_dcp *dcp)
@@ -1071,6 +1135,7 @@ static bool dcp_vrr_capable(struct apple_dcp *dcp)
 	    dcp->refresh_intervals.maximum <= dcp->refresh_intervals.minimum)
 		return false;
 
+	guard(mutex)(&dcp->modes_lock);
 	for (i = 0; i < dcp->nr_modes; i++)
 		if (dcp->modes[i].vrr)
 			return true;
@@ -1087,39 +1152,60 @@ static bool dcp_mode_clock_matches(int clock, int cea_clock)
 		abs(clock - fractional) <= 1 || abs(clock - integer) <= 1;
 }
 
-static bool dcp_mode_requires_420(struct drm_connector *connector,
-				  const struct drm_display_mode *mode)
+/*
+ * TimingElements may be replaced between DRM probes. Reapply the current
+ * sink's exclusions to every new table before a modeset can look it up.
+ * Only the probe owns display_info. Use the bitmap saved under modes_lock.
+ */
+static void dcp_filter_420_modes(struct apple_dcp *dcp)
 {
-	const struct drm_display_info *info = &connector->display_info;
+	struct apple_connector *conn = dcp->connector;
+	const u32 sync = DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NHSYNC |
+			 DRM_MODE_FLAG_PVSYNC | DRM_MODE_FLAG_NVSYNC;
 	unsigned long vic;
+	unsigned int i;
 
-	if (connector->ycbcr_420_allowed)
-		return false;
+	lockdep_assert_held(&dcp->modes_lock);
 
-	for_each_set_bit(vic, info->hdmi.y420_vdb_modes,
-			 sizeof(info->hdmi.y420_vdb_modes) * 8) {
+	/* A new EDID may lift a previous restriction. */
+	for (i = 0; i < dcp->nr_modes; i++)
+		if (dcp->modes[i].mode.status == MODE_NO_420)
+			dcp->modes[i].mode.status = MODE_OK;
+
+	if (!conn || !dcp->nr_modes || !READ_ONCE(dcp->dcpavserv.enabled) ||
+	    conn->edid_generation != atomic_read(&dcp->dcpavserv.generation))
+		return;
+
+	for_each_set_bit(vic, conn->y420_only, BITS_PER_TYPE(conn->y420_only)) {
 		struct drm_display_mode *cea;
-		struct drm_display_mode candidate = *mode;
-		u32 sync_flags = DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NHSYNC |
-				 DRM_MODE_FLAG_PVSYNC | DRM_MODE_FLAG_NVSYNC;
-		bool match;
 
-		cea = drm_display_mode_from_cea_vic(connector->dev, vic);
+		cea = drm_display_mode_from_cea_vic(conn->base.dev, vic);
 		if (!cea)
 			continue;
 
-		candidate.flags &= ~sync_flags;
-		candidate.flags |= cea->flags & sync_flags;
-		match = drm_mode_match(&candidate, cea,
-				       DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_FLAGS) &&
-			dcp_mode_clock_matches(mode->clock, cea->clock) &&
-			drm_mode_is_420_only(info, cea);
-		drm_mode_destroy(connector->dev, cea);
-		if (match)
-			return true;
-	}
+		for (i = 0; i < dcp->nr_modes; i++) {
+			struct drm_display_mode *mode = &dcp->modes[i].mode;
+			struct drm_display_mode candidate;
 
-	return false;
+			if (!dcp_mode_clock_matches(mode->clock, cea->clock))
+				continue;
+
+			candidate = *mode;
+			candidate.flags &= ~sync;
+			candidate.flags |= cea->flags & sync;
+			if (drm_mode_match(&candidate, cea,
+					   DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_FLAGS))
+				mode->status = MODE_NO_420;
+		}
+		drm_mode_destroy(conn->base.dev, cea);
+	}
+}
+
+static bool dcp_edid_current(struct apple_connector *connector, struct apple_dcp *dcp)
+{
+	return connector->base.edid_blob_ptr && READ_ONCE(dcp->nr_modes) &&
+	       READ_ONCE(dcp->dcpavserv.enabled) &&
+	       connector->edid_generation == atomic_read(&dcp->dcpavserv.generation);
 }
 
 int dcp_get_modes(struct drm_connector *connector)
@@ -1128,35 +1214,70 @@ int dcp_get_modes(struct drm_connector *connector)
 	struct platform_device *pdev = apple_connector->dcp;
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
 	struct drm_device *dev = connector->dev;
+	const struct hdr_static_metadata *hdr =
+		&connector->display_info.hdr_sink_metadata.hdmi_type1;
+	struct dcpavserv *av = &dcp->dcpavserv;
+	const struct drm_edid *edid = NULL;
 	struct drm_display_mode *mode;
+	u32 generation = 0;
+	bool fetch = false;
 	int i, count = 0;
 
 	drm_connector_set_vrr_capable_property(connector, dcp_vrr_capable(dcp));
 
-	if (dcp->nr_modes && dcp->dcpavserv.enabled &&
-	    !apple_connector->drm_edid) {
-		const struct drm_edid *edid;
+	/* Keep the firmware call outside modes_lock. DRM owns the cached EDID. */
+	if (READ_ONCE(dcp->nr_modes)) {
+		guard(spinlock_irqsave)(&av->lock);
 
-		edid = dcpavserv_copy_edid(dcp->dcpavserv.service);
-		if (IS_ERR_OR_NULL(edid)) {
-			dev_info(dcp->dev, "copy_edid failed: %pe\n", edid);
-		} else {
-			drm_edid_free(apple_connector->drm_edid);
-			apple_connector->drm_edid = edid;
+		av->probed = READ_ONCE(apple_connector->connected);
+		fetch = av->enabled && !dcp_edid_current(apple_connector, dcp);
+	}
+	if (fetch) {
+		edid = dcpavserv_copy_edid(av, &generation);
+		if (IS_ERR(edid)) {
+			dev_dbg(dcp->dev, "copy_edid failed: %pe\n", edid);
+			edid = NULL;
 		}
 	}
-	if (dcp->nr_modes && apple_connector->drm_edid)
-		drm_edid_connector_update(connector, apple_connector->drm_edid);
+
+	guard(mutex)(&dcp->modes_lock);
+	if (edid && dcp->nr_modes && generation == atomic_read(&av->generation)) {
+		if (drm_edid_connector_update(connector, edid)) {
+			drm_edid_connector_update(connector, NULL);
+		} else {
+			apple_connector->edid_generation = generation;
+			apple_connector->edid_has_size = connector->display_info.width_mm &&
+							 connector->display_info.height_mm;
+		}
+	}
+	drm_edid_free(edid);
+
+	if (connector->edid_blob_ptr && !dcp_edid_current(apple_connector, dcp))
+		drm_edid_connector_update(connector, NULL);
+
+	/* The commit tail must not follow an unlocked EDID blob. */
+	apple_connector->edid_hdr10 = connector->edid_blob_ptr &&
+		(hdr->eotf & BIT(HDMI_EOTF_SMPTE_ST2084)) &&
+		(hdr->metadata_type & BIT(HDMI_STATIC_METADATA_TYPE1));
+
+	if (connector->edid_blob_ptr && !connector->ycbcr_420_allowed)
+		bitmap_copy(apple_connector->y420_only, connector->display_info.hdmi.y420_vdb_modes,
+			    BITS_PER_TYPE(apple_connector->y420_only));
+	else
+		bitmap_zero(apple_connector->y420_only, BITS_PER_TYPE(apple_connector->y420_only));
+	dcp_filter_420_modes(dcp);
+
+	/* Publish the current size under the DRM probe lock. Prefer the EDID. */
+	if (!connector->edid_blob_ptr || !apple_connector->edid_has_size) {
+		connector->display_info.width_mm = dcp->width_mm;
+		connector->display_info.height_mm = dcp->height_mm;
+	}
 
 	for (i = 0; i < dcp->nr_modes; ++i) {
 		struct drm_display_mode *fw_mode = &dcp->modes[i].mode;
 
-		fw_mode->status = MODE_OK;
-		if (apple_connector->drm_edid &&
-		    dcp_mode_requires_420(connector, fw_mode)) {
-			fw_mode->status = MODE_NO_420;
+		if (fw_mode->status != MODE_OK)
 			continue;
-		}
 
 		mode = drm_mode_duplicate(dev, fw_mode);
 		if (!mode) {
@@ -1172,19 +1293,40 @@ int dcp_get_modes(struct drm_connector *connector)
 }
 
 static struct dcp_display_mode *lookup_mode(struct apple_dcp *dcp,
-				     const struct drm_display_mode *mode)
+					    const struct drm_display_mode *mode)
 {
+	struct dcp_display_mode *match = NULL;
+	u32 flags = DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NHSYNC |
+		    DRM_MODE_FLAG_PVSYNC | DRM_MODE_FLAG_NVSYNC |
+		    DRM_MODE_FLAG_INTERLACE;
+	bool ambiguous = false;
 	int i;
 
+	lockdep_assert_held(&dcp->modes_lock);
+
+	if (dcp_has_panel(dcp))
+		flags = 0;
+
 	for (i = 0; i < dcp->nr_modes; ++i) {
-		if (dcp->modes[i].mode.status == MODE_OK &&
-		    drm_mode_match(mode, &dcp->modes[i].mode,
-				   DRM_MODE_MATCH_TIMINGS |
-					   DRM_MODE_MATCH_CLOCK))
-			return &dcp->modes[i];
+		struct dcp_display_mode *candidate = &dcp->modes[i];
+
+		if (candidate->mode.status != MODE_OK ||
+		    ((mode->flags ^ candidate->mode.flags) & flags) ||
+		    !drm_mode_match(mode, &candidate->mode,
+				    DRM_MODE_MATCH_TIMINGS | DRM_MODE_MATCH_CLOCK))
+			continue;
+
+		/* Different kHz clocks can have the same period in picoseconds. */
+		if (mode->clock == candidate->mode.clock)
+			return candidate;
+
+		if (!match)
+			match = candidate;
+		else if (match->mode.clock != candidate->mode.clock)
+			ambiguous = true;
 	}
 
-	return NULL;
+	return ambiguous ? NULL : match;
 }
 
 static bool dcp_vrr_requested(struct apple_dcp *dcp,
@@ -1196,8 +1338,48 @@ static bool dcp_vrr_requested(struct apple_dcp *dcp,
 	    !dcp_vrr_capable(dcp))
 		return false;
 
+	guard(mutex)(&dcp->modes_lock);
 	mode = lookup_mode(dcp, &state->mode);
 	return mode && mode->vrr;
+}
+
+static unsigned int max_refresh;
+module_param(max_refresh, uint, 0644);
+MODULE_PARM_DESC(max_refresh, "Limit non-tunneled external refresh in Hz (0 = no limit)");
+
+static struct dptx_link dcp_tunnel_link(struct apple_dcp *dcp, const struct dptx_port *port,
+					bool allow_idle)
+{
+	struct apple_epic_service *service;
+	struct dptx_link link;
+
+	/* Only tables parsed with the unsafe and DSC exclusions are eligible. */
+	if (!port || port != READ_ONCE(dcp->tunnel_port))
+		return (struct dptx_link){};
+
+	guard(spinlock_irqsave)(&dcp->link_lock);
+	link = port->active_link;
+	service = READ_ONCE(dcp->tunnel_service);
+	if (!service || service != port->service || READ_ONCE(dcp->tunnel_retiring) ||
+	    !dptx_link_valid(dcp->tunnel_limit))
+		return (struct dptx_link){};
+
+	if (allow_idle && !link.rate && !link.lanes && !port->idle_pending &&
+	    dcp_tunnel_active(dcp))
+		link = port->idle_link;
+
+	if (link.rate > dcp->tunnel_limit.rate || link.lanes > dcp->tunnel_limit.lanes)
+		return (struct dptx_link){};
+
+	return link;
+}
+
+static struct dcp_color_mode *dcp_tunnel_color(struct apple_dcp *dcp,
+					       struct dcp_display_mode *mode, bool hdr)
+{
+	struct dptx_link link = dcp_tunnel_link(dcp, mode->tunnel_port, true);
+
+	return dcp_tunnel_link_color(mode, link, hdr);
 }
 
 enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
@@ -1206,8 +1388,30 @@ enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
 	struct apple_connector *apple_connector = to_apple_connector(connector);
 	struct platform_device *pdev = apple_connector->dcp;
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
+	struct dcp_display_mode *match;
 
-	return lookup_mode(dcp, mode) ? MODE_OK : MODE_BAD;
+	guard(mutex)(&dcp->modes_lock);
+	match = lookup_mode(dcp, mode);
+
+	if (!match)
+		return MODE_BAD;
+	if (match->tunnel_port || READ_ONCE(dcp->tunnel_port))
+		return dcp_tunnel_color(dcp, match, false) ? MODE_OK : MODE_CLOCK_HIGH;
+
+	if (max_refresh && !dcp_has_panel(dcp) &&
+	    drm_mode_vrefresh(mode) > max_refresh)
+		return MODE_CLOCK_HIGH;
+	return MODE_OK;
+}
+
+static bool dcp_hdr10_supported(struct apple_dcp *dcp, const struct dcp_display_mode *mode)
+{
+	struct apple_connector *connector = dcp->connector;
+
+	lockdep_assert_held(&dcp->modes_lock);
+	return mode->hdr10_rgb.score >= 0 && READ_ONCE(dcp->sink_hdr10) &&
+	       connector->edid_hdr10 && READ_ONCE(dcp->dcpavserv.enabled) &&
+	       connector->edid_generation == atomic_read(&dcp->dcpavserv.generation);
 }
 
 int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
@@ -1216,10 +1420,14 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	struct apple_crtc *apple_crtc = to_apple_crtc(crtc);
 	struct apple_dcp *dcp = platform_get_drvdata(apple_crtc->dcp);
 	struct drm_crtc_state *crtc_state;
-	struct dcp_display_mode *mode;
-	struct dcp_color_mode *cmode = NULL;
+	struct dcp_display_mode selected, *mode = &selected;
+	struct dcp_color_mode *cmode;
 	struct dcp_rs_modeset_snap snap = {};
-	bool modeset;
+	struct drm_connector_state *conn_state;
+	bool modeset, hdr10;
+	u64 tunnel_generation;
+	u32 color_id;
+	int ret = -EINVAL;
 
 	crtc_state = drm_atomic_get_new_crtc_state(commit, crtc);
 	if (!crtc_state)
@@ -1233,37 +1441,102 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	if (crtc_state->mode.hdisplay == 0 && crtc_state->mode.vdisplay == 0)
 		return 0;
 
-	mode = lookup_mode(dcp, &crtc_state->mode);
-	if (!mode) {
-		dev_err(dcp->dev, "no match for " DRM_MODE_FMT "\n",
-			DRM_MODE_ARG(&crtc_state->mode));
-		return -EIO;
+	hdr10 = false;
+	if (dcp->connector->base.colorspace_property) {
+		conn_state = drm_atomic_get_new_connector_state(commit, &dcp->connector->base);
+		hdr10 = conn_state ? !!conn_state->hdr_output_metadata : dcp->hdr10_active;
 	}
 
-	cmode = &mode->colors[0];
+	/* Firmware can send a replacement table while handling the modeset. */
+	scoped_guard(mutex, &dcp->modes_lock) {
+		struct dcp_display_mode *match = lookup_mode(dcp, &crtc_state->mode);
+
+		tunnel_generation = dcp->tunnel_generation;
+		if (!match) {
+			dev_err(dcp->dev, "no match for " DRM_MODE_FMT "\n",
+				DRM_MODE_ARG(&crtc_state->mode));
+			ret = -EIO;
+			goto failed;
+		}
+		if (hdr10 && !dcp_hdr10_supported(dcp, match))
+			goto failed;
+		selected = *match;
+	}
+
+	if (mode->tunnel_port || READ_ONCE(dcp->tunnel_port)) {
+		cmode = dcp_tunnel_color(dcp, mode, hdr10);
+		if (!cmode)
+			goto failed;
+	} else {
+		cmode = hdr10 ? &mode->hdr10_rgb : &mode->colors[0];
+	}
+	color_id = cmode->id;
+
 	dev_info(dcp->dev,
 		 "select_mode(color:%d timing:%d) " DRM_MODE_FMT "\n",
-		 cmode->id, mode->timing_mode_id,
+		 color_id, mode->timing_mode_id,
 		 DRM_MODE_ARG(&crtc_state->mode));
-	if (cmode)
-		dev_info(dcp->dev,
-			 "select_mode() color mode depth:%hhu format:%u colorimetry:%u eotf:%u range:%u vrr:%u\n",
-			 cmode->depth, cmode->format, cmode->colorimetry,
-			 cmode->eotf, cmode->range, mode->vrr);
+	dev_info(dcp->dev,
+		 "select_mode() color mode depth:%u format:%u colorimetry:%u eotf:%u range:%u vrr:%u\n",
+		 cmode->depth, cmode->format, cmode->colorimetry,
+		 cmode->eotf, cmode->range, mode->vrr);
+
+	/*
+	 * Keep the tunnel owner stable through the firmware call. The modes
+	 * lock must remain available to incoming TimingElements callbacks.
+	 */
+	if (mode->tunnel_port) {
+		mutex_lock(&dcp->hpd_mutex);
+		if (tunnel_generation != dcp->tunnel_generation) {
+			mutex_unlock(&dcp->hpd_mutex);
+			return -ENOLINK;
+		}
+	}
 
 	dcp->mode = (struct dcp_set_digital_out_mode_req){
-		.color_mode_id = cmode->id,
+		.color_mode_id = color_id,
 		.timing_mode_id = mode->timing_mode_id,
 	};
 	dcp->use_timestamps = mode->vrr;
 
-	snap.color_mode_id = cmode->id;
+	snap.color_mode_id = color_id;
 	snap.timing_mode_id = mode->timing_mode_id;
 	snap.bootstrap_color_mode_id = mode->bootstrap.id;
 	snap.has_bootstrap = mode->bootstrap.score >= 0;
 	snap.mode_vrr = mode->vrr;
 
-	return dcp_rs_iomfb_modeset(dcp->iomfb_rs, &snap);
+	ret = dcp_rs_iomfb_modeset(dcp->iomfb_rs, &snap);
+	if (!ret && mode->tunnel_port) {
+		struct dptx_link link;
+
+		/* The old budget can start a modeset but cannot confirm it. */
+		link = dcp_tunnel_link(dcp, mode->tunnel_port, false);
+		if (!dcp_link_fits(link, &mode->mode, cmode))
+			ret = -ENOLINK;
+	}
+	if (!ret)
+		dcp->hdr10_active = hdr10;
+	if (mode->tunnel_port)
+		mutex_unlock(&dcp->hpd_mutex);
+	if (!ret)
+		return 0;
+
+failed:
+	/* Atomic enable cannot return an error to userspace. */
+	if (!READ_ONCE(dcp->tunnel_port))
+		return ret;
+
+	guard(mutex)(&dcp->hpd_mutex);
+	if (!dcp->tunnel_port || tunnel_generation != dcp->tunnel_generation ||
+	    !dcp_tunnel_active(dcp) || !READ_ONCE(dcp->connector->connected))
+		return ret;
+
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		dptx_forget_idle_link(dcp->tunnel_port);
+		WRITE_ONCE(dcp->valid_mode, false);
+	}
+	schedule_work(&dcp->connector->hotplug_wq);
+	return ret;
 }
 
 bool dcp_crtc_mode_fixup(struct drm_crtc *crtc,
@@ -1274,6 +1547,7 @@ bool dcp_crtc_mode_fixup(struct drm_crtc *crtc,
 	struct platform_device *pdev = apple_crtc->dcp;
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
 
+	guard(mutex)(&dcp->modes_lock);
 	return lookup_mode(dcp, mode) != NULL;
 }
 

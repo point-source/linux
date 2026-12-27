@@ -767,19 +767,43 @@ struct dcp_display_mode *enumerate_modes(struct dcp_parse_ctx *handle,
 	return modes;
 }
 
+/* Some capability values are booleans, others are integer masks. */
+static bool display_capability(struct dcp_parse_ctx ctx)
+{
+	struct dcp_parse_ctx tmp = ctx;
+	bool supported;
+	s64 mask;
+
+	if (!parse_bool(&tmp, &supported))
+		return supported;
+
+	return !parse_int_bound(&ctx, &mask, 0, U32_MAX) && mask;
+}
+
 int parse_display_attributes(struct dcp_parse_ctx *handle, int *width_mm,
-			     int *height_mm)
+			     int *height_mm, bool *hdr10)
 {
 	int ret = 0;
 	struct iterator it;
 	s64 width_cm = 0, height_cm = 0;
+	bool pq = false, type1 = false;
+	bool bt2020 = false;
 
 	dcp_parse_foreach_in_dict(handle, it) {
 		char *key = parse_string(it.handle);
 
 		if (IS_ERR(key))
 			ret = PTR_ERR(key);
-		else if (!strcmp(key, "MaxHorizontalImageSize"))
+		else if (!strcmp(key, "SupportsPQEOTF")) {
+			pq = display_capability(*it.handle);
+			ret = skip(it.handle);
+		} else if (!strcmp(key, "SupportsHDRStaticMetadataType1")) {
+			type1 = display_capability(*it.handle);
+			ret = skip(it.handle);
+		} else if (!strcmp(key, "SupportsBT2020RGB")) {
+			bt2020 = display_capability(*it.handle);
+			ret = skip(it.handle);
+		} else if (!strcmp(key, "MaxHorizontalImageSize"))
 			ret = parse_int(it.handle, &width_cm);
 		else if (!strcmp(key, "MaxVerticalImageSize"))
 			ret = parse_int(it.handle, &height_cm);
@@ -792,6 +816,8 @@ int parse_display_attributes(struct dcp_parse_ctx *handle, int *width_mm,
 		if (ret)
 			return ret;
 	}
+
+	*hdr10 = pq && type1 && bt2020;
 
 	/* 1cm = 10mm */
 	*width_mm = 10 * width_cm;

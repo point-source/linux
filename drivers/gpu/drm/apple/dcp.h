@@ -17,6 +17,8 @@
 
 #if IS_ENABLED(CONFIG_KUNIT)
 void apple_crtc_atomic_begin(struct drm_crtc *crtc, struct drm_atomic_commit *commit);
+void dcp_replace_modes(struct apple_dcp *dcp, struct dcp_display_mode *modes,
+		       unsigned int count);
 #endif
 
 struct apple_crtc {
@@ -93,14 +95,16 @@ void apple_crtc_disable_vblank(struct drm_crtc *crtc);
 bool apple_crtc_get_vblank_timestamp(struct drm_crtc *crtc, int *max_error,
 				     ktime_t *vblank_time, bool in_vblank_irq);
 int dcp_get_modes(struct drm_connector *connector);
+int dcp_hdr10_atomic_check(struct drm_connector *connector,
+			   struct drm_atomic_commit *commit);
 enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
 				    const struct drm_display_mode *mode);
+bool dcp_crtc_can_restore(struct drm_crtc_state *cs, struct drm_atomic_commit *commit);
 int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 			    struct drm_atomic_commit *commit);
 bool dcp_crtc_mode_fixup(struct drm_crtc *crtc,
 			 const struct drm_display_mode *mode,
 			 struct drm_display_mode *adjusted_mode);
-void dcp_set_dimensions(struct apple_dcp *dcp);
 void dcp_send_message(struct apple_dcp *dcp, u8 endpoint, u64 message);
 
 int dcp_dptx_connect_oob(struct platform_device *pdev, u32 port);
@@ -125,6 +129,17 @@ void iomfb_recv_msg(struct apple_dcp *dcp, u64 message);
 
 int systemep_init(struct apple_dcp *dcp);
 int dptxep_init(struct apple_dcp *dcp);
+void dptxep_init_tunnel(struct apple_dcp *dcp);
+void dptxep_register_inputs(struct drm_device *drm);
+bool dptxep_tunnel_lost(struct platform_device *pdev);
+u64 dptxep_retained_claim(struct apple_dcp *dcp);
+void dptxep_resume_inputs(void);
+void dptxep_retry_pending_locked(void);
+void dptxep_unregister_inputs(struct drm_device *drm);
+void dptxep_tunnel_idle(struct apple_dcp *dcp);
+void dcp_tunnel_disconnected(struct apple_dcp *dcp);
+void dptxep_fini_tunnel(struct apple_dcp *dcp);
+int dptxep_release_route(struct apple_dcp *dcp);
 int ibootep_init(struct apple_dcp *dcp);
 int ibootep_set_surface(struct apple_dcp *dcp, dma_addr_t iova, u32 stride,
 			u32 width, u32 height, u32 drm_format);

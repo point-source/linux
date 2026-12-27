@@ -4,11 +4,11 @@
 #ifndef __APPLE_CONNECTOR_H__
 #define __APPLE_CONNECTOR_H__
 
+#include <linux/bitmap.h>
 #include <linux/workqueue.h>
 
 #include <drm/drm_atomic.h>
 #include "drm/drm_connector.h"
-#include "drm/drm_edid.h"
 
 struct apple_connector;
 
@@ -19,10 +19,13 @@ void dcp_hotplug(struct work_struct *work);
 struct apple_connector {
 	struct drm_connector base;
 	bool connected;
+	bool edid_has_size;
+	bool edid_hdr10;
+	DECLARE_BITMAP(y420_only, 256);
 
 	struct platform_device *dcp;
 
-	const struct drm_edid *drm_edid;
+	u32 edid_generation;
 
 	/* Workqueue for sending hotplug events to the associated device */
 	struct work_struct hotplug_wq;

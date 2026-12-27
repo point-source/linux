@@ -156,38 +156,6 @@ void dcp_drm_crtc_page_flip(struct apple_dcp *dcp, ktime_t present,
 	dcp_complete_swap(crtc, event_seq, false);
 }
 
-void dcp_set_dimensions(struct apple_dcp *dcp)
-{
-	int i;
-	int width_mm = dcp->width_mm;
-	int height_mm = dcp->height_mm;
-
-	if (width_mm == 0 || height_mm == 0) {
-		width_mm = dcp->panel.width_mm;
-		height_mm = dcp->panel.height_mm;
-	}
-
-	/* Set the connector info */
-	if (dcp->connector) {
-		struct drm_connector *connector = &dcp->connector->base;
-
-		mutex_lock(&connector->dev->mode_config.mutex);
-		connector->display_info.width_mm = width_mm;
-		connector->display_info.height_mm = height_mm;
-		mutex_unlock(&connector->dev->mode_config.mutex);
-	}
-
-	/*
-	 * Fix up any probed modes. Modes are created when parsing
-	 * TimingElements, dimensions are calculated when parsing
-	 * DisplayAttributes, and TimingElements may be sent first
-	 */
-	for (i = 0; i < dcp->nr_modes; ++i) {
-		dcp->modes[i].mode.width_mm = width_mm;
-		dcp->modes[i].mode.height_mm = height_mm;
-	}
-}
-
 bool dcp_has_panel(struct apple_dcp *dcp)
 {
 	return dcp->panel.width_mm > 0;
@@ -259,10 +227,14 @@ static void dcp_recv_msg(void *cookie, u8 endpoint, u64 message)
 			afk_receive_message(dcp->hdcpep, message);
 		return;
 	case DPAVSERV_ENDPOINT:
-		afk_receive_message(dcp->dcpavservep, message);
-		return;
 	case DPTX_ENDPOINT:
-		afk_receive_message(dcp->dptxep, message);
+		/* External firmware can use the old DPTX slot for DPAVSERV. */
+		if (!IS_ERR_OR_NULL(dcp->dcpavservep) &&
+		    dcp->dcpavservep->endpoint == endpoint)
+			afk_receive_message(dcp->dcpavservep, message);
+		else if (!IS_ERR_OR_NULL(dcp->dptxep) &&
+			 dcp->dptxep->endpoint == endpoint)
+			afk_receive_message(dcp->dptxep, message);
 		return;
 	default:
 		WARN(endpoint, "unknown DCP endpoint %hhu\n", endpoint);
@@ -279,8 +251,7 @@ static void dcp_rtk_crashed(void *cookie, const void *crashlog, size_t crashlog_
 	dev_err(dcp->dev, "DCP has crashed\n");
 	if (dcp->connector) {
 		dcp->connector->connected = 0;
-		drm_edid_free(dcp->connector->drm_edid);
-		dcp->connector->drm_edid = NULL;
+		dcpavserv_disconnect(&dcp->dcpavserv);
 		schedule_work(&dcp->connector->hotplug_wq);
 	}
 	complete(&dcp->start_done);
@@ -685,9 +656,12 @@ out_unlock:
 	return ret;
 }
 
-static void disconnected_hpd_event(struct apple_connector *con)
+static void disconnected_hpd_event(struct apple_dcp *dcp)
 {
+	struct apple_connector *con = dcp->connector;
+
 	if (con && con->connected) {
+		dcpavserv_disconnect(&dcp->dcpavserv);
 		con->connected = 0;
 		drm_kms_helper_connector_hotplug_event(&con->base);
 	}
@@ -750,7 +724,7 @@ int dcp_dptx_disconnect_oob(struct platform_device *pdev, u32 port)
 
 	ret = dcp_dptx_disconnect(dcp, port);
 
-	disconnected_hpd_event(dcp->connector);
+	disconnected_hpd_event(dcp);
 
 	return ret;
 }
@@ -759,7 +733,7 @@ void dcp_hotplug_mark_disconnected_oob(struct platform_device *pdev)
 {
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
 
-	disconnected_hpd_event(dcp->connector);
+	disconnected_hpd_event(dcp);
 }
 
 void dcp_av_disconnect_oob(struct platform_device *pdev)
@@ -2250,7 +2224,7 @@ void dcp_poweroff(struct platform_device *pdev)
 	if (dcp->hdmi_hpd) {
 		bool connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
 		if (!connected) {
-			disconnected_hpd_event(dcp->connector);
+			disconnected_hpd_event(dcp);
 			dcp_dptx_disconnect(dcp, 0);
 		}
 	}
@@ -2922,6 +2896,13 @@ err:
 	return ret;
 }
 
+static void dcp_free_modes(void *data)
+{
+	struct apple_dcp *dcp = data;
+
+	kfree(dcp->modes);
+}
+
 static int dcp_platform_probe(struct platform_device *pdev)
 {
 	enum dcp_firmware_version fw_compat;
@@ -2951,13 +2932,20 @@ static int dcp_platform_probe(struct platform_device *pdev)
 	dcp->fw_compat = fw_compat;
 	dcp->chip_profile = chip_profile;
 	dcp->dev = dev;
-	dcp->hw = *(struct apple_dcp_hw_data *)of_device_get_match_data(dev);
+	mutex_init(&dcp->modes_lock);
+	spin_lock_init(&dcp->dcpavserv.lock);
 	spin_lock_init(&dcp->link_lock);
+	dcp->hw = *(struct apple_dcp_hw_data *)of_device_get_match_data(dev);
 
 	platform_set_drvdata(pdev, dcp);
 	{
-		int ret = dcp_attach_power_domains(dcp);
+		int ret;
 
+		ret = devm_add_action_or_reset(dev, dcp_free_modes, dcp);
+		if (ret)
+			return ret;
+
+		ret = dcp_attach_power_domains(dcp);
 		if (ret)
 			return dev_err_probe(dev, ret, "Failed to attach display power domains\n");
 	}
@@ -3143,7 +3131,7 @@ static int dcp_platform_suspend(struct device *dev)
 
 	if (dcp->hdmi_hpd_irq) {
 		disable_irq(dcp->hdmi_hpd_irq);
-		disconnected_hpd_event(dcp->connector);
+		disconnected_hpd_event(dcp);
 		dcp_dptx_disconnect(dcp, 0);
 	}
 	/*
