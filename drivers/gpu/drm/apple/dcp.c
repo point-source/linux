@@ -123,15 +123,15 @@ void dcp_drm_crtc_vblank_next(struct apple_crtc *crtc)
 		return;
 
 	spin_lock_irqsave(&crtc->base.dev->event_lock, flags);
-	if (crtc->event && crtc->event_vblank_ref) {
-		/* The event takes over the vblank reference. */
-		drm_crtc_arm_vblank_event(&crtc->base, crtc->event);
+	if (crtc->event) {
+		if (crtc->event_vblank_ref)
+			drm_crtc_arm_vblank_event(&crtc->base, crtc->event);
+		else
+			drm_crtc_send_vblank_event(&crtc->base, crtc->event);
 		crtc->event = NULL;
 		crtc->event_vblank_ref = false;
 	}
 	spin_unlock_irqrestore(&crtc->base.dev->event_lock, flags);
-
-	dcp_drm_crtc_vblank(crtc);
 }
 
 /* A swap completed: update the vblank grid and retire the flip event. */
