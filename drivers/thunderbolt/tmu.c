@@ -450,7 +450,7 @@ int tb_switch_tmu_post_time(struct tb_switch *sw)
 	unsigned int post_local_time_offset, post_time_offset;
 	struct tb_switch *root_switch = sw->tb->root_switch;
 	u64 hi, mid, lo, local_time, post_time;
-	int i, ret, retries = 100;
+	int i, ret, err, retries = 100;
 	u32 gm_local_time[3];
 
 	if (!tb_route(sw))
@@ -533,8 +533,8 @@ int tb_switch_tmu_post_time(struct tb_switch *sw)
 	tb_sw_dbg(sw, "TMU: updated local time to %#llx\n", local_time);
 
 out:
-	tb_switch_tmu_set_time_disruption(sw, false);
-	return ret;
+	err = tb_switch_tmu_set_time_disruption(sw, false);
+	return ret ?: err;
 }
 
 static int disable_enhanced(struct tb_port *up, struct tb_port *down)
@@ -949,7 +949,7 @@ out:
  */
 int tb_switch_tmu_enable(struct tb_switch *sw)
 {
-	int ret;
+	int ret, err;
 
 	if (tb_switch_tmu_is_enabled(sw))
 		return 0;
@@ -1014,7 +1014,8 @@ int tb_switch_tmu_enable(struct tb_switch *sw)
 		tb_sw_dbg(sw, "TMU: mode set to: %s\n", tmu_mode_name(sw->tmu.mode));
 	}
 
-	return tb_switch_tmu_set_time_disruption(sw, false);
+	err = tb_switch_tmu_set_time_disruption(sw, false);
+	return ret ?: err;
 }
 
 /**
