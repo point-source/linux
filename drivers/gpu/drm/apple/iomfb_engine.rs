@@ -1471,15 +1471,15 @@ impl IomfbEngine {
                     self.push_swap_start(Continuation::SwapStartForFlush);
                 } else {
                     // SAFETY: Fake vblank when disconnected so atomic commit does not hang.
-                    unsafe { dcp_host_crtc_vblank(self.host) };
+                    unsafe { dcp_host_skip_swap(self.host, false) };
                 }
             }
             Continuation::SwapStartForFlush => {
                 let (swap_id, _ret) = self.parse_swap_start_id(out);
                 let off = self.swap_id_offset;
                 self.swap_buf[off..off + 4].copy_from_slice(&swap_id.to_le_bytes());
-                // SAFETY: Trace swap submit.
-                unsafe { dcp_host_trace_swap_submit(self.host, swap_id) };
+                // SAFETY: Bind this flush to the returned swap ID before submission.
+                unsafe { dcp_host_on_swap_start(self.host, swap_id) };
                 let len = self.swap_buf_len;
                 let resp_len = self.swap_submit_resp_len();
                 let mut tmp_len = len;
@@ -2240,14 +2240,14 @@ impl IomfbEngine {
     pub fn flush(&mut self, snap: &FlushSnapshot) {
         if self.channels[ContextId::Cmd.idx()].is_busy() {
             self.warned_busy = true;
-            unsafe { dcp_host_schedule_vblank(self.host) };
+            unsafe { dcp_host_skip_swap(self.host, true) };
             return;
         }
         self.warned_busy = false;
 
         let st = self.host_state();
         if !self.encode_flush_swap(&st, snap) {
-            unsafe { dcp_host_schedule_vblank(self.host) };
+            unsafe { dcp_host_skip_swap(self.host, true) };
             return;
         }
 
@@ -2279,7 +2279,7 @@ impl IomfbEngine {
             self.push_swap_start(Continuation::SwapStartForFlush);
         } else {
             // SAFETY: Fake vblank when disconnected so atomic commit does not hang.
-            unsafe { dcp_host_crtc_vblank(self.host) };
+            unsafe { dcp_host_skip_swap(self.host, false) };
         }
     }
 

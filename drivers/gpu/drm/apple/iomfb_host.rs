@@ -201,8 +201,7 @@ extern "C" {
         check_neo_blank: bool,
     );
     pub fn dcp_host_on_swap_submitted(dcp: *mut c_void, ret_status: u32, is_clear: bool);
-    pub fn dcp_host_schedule_vblank(dcp: *mut c_void);
-    pub fn dcp_host_crtc_vblank(dcp: *mut c_void);
+    pub fn dcp_host_skip_swap(dcp: *mut c_void, defer: bool);
     pub fn dcp_host_set_crashed(dcp: *mut c_void);
     pub fn dcp_host_set_mode_flags(
         dcp: *mut c_void,
@@ -223,7 +222,7 @@ extern "C" {
         depth: u8,
     );
     pub fn dcp_host_trace_cb(dcp: *mut c_void, tag: c_int, name: *const c_char);
-    pub fn dcp_host_trace_swap_submit(dcp: *mut c_void, swap_id: u32);
+    pub fn dcp_host_on_swap_start(dcp: *mut c_void, swap_id: u32);
     pub fn dcp_host_trace_swap_intent(dcp: *mut c_void, swap_id: u32, w: u32, h: u32);
     pub fn dcp_host_trace_abort_swap(dcp: *mut c_void, swap_id: u32);
     pub fn dcp_host_log_rpc_err(dcp: *mut c_void, kind: u32, ctx: u32, tag: i32, a: u32, b: u32);
