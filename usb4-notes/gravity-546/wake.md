@@ -89,6 +89,39 @@ prepared source saw a single loss and stale IDs were rejected. These
 tests cover delivery and ownership. They do not exercise the physical
 clock or the receiver.
 
+Two additional guest runs combined the Apple display worker, DRM
+suspend and resume helpers, the display PM notifier and the USB4
+source registry. The platform and controller replies were simulated.
+Both connection manager versions passed eight scenarios of two cycles
+each. A replacement could arrive before saving the display, before or
+after DRM restore, or after the PM notifier. Only the latest waiting
+offer was used. An unchanged source remained in place across an
+aborted sleep. With no offer, the panel returned alone. A later offer
+could still restore the second output.
+
+## A timeout can change the next input
+
+The router advertises two DP inputs. On this platform the driver can
+supply a source clock only for the first. In nine earlier Linux records
+the first input timed out. The connection manager then chose the second
+input for the available output. Allocation failed in each case. These
+records show the choice of input. They do not identify the cause of
+either failure.
+
+A driver that declines the second input after activation is too late
+to prevent resource allocation. Let the host exclude an unsupported
+input before creating a tunnel. This restriction applies only when the
+Apple source clock path is enabled. Ordinary host inputs, downstream
+sources and tunnels discovered at startup keep their existing behavior.
+
+A separate arm64 guest ran the Linux pairing loop with simulated
+adapters and allocation results. In eight of eleven scenarios it
+previously chose or tried the second input. This included a recovered
+first input appearing later in the resource list. All eleven passed
+after filtering. The other three covered a downstream source, an
+unrestricted host and the Apple driver with the opt-in disabled.
+These tests do not establish physical dock recovery.
+
 ## What the driver can do
 
 Use the last hotplug callback during the first modeset of a retained

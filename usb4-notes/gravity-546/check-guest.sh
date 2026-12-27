@@ -19,7 +19,7 @@ BEGIN {
 	expected["apple-dcp-typec"] = 2
 	expected["apple-dcp-color"] = 6
 	expected["apple-dcp-resume"] = 57
-	expected["thunderbolt"] = 58
+	expected["thunderbolt"] = 59
 	expected["apple-display-crossbar"] = 4
 }
 { sub(/\r$/, "") }
