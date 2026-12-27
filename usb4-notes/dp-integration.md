@@ -3691,8 +3691,7 @@ started 71.171 ms after the driver requested HPD low. The confirmed
 withdrawal path ran at 84.609 ms. There was only one hotplug worker
 invocation. The external CRTC disable began 2844.989 ms after that
 worker started. The mux was released 8.676 ms after disable began,
-following the hardware completion notification. The interval before
-disable needs separate attribution.
+following the hardware completion notification.
 
 This was an ordinary removal. The display callback arrived before
 withdrawal completed and the delayed flip worker did not run. The
@@ -3700,3 +3699,26 @@ test checks that a delivered low still works and does not produce
 two notifications. The missing callback and stalled flip seen on
 system wake remain to be tested on hardware. A full router removal
 also differs from losing only DP OUT behind a live router.
+
+### For Humans — disconnect timing across ten more boots
+
+Builds 41 through 49 and 54 recorded both the disconnected hotplug
+worker and the external CRTC disable on the monotonic trace clock.
+The delay varied from 2.837 to 3.723 s. On build 54 the DRM helper
+reported 55 hardware completions during this interval. The longest
+gap, including the endpoints, was 133 ms. These calls cover the whole
+device and do not prove that a particular flip completed.
+
+Applying the [Mutter disconnect policy][disconnect-policy] and
+[GLib rounding][timer] from the build 40 analysis to each worker
+entry put all ten disables 18.8 to 23.2 ms after the predicted
+deadline. The median was 21.4 ms. These are function entries.
+Earlier journal estimates include the delay to log receipt.
+
+The prediction assumes the same timer alignment across sessions,
+prompt handling and no renewal. In the closest case the desktop
+had 66.4 ms from worker entry to start the timer before rounding
+would add a second. These traces did not include connector queries.
+The result supports keeping a replacement offer pending through the
+old disabling commit without assuming a fixed desktop delay. It
+does not establish why the USB4 path disappeared during wake.
