@@ -831,9 +831,11 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 		modesetting = dcp->during_modeset;
 		if (dcp->tunnel_hpd == DCP_TUNNEL_HPD_RESUMING ||
 		    dcp->tunnel_hpd == DCP_TUNNEL_HPD_CONNECT_PENDING) {
-			/* A negative edge cancels any pending positive edge. */
-			if (modesetting && connected) {
-				WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_CONNECT_PENDING);
+			/* A low cancels a pending high, but a later high can still win. */
+			if (modesetting) {
+				WRITE_ONCE(dcp->tunnel_hpd, connected ?
+					   DCP_TUNNEL_HPD_CONNECT_PENDING :
+					   DCP_TUNNEL_HPD_RESUMING);
 				return;
 			}
 			WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);

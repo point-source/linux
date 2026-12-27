@@ -737,6 +737,52 @@ static void dcp_resume_active_loss(struct kunit *test)
 	check_restore(test, false);
 }
 
+/* Apply a reconnect only once, after a successful restore. */
+static void dcp_resume_hotplug_order(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct apple_dcp *dcp = &out->dcp;
+	static const struct {
+		const char *edges;
+		bool success;
+		bool connected;
+	} cases[] = {
+		{ "1", true, true },
+		{ "11", true, true },
+		{ "10", true, false },
+		{ "01", true, true },
+		{ "101", true, true },
+		{ "1", false, false },
+		{ "01", false, false },
+	};
+	unsigned int i;
+
+	INIT_WORK(&out->connector.hotplug_wq, count_probes);
+	for (i = 0; i < ARRAY_SIZE(cases); i++) {
+		const char *edges = cases[i].edges;
+		const char *edge;
+
+		out->connector.connected = false;
+		out->probes = 0;
+		dcp->tunnel_hpd = DCP_TUNNEL_HPD_RESUMING;
+		dcp_host_set_mode_flags(dcp, 1, -1, -1, false, -1);
+		for (edge = edges; *edge; edge++)
+			dcp_host_on_hotplug(dcp, *edge == '1');
+		flush_work(&out->connector.hotplug_wq);
+		KUNIT_EXPECT_FALSE(test, out->connector.connected);
+		KUNIT_EXPECT_EQ(test, out->probes, 0);
+
+		dcp_host_set_mode_flags(dcp, 0, cases[i].success, -1, false, -1);
+		flush_work(&out->connector.hotplug_wq);
+		KUNIT_EXPECT_EQ_MSG(test, out->connector.connected, cases[i].connected,
+				    "resume hotplug sequence %s", edges);
+		KUNIT_EXPECT_EQ_MSG(test, out->probes, (unsigned int)cases[i].connected,
+				    "resume hotplug sequence %s", edges);
+		KUNIT_EXPECT_EQ(test, dcp->tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);
+	}
+}
+
 static void dcp_resume_unplug(struct kunit *test)
 {
 	struct test_display *display = test->priv;
@@ -947,6 +993,7 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_deactivated),
 	KUNIT_CASE(dcp_resume_active_loss),
 	KUNIT_CASE(dcp_resume_unplug),
+	KUNIT_CASE(dcp_resume_hotplug_order),
 	KUNIT_CASE(dcp_loss_after_masked_low),
 	KUNIT_CASE(dcp_loss_after_reported_low),
 	KUNIT_CASE(dcp_resume_reallocated),
