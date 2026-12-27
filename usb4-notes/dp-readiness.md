@@ -24,7 +24,7 @@ path on one machine. It cannot qualify the rest of a distribution kernel.
   recover when that happens.
 
 See the [hardware and guest record](dp-integration.md). The public
-driver at 9cb32a626961 and host at eb41f98ad7ae pass the 113 cases
+driver at 3e40b256afa9 and host at eb41f98ad7ae pass the 113 cases
 in the [arm64 guest](tools/test-display-stack.sh). They also link
 with modules enabled and Apple DRM built in, without KUnit. The
 display directory passes a W=1 rebuild. The withdrawal fix has
@@ -54,9 +54,11 @@ separate.
 ## Requirements for enabling by default
 
 1. Discover the route and its capabilities from the platform and the
-   active path. Document each required platform limit. Remove test
-   stores, unexplained setup arguments and reliance on a temporary
-   offer window. Preserve normal USB4 authorization policy.
+   active path. Document each required platform limit. The display
+   series has dropped its manual tunnel interface. The host still
+   needs to shed its test controls and the temporary offer window.
+   Explain or replace the remaining setup arguments. Preserve normal
+   USB4 authorization policy.
 2. Make startup, replacement and failure handling work through the
    kernel and standard desktop APIs. Bound negotiation, cancel stale
    work, balance power references and fail safely when a route is busy.

@@ -3722,3 +3722,31 @@ would add a second. These traces did not include connector queries.
 The result supports keeping a replacement offer pending through the
 old disabling commit without assuming a fixed desktop delay. It
 does not establish why the USB4 path disappeared during wake.
+
+### For Humans — automatic display ownership without manual lab commands
+
+The display series through 3e40b256afa9 accepts tunnel requests
+from the USB4 listener. It drops the manual command and status file,
+the legacy board-specific wake path and the HPD, rate and RGB8
+overrides. Normal 8-bit RGB selection still uses the SDR candidates.
+The host remains opt-in. The opaque setup arguments, host restrictions
+and the original platform PHY diagnostic are still present.
+
+A display claim now has a per-output sequence independent of the
+source ID. A suspend can interrupt the interval between claim and
+preparation. A new claim for that source must reject delayed cleanup
+from the earlier one. Release still waits for hardware completion.
+
+The [guest script](tools/test-display-stack.sh) pairs this revision
+with host eb41f98ad7ae and checks the linked image for the listener
+and the absence of the retired controls. All 113 cases passed on
+arm64 under KASAN and lockdep. A separate local fixture exercised
+15 cross-driver cases, including release before preparation, a stale
+release, the last valid claim and exhaustion. It uses simulated
+GPIO, transport and display replies. Its additional test-only stack
+warning is confined to the fixture.
+
+The paired tree linked an arm64 Image with modules enabled and
+KUnit off. The standalone display directory also built with USB4
+off. The private hardware kernel is unchanged. The earlier hardware
+observations do not test this cleanup.
