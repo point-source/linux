@@ -754,15 +754,13 @@ int tb_dp_usb3_budget(const struct tb_port *in, const struct tb_port *out,
 	return min(consumed, remaining);
 }
 
-static u32 tb_dp_preferred_min_rate(const struct tb_port *in, u32 out_cap)
+static u32 tb_dp_preferred_min_rate(const struct tb_port *in)
 {
 	struct tb *tb = in->sw->tb;
 	struct tb_nhi *nhi = tb->nhi;
 
 	/* Only the local transmitter participates in host preparation. */
 	if (in->sw != tb->root_switch || !nhi->ops || !nhi->ops->dp_preferred_min_rate)
-		return 0;
-	if (tb_dp_is_uhbr_rate(tb_dp_cap_get_rate_ext(out_cap)))
 		return 0;
 
 	/*
@@ -791,7 +789,7 @@ int tb_dp_reduce_bandwidth(const struct tb_port *in, int max_bw, u32 in_cap, u32
 	};
 	u32 max_lanes = min(tb_dp_cap_get_lanes(in_cap), tb_dp_cap_get_lanes(*out_cap));
 	u32 max_rate = min(tb_dp_cap_get_rate(in_cap), tb_dp_cap_get_rate(*out_cap));
-	u32 min_rate = tb_dp_preferred_min_rate(in, *out_cap);
+	u32 min_rate = tb_dp_preferred_min_rate(in);
 	const u32 *best = NULL;
 	unsigned int i;
 
