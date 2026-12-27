@@ -158,6 +158,37 @@ result. These observations validate rejection of the failed attempt
 on one private build. The preparation failure still precedes the
 modeset and its cause remains open.
 
+## Separate atomic link status from video recovery
+
+Fourteen extra guest cases exercised the DRM atomic property setter,
+commit tail and display driver with simulated controller callbacks.
+Each case started with a failed ordinary enable and a bad link.
+The panel stayed active with good status. Both SDR and RGB10 PQ
+produced the following results.
+
+| Next request | Mode attempted | Frame submitted | Final link status |
+| --- | --- | --- | --- |
+| Retain assignment and omit reset | No | No | Bad |
+| Retain assignment and request Good | Yes | Yes | Good |
+| Release and reassign without reset | Yes | Yes | Bad |
+| Release and reassign with reset | Yes | Yes | Good |
+
+The table assumes the next mode succeeds if attempted. A final low
+on any of the three retries withheld the frame, reported hotplug
+and left the link bad. A test-only reset left the live property
+unchanged. Resetting the assigned connector without allowing a
+modeset returned `-EINVAL`. The replacement cases modeled a new
+claim after disconnect. They used the same connector object.
+
+A separate offline check built atomic requests using upstream
+Mutter 50.7. Its native backend assigned the connector without
+requesting Good. A local change added that property when enabling
+a connector observed Bad. Twelve synthetic request cases per
+version covered missing properties, enum mapping, mixed outputs,
+disable and request errors. This checks the contents of a scheduled
+modeset. It cannot establish when a desktop will schedule one.
+The change was never installed on the machine used for the trace.
+
 ## When a replacement needs a new offer
 
 Two long sleeps on one private build show why it helps to separate
@@ -373,20 +404,16 @@ The earlier link preparation error is a separate condition.
 
 ## Next comparison
 
-The longest matching display-only control lasted under 11 seconds.
-Only one captured a completed change to zero rate and zero lanes.
-That happened 10.090 s after disable, leaving only 0.592 s before
-re-enable. The Linux handler accepted the HBR3 rate 8.90 ms after
-re-enable. Change completion followed at 19.35 ms, the final four-lane
-response at 21.53 ms and timing selection at 82.36 ms. The completion
-callback alone would have missed the last lane update. Measure idle
-time from the completed zero pair and check both responses on return.
-A successful host handler cannot prove what reached the display.
+The long awake controls above reproduced the preparation failure
+without host suspend. The difference from the short control appears
+after the rate and lane replies and before mode selection. Changing
+the requested refresh cannot explain the first failure.
 
-A long display-only blank with the host awake would help distinguish
-display inactivity from a system sleep effect. Preserve the mode,
-monitor, cable and USB4 route. Correlate display power, transmitter
-requests, controller callbacks, the result accepted by DRM and any
-DP OUT change. Count a new claim as replacement, even when it uses
-the same router. Verify the picture independently of link and mode
-status.
+Compare a working source on the same display and cable. Match
+timing, color and compression, and measure inactivity after a
+completed change to zero rate and lanes. Compare the first AUX
+request and response, sink power state, training and link status
+with the order of clock restart, preparation, hotplug and mode
+completion. Record any ownership change. Linux has no direct AUX
+transaction log on this route. Successful transmitter callbacks
+alone cannot show whether the receiver answered.
