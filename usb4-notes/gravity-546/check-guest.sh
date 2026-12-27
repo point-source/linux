@@ -22,6 +22,6 @@ check_suite apple-dcp-scanout 9
 check_suite apple-dcp-vblank 14
 check_suite apple-dcp-typec 2
 check_suite apple-dcp-color 5
-check_suite apple-dcp-resume 43
+check_suite apple-dcp-resume 45
 check_suite thunderbolt 58
 check_suite apple-display-crossbar 4

@@ -53,6 +53,31 @@ link, left the panel active and drained the flip without a frame.
 Reassertion, a single high, no change and a normal modeset remained
 usable. These tests leave the physical cause open.
 
+## A mode can change while the command is pending
+
+A display can still have enough bandwidth after the controller has
+removed the selected timing or color. Check the current table after
+the mode request returns. Require the same timing, color identifier,
+format, depth, range, colorimetry and transfer function. A different
+preference or score alone leaves the programmed pair usable. For PQ,
+check the current display attributes and the EDID generation again.
+
+Two in-tree tests cover SDR and HDR confirmation. In a separate guest,
+a simulated controller supplied updates during an atomic retry from
+bad link status. The earlier code submitted a frame in nine cases
+where the data had changed. These included an empty timing table,
+a reused color identifier with different depth, a new display
+service and loss of PQ support. All 24 retry and update cases passed
+after the fix. A reduced two-lane HBR link still carried the 1080p60
+RGB8 control. At a 148.5 MHz pixel clock, RGB8 needs 3.564 Gbit/s
+and RGB10 needs 4.455 Gbit/s before margin. Two HBR lanes provide
+4.32 Gbit/s after 8b/10b encoding. Only the RGB8 mode fits.
+
+The extra guest cases use an instrumented command boundary. They are
+separate from the published test count. They establish a software
+failure mode. We have no evidence of these replacements during the
+physical wake failures.
+
 ## Next comparison
 
 The longest matching display-only control lasted under 11 seconds.

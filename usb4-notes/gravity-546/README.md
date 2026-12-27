@@ -1,7 +1,10 @@
 # For Humans — USB4 DisplayPort on Gravity 546
 
 This experimental integration series starts at Gravity 7c954ab42ec3.
-The Thunderbolt sources match the maintainer's 270 topic at bfaa5a2ac960.
+The 160 USB, 170 ATC, 260 SPMI Type-C and 270 Thunderbolt topics in
+its history match the maintainer's four WIP source trees. The ATC
+commits have different IDs and identical trees. The Thunderbolt
+sources match the 270 topic at bfaa5a2ac960.
 The display sources start with the 200 topic at b60601d094ba, including
 its vblank timer. The three independent topics on this fork are
 `usb4/path-reuse`, `usb4/dp-adapters` and `usb4/dcp-scanout`. Their
@@ -29,7 +32,8 @@ changes are already included here.
 5. The display driver invalidates stale EDID and timing data on route
    changes, tracks completed swaps by ID and holds scanout per surface.
    It can drop an unusable external mode from a saved atomic state
-   while restoring the panel.
+   while restoring the panel. After a modeset it checks that the
+   requested timing and color still exist and fit the accepted link.
 
 ## Reproduce the guest run
 
@@ -45,7 +49,7 @@ From the repository root as an ordinary user, run
 bash usb4-notes/gravity-546/test-guest.sh
 ```
 
-The script exports the tree at commit 87f31fb59eed to a fresh directory
+The script exports the tree at commit 614cd11cf8b2 to a fresh directory
 and keeps the directory for inspection. The command prints its location.
 `JOBS` controls parallelism and `TMPDIR` chooses scratch storage. The
 guest has no disks, network or device passthrough. It uses KASAN and
@@ -63,14 +67,17 @@ configuration.
 | DCP vblank | 14 | Event ownership, late callbacks and skipped frames |
 | DCP Type-C | 2 | Lane assignment and shared engines |
 | DCP color | 5 | Payload choice, link encodings and HDR metadata |
-| DCP resume | 43 | Saved modes, late timings, withdrawal and teardown |
+| DCP resume | 45 | Restore, table changes, withdrawal and teardown |
 
-All 138 cases passed in clean 4 KiB and 16 KiB builds. Separate builds
-passed 95 cases with system sleep disabled and 80 with USB4 disabled.
+All 140 cases passed in clean 4 KiB and 16 KiB builds. Separate builds
+passed 95 cases with system sleep disabled and 82 with USB4 disabled.
 Runtime power management remained enabled. The 16 KiB configurations
 linked with Apple DRM built in and USB4 either built in or modular.
 GCC also compiled the changed drivers and board tree with a Gravity
-546 configuration adapted by olddefconfig.
+546 configuration adapted by olddefconfig. The board emitted the same
+18 device tree warnings at W=1 as the original 546 source. The three
+Thunderbolt test stack warnings in the KASAN builds also occur in
+the original tests.
 
 Building Apple DRM as a module failed at modpost on both the original
 546 revision and the integration tree. Both builds lacked the same
