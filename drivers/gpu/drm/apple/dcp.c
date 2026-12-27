@@ -2802,7 +2802,7 @@ int dcp_prepare_unbind(struct platform_device *pdev)
 		return 0;
 
 	/* Drain lab users before the DRM objects can be destroyed. */
-	dptxep_remove_test(dcp);
+	dptxep_fini_tunnel(dcp);
 	ret = neo_diag_resume_one(dcp);
 	if (ret)
 		return ret;
@@ -2827,7 +2827,7 @@ static void dcp_comp_unbind(struct device *dev, struct device *main, void *data)
 	if (!dcp)
 		return;
 
-	dptxep_remove_test(dcp);
+	dptxep_fini_tunnel(dcp);
 	dcp_retirement_stop(dcp);
 	dcp_typec_set_ready(dcp, false);
 	if (dcp->typec_hpd_mux) {

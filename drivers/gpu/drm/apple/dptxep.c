@@ -896,41 +896,28 @@ static const struct apple_epic_service_ops dptxep_ops[] = {
 	{}
 };
 
-/*
- * EXPERIMENTAL USB4 DP tunnel test hook (not for upstream).
- *
- * Claim with "ID:claim", then write "ID:activate SOURCE" to prepare
- * the USB4 activation, request the display and raise HPD only after
- * rechecking the path. Losing this source withdraws HPD and releases
- * the claim after scanout stops. Explicit shutdown uses "ID:nohpd"
- * then "ID:release". Keep the global PHY diagnostic off.
- * Reading returns the owner ID, or zero when idle. Only the unscoped
- * legacy interface accepts three hexadecimal firmware arguments.
- */
-static bool legacy_tunnel_wake;
-module_param_named(lg_tunnel_wake, legacy_tunnel_wake, bool, 0444);
-MODULE_PARM_DESC(lg_tunnel_wake, "Use DCP hotplug for the legacy j614c tunnel test");
-
-/* Unscoped requests have no validated route. Keep their original restrictions. */
-static bool dptx_legacy_hpd_ready(struct apple_dcp *dcp)
+/* Deselect releases the mux lock even on error. Never repeat it. */
+int dptxep_release_route(struct apple_dcp *dcp)
 {
-	return dcp->legacy_display_requested && dcp->dptxport[0].service &&
-	       dptx_skip_phy(dcp->dptxport[0].service) &&
-	       of_machine_is_compatible("apple,j614c") &&
-	       !strcmp(dev_name(dcp->dev), "3a2e00000.dcp");
+	struct mux_control *mux = dcp->tunnel_mux;
+	int ret;
+
+	lockdep_assert_held(&dcp->hpd_mutex);
+	if (IS_ERR_OR_NULL(mux))
+		return PTR_ERR_OR_ZERO(mux);
+
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+		dcp->tunnel_limit = (struct dptx_link){};
+	ret = mux_control_deselect(mux);
+	mux_control_put(mux);
+	dcp->tunnel_mux = ret ? ERR_PTR(ret) : NULL;
+	return ret;
 }
 
+#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 static void dptx_set_tunnel_hpd(struct apple_dcp *dcp, bool on)
 {
 	lockdep_assert_held(&dcp->hpd_mutex);
-
-	/* Record a successful scoped assertion even if HDMI arrived during the RPC. */
-	if (on && !dcp->tunnel_service) {
-		if (!dptx_legacy_hpd_ready(dcp))
-			return;
-		if (!dcp->hdmi_hpd || gpiod_get_value_cansleep(dcp->hdmi_hpd) != 0)
-			return;
-	}
 
 	guard(spinlock_irqsave)(&dcp->link_lock);
 	WRITE_ONCE(dcp->tunnel_hpd, on ? DCP_TUNNEL_HPD_ASSERTED : DCP_TUNNEL_HPD_OFF);
@@ -969,15 +956,13 @@ struct dptx_loss_watch {
 	int result;
 };
 
-static int dptx_tunnel_hpd(struct apple_dcp *dcp, struct apple_epic_service *service,
-			   u64 cookie, bool on)
+static int dptx_tunnel_hpd(struct apple_dcp *dcp, struct apple_epic_service *service, bool on)
 {
 	struct dptx_port *old = READ_ONCE(dcp->tunnel_port);
 	int ret;
 
 	lockdep_assert_held(&dcp->hpd_mutex);
-	if (cookie && dcp->tunnel_phase !=
-	    (on ? DCP_TUNNEL_REQUESTED : DCP_TUNNEL_WITHDRAW))
+	if (dcp->tunnel_phase != (on ? DCP_TUNNEL_REQUESTED : DCP_TUNNEL_WITHDRAW))
 		return -EINVAL;
 	if (!on)
 		dptx_set_tunnel_hpd(dcp, false);
@@ -991,11 +976,10 @@ static int dptx_tunnel_hpd(struct apple_dcp *dcp, struct apple_epic_service *ser
 		dptx_set_tunnel_port(dcp, ret ? old : NULL);
 	}
 	/* Even a failed assertion needs a confirmed low before reuse. */
-	if (cookie)
-		dcp->tunnel_phase = on || ret ? DCP_TUNNEL_WITHDRAW : DCP_TUNNEL_DRAINING;
+	dcp->tunnel_phase = on || ret ? DCP_TUNNEL_WITHDRAW : DCP_TUNNEL_DRAINING;
 	if (!ret && on)
 		dptx_set_tunnel_hpd(dcp, true);
-	dev_info(dcp->dev, "dptx_tunnel_test: setHPD(%d) -> %d\n", on, ret);
+	dev_dbg(dcp->dev, "DP tunnel setHPD(%d) returned %d\n", on, ret);
 	return ret;
 }
 
@@ -1014,7 +998,7 @@ static bool dptx_tunnel_can_start(struct apple_dcp *dcp)
 	return dptx_tunnel_ready(dcp) && gpiod_get_value_cansleep(dcp->hdmi_hpd) == 0;
 }
 
-/* Explicit cleanup and path loss can arrive in either order. */
+/* Failed activation and source loss can both request withdrawal. */
 static int dptx_tunnel_withdraw(struct apple_dcp *dcp, struct apple_epic_service *service)
 {
 	struct dptx_loss_watch *watch = dcp->tunnel_watch;
@@ -1038,13 +1022,11 @@ static int dptx_tunnel_withdraw(struct apple_dcp *dcp, struct apple_epic_service
 	if (dcp->tunnel_phase == DCP_TUNNEL_REQUESTED && !dcp->tunnel_port) {
 		/* The request completed but HPD was never asserted. */
 		ret = dptxport_release_display(service);
-		if (!ret) {
-			dcp->legacy_display_requested = false;
+		if (!ret)
 			dcp->tunnel_phase = DCP_TUNNEL_DRAINING;
-		}
 	} else if (dcp->tunnel_phase == DCP_TUNNEL_WITHDRAW &&
 		   (!dcp->tunnel_port || dcp->tunnel_port == service->cookie)) {
-		ret = dptx_tunnel_hpd(dcp, service, watch->claim, false);
+		ret = dptx_tunnel_hpd(dcp, service, false);
 	} else {
 		return -EINVAL;
 	}
@@ -1054,25 +1036,6 @@ static int dptx_tunnel_withdraw(struct apple_dcp *dcp, struct apple_epic_service
 	return ret;
 }
 
-/* Deselect releases the mux lock even on error. Never repeat it. */
-int dptxep_release_route(struct apple_dcp *dcp)
-{
-	struct mux_control *mux = dcp->tunnel_mux;
-	int ret;
-
-	lockdep_assert_held(&dcp->hpd_mutex);
-	if (IS_ERR_OR_NULL(mux))
-		return PTR_ERR_OR_ZERO(mux);
-
-	scoped_guard(spinlock_irqsave, &dcp->link_lock)
-		dcp->tunnel_limit = (struct dptx_link){};
-	ret = mux_control_deselect(mux);
-	mux_control_put(mux);
-	dcp->tunnel_mux = ret ? ERR_PTR(ret) : NULL;
-	return ret;
-}
-
-#if defined(TB_DP_SOURCE_LIMITS) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 /* Require a single, reciprocal path from this connector to peer port 0. */
 static struct device_node *dptx_tunnel_peer(struct device_node *connector, u32 index)
 {
@@ -1273,30 +1236,10 @@ static void dptx_unwatch_source(struct dptx_loss_watch *watch)
 		kfree(watch);
 	}
 }
-#else
-static bool dptx_source_current(struct apple_dcp *dcp)
-{
-	return false;
-}
-
-static int dptx_validate_source(struct apple_dcp *dcp)
-{
-	return -EOPNOTSUPP;
-}
-
-static int dptx_prepare_source(struct apple_dcp *dcp, u64 id, u32 *target)
-{
-	return -EOPNOTSUPP;
-}
-
-static void dptx_unwatch_source(struct dptx_loss_watch *watch)
-{
-}
-#endif
 
 /*
- * Lab access to the fixed-output transmitter. Claim before validation
- * and keep callbacks assigned until the old scanout has actually stopped.
+ * Claim the fixed output before validation. Keep callbacks assigned
+ * until the old scanout has stopped.
  * Caller holds the CRTC, lifecycle and HPD locks, in that order.
  */
 static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim, u64 source)
@@ -1384,7 +1327,7 @@ static int dptx_tunnel_change_owner(struct apple_dcp *dcp, u64 cookie, bool clai
 	dcp_lifecycle_lock();
 	mutex_lock(&dcp->hpd_mutex);
 	ret = dptx_tunnel_claim(dcp, cookie, claim, source);
-#if defined(TB_DP_SOURCE_CAN_PREPARE) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
+#ifdef TB_DP_SOURCE_CAN_PREPARE
 	if (ret == -EHOSTDOWN && source) {
 		struct apple_epic_service *service = dcp->dptxport[0].service;
 
@@ -1420,11 +1363,7 @@ static int dptx_tunnel_change_owner(struct apple_dcp *dcp, u64 cookie, bool clai
 	return ret;
 }
 
-#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 static void dptx_start_pending(struct apple_dcp *dcp);
-#else
-static inline void dptx_start_pending(struct apple_dcp *dcp) { }
-#endif
 
 /*
  * HPD withdrawal, the disconnected callback and the commit disabling
@@ -1466,41 +1405,48 @@ void dptxep_init_tunnel(struct apple_dcp *dcp)
 	INIT_WORK(&dcp->tunnel_work, dptx_tunnel_work);
 }
 
+void dptxep_fini_tunnel(struct apple_dcp *dcp)
+{
+	struct dptx_loss_watch *watch;
+
+	/* Disconnect and commit callbacks can still run during shutdown. */
+	disable_work_sync(&dcp->tunnel_work);
+	mutex_lock(&dcp->hpd_mutex);
+	watch = dcp->tunnel_watch;
+	dcp->tunnel_watch = NULL;
+	mutex_unlock(&dcp->hpd_mutex);
+	dptx_unwatch_source(watch);
+}
+
 /* Opaque lab arguments. Do not derive them from USB4 adapter numbers. */
 #define DPTX_LAB_VALIDATE	0x2101
 #define DPTX_LAB_CONNECT	0x170a2101
 
 static int dptx_tunnel_request(struct apple_dcp *dcp, struct apple_epic_service *service,
-			       u32 vword, u32 cword, u32 target)
+			       u32 target)
 {
-	bool scoped = dcp->tunnel_service;
 	int ret;
 
 	lockdep_assert_held(&dcp->hpd_mutex);
-	if (scoped && !dptx_source_current(dcp))
+	if (!dptx_source_current(dcp))
 		return -ESTALE;
 
-	dcp->legacy_display_requested = false;
 	dptx_set_tunnel_hpd(dcp, false);
-	ret = dptxport_validate_target(service, vword, target);
+	ret = dptxport_validate_target(service, DPTX_LAB_VALIDATE, target);
 	if (ret)
 		return ret;
-	if (scoped && !dptx_source_current(dcp))
+	if (!dptx_source_current(dcp))
 		return -ESTALE;
 
-	ret = dptxport_connect_target(service, cword, target);
+	ret = dptxport_connect_target(service, DPTX_LAB_CONNECT, target);
 	if (ret)
 		return ret;
-	if (scoped && !dptx_source_current(dcp))
+	if (!dptx_source_current(dcp))
 		return -ESTALE;
 
 	ret = dptxport_request_display(service);
-	if (scoped)
-		dcp->tunnel_phase = ret ? DCP_TUNNEL_WITHDRAW : DCP_TUNNEL_REQUESTED;
-	if (!scoped && !ret && legacy_tunnel_wake && vword == DPTX_LAB_VALIDATE &&
-	    cword == DPTX_LAB_CONNECT && target == dptxport_target(1, 1, 0))
-		dcp->legacy_display_requested = true;
-	dev_info(dcp->dev, "dptx_tunnel_test: requestDisplay -> %d\n", ret);
+	dcp->tunnel_phase = ret ? DCP_TUNNEL_WITHDRAW : DCP_TUNNEL_REQUESTED;
+	dev_dbg(dcp->dev, "DP tunnel requestDisplay returned %d\n", ret);
 	return ret;
 }
 
@@ -1514,7 +1460,7 @@ static int dptx_tunnel_activate(struct apple_dcp *dcp, u64 id)
 	if (ret)
 		return ret;
 
-	ret = dptx_tunnel_request(dcp, service, DPTX_LAB_VALIDATE, DPTX_LAB_CONNECT, target);
+	ret = dptx_tunnel_request(dcp, service, target);
 	if (ret) {
 		/* Once requestDisplay has run even an error needs withdrawal. */
 		if (dcp->tunnel_phase == DCP_TUNNEL_CLAIMED)
@@ -1528,10 +1474,9 @@ static int dptx_tunnel_activate(struct apple_dcp *dcp, u64 id)
 		return dptx_tunnel_withdraw(dcp, service) ?: ret;
 	}
 
-	return dptx_tunnel_hpd(dcp, service, dcp->tunnel_cookie, true);
+	return dptx_tunnel_hpd(dcp, service, true);
 }
 
-#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 static LIST_HEAD(dptx_tunnel_outputs);
 
 static bool dptx_watch_lost(struct apple_dcp *dcp)
@@ -1657,11 +1602,9 @@ static void dptx_listen(struct apple_dcp *source, struct apple_dcp *native)
 	}
 	native->tunnel_input = listener;
 }
-#endif
 
 void dptxep_register_inputs(struct drm_device *drm)
 {
-#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 	struct apple_dcp *source = NULL;
 	struct drm_crtc *crtc;
 
@@ -1684,7 +1627,6 @@ void dptxep_register_inputs(struct drm_device *drm)
 		drm_for_each_crtc(crtc, drm)
 			dptx_listen(source, platform_get_drvdata(to_apple_crtc(crtc)->dcp));
 	}
-#endif
 }
 
 /*
@@ -1694,7 +1636,6 @@ void dptxep_register_inputs(struct drm_device *drm)
  */
 u64 dptxep_retained_claim(struct apple_dcp *dcp)
 {
-#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 	struct dptx_loss_watch *watch;
 	struct dptx_port *port;
 
@@ -1713,35 +1654,26 @@ u64 dptxep_retained_claim(struct apple_dcp *dcp)
 		return 0;
 
 	return tb_dp_source_is_current(watch->source, &watch->work) ? watch->claim : 0;
-#else
-	return 0;
-#endif
 }
 
 /* Avoid restoring a saved scanout to a path removed during suspend. */
 bool dptxep_tunnel_lost(struct platform_device *pdev)
 {
-#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
 
 	guard(mutex)(&dcp->hpd_mutex);
 	return dptx_watch_lost(dcp);
-#else
-	return false;
-#endif
 }
 
 /* A shared slot became available. Only retry registered, unclaimed offers. */
 void dptxep_retry_pending_locked(void)
 {
-#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 	struct apple_dcp *dcp;
 
 	list_for_each_entry(dcp, &dptx_tunnel_outputs, tunnel_node) {
 		if (READ_ONCE(dcp->tunnel_pending) && !READ_ONCE(dcp->tunnel_service))
 			queue_work(system_freezable_wq, &dcp->tunnel_work);
 	}
-#endif
 }
 
 /*
@@ -1752,7 +1684,6 @@ void dptxep_retry_pending_locked(void)
  */
 void dptxep_resume_inputs(void)
 {
-#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 	struct apple_dcp *dcp;
 
 	/* The caller holds the display lifecycle lock. */
@@ -1766,12 +1697,10 @@ void dptxep_resume_inputs(void)
 		if (dcp->tunnel_retiring || dcp->tunnel_pending)
 			queue_work(system_freezable_wq, &dcp->tunnel_work);
 	}
-#endif
 }
 
 void dptxep_unregister_inputs(struct drm_device *drm)
 {
-#if defined(TB_DP_SOURCE_LISTENER) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 	struct drm_crtc *crtc;
 
 	drm_for_each_crtc(crtc, drm) {
@@ -1794,123 +1723,47 @@ void dptxep_unregister_inputs(struct drm_device *drm)
 			WRITE_ONCE(dcp->tunnel_pending, 0);
 		flush_work(&dcp->tunnel_work);
 	}
+}
+
+#else
+void dptxep_init_tunnel(struct apple_dcp *dcp)
+{
+}
+
+void dptxep_fini_tunnel(struct apple_dcp *dcp)
+{
+}
+
+void dptxep_tunnel_idle(struct apple_dcp *dcp)
+{
+}
+
+void dptxep_register_inputs(struct drm_device *drm)
+{
+}
+
+void dptxep_unregister_inputs(struct drm_device *drm)
+{
+}
+
+void dptxep_retry_pending_locked(void)
+{
+}
+
+void dptxep_resume_inputs(void)
+{
+}
+
+bool dptxep_tunnel_lost(struct platform_device *pdev)
+{
+	return false;
+}
+
+u64 dptxep_retained_claim(struct apple_dcp *dcp)
+{
+	return 0;
+}
 #endif
-}
-
-static ssize_t dptx_tunnel_test_show(struct device *dev,
-				     struct device_attribute *attr, char *buf)
-{
-	struct apple_dcp *dcp = dev_get_drvdata(dev);
-
-	if (!dcp)
-		return -ENODEV;
-	guard(mutex)(&dcp->hpd_mutex);
-	return sysfs_emit(buf, "%llu\n", dcp->tunnel_service ? dcp->tunnel_cookie : 0);
-}
-
-/* Prefix every scoped test command with the same increasing decimal ID. */
-static ssize_t dptx_tunnel_test_store(struct device *dev,
-				      struct device_attribute *attr,
-				      const char *buf, size_t count)
-{
-	struct apple_dcp *dcp = dev_get_drvdata(dev);
-	struct apple_epic_service *service;
-	const char *sep = strchr(buf, ':');
-	u32 vword, cword, target;
-	u64 cookie = 0;
-	int ret;
-
-	if (!dcp)
-		return -ENODEV;
-	if (sep) {
-		char id[21];
-		size_t len = sep - buf;
-
-		if (!len || len >= sizeof(id))
-			return -EINVAL;
-		memcpy(id, buf, len);
-		id[len] = '\0';
-		if (kstrtou64(id, 10, &cookie) || !cookie)
-			return -EINVAL;
-		buf = sep + 1;
-		if (sysfs_streq(buf, "claim") || sysfs_streq(buf, "release")) {
-			ret = dptx_tunnel_change_owner(dcp, cookie, sysfs_streq(buf, "claim"), 0);
-			return ret ? ret : count;
-		}
-	}
-
-	if (cookie)
-		dcp_lifecycle_lock();
-	mutex_lock(&dcp->hpd_mutex);
-	service = dcp->dptxport[0].service;
-	if (!service || dcp->unbinding) {
-		ret = -ENODEV;
-		goto out;
-	}
-	if (cookie != (dcp->tunnel_service ? dcp->tunnel_cookie : 0) ||
-	    (cookie && dcp->tunnel_service != service)) {
-		ret = -ESTALE;
-		goto out;
-	}
-	if (sysfs_streq(buf, "hpd") || sysfs_streq(buf, "nohpd")) {
-		bool on = sysfs_streq(buf, "hpd");
-
-		if (!cookie)
-			ret = dptx_tunnel_hpd(dcp, service, 0, on);
-		else if (on)
-			ret = -EOPNOTSUPP;
-		else
-			ret = dptx_tunnel_withdraw(dcp, service);
-		goto out;
-	}
-	if (sysfs_streq(buf, "hpdirq")) {
-		/* run50: macOS sends 8:9 after clearing atc1-dpin0 +0x4 bit 1 */
-		if (cookie) {
-			ret = -EOPNOTSUPP;
-			goto out;
-		}
-		ret = dptxport_hpd_irq(service);
-		dev_info(dev, "dptx_tunnel_test: hpd_irq (8:9) -> %d\n", ret);
-		goto out;
-	}
-	if (cookie) {
-		size_t len = str_has_prefix(buf, "activate ");
-		u64 id;
-
-		if (!dptx_tunnel_can_start(dcp))
-			ret = -ENODEV;
-		else if (!len)
-			ret = -EOPNOTSUPP;
-		else if (kstrtou64(buf + len, 10, &id) || !id)
-			ret = -EINVAL;
-		else
-			ret = dptx_tunnel_activate(dcp, id);
-	} else if (sscanf(buf, "%x %x %x", &vword, &cword, &target) == 3) {
-		ret = dptx_tunnel_request(dcp, service, vword, cword, target);
-	} else {
-		ret = -EINVAL;
-	}
-out:
-	mutex_unlock(&dcp->hpd_mutex);
-	if (cookie)
-		dcp_lifecycle_unlock();
-	return ret ? ret : count;
-}
-static DEVICE_ATTR_RW(dptx_tunnel_test);
-
-void dptxep_remove_test(struct apple_dcp *dcp)
-{
-	struct dptx_loss_watch *watch;
-
-	device_remove_file(dcp->dev, &dev_attr_dptx_tunnel_test);
-	/* Disconnect and commit callbacks can still run during shutdown. */
-	disable_work_sync(&dcp->tunnel_work);
-	mutex_lock(&dcp->hpd_mutex);
-	watch = dcp->tunnel_watch;
-	dcp->tunnel_watch = NULL;
-	mutex_unlock(&dcp->hpd_mutex);
-	dptx_unwatch_source(watch);
-}
 
 int dptxep_init(struct apple_dcp *dcp)
 {
@@ -1949,9 +1802,6 @@ int dptxep_init(struct apple_dcp *dcp)
 		if (ret)
 			return ret;
 	}
-
-	if (device_create_file(dcp->dev, &dev_attr_dptx_tunnel_test))
-		dev_warn(dcp->dev, "failed to create dptx_tunnel_test\n");
 
 	return 0;
 }

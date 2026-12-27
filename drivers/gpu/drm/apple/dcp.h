@@ -105,7 +105,7 @@ void dptxep_retry_pending_locked(void);
 void dptxep_unregister_inputs(struct drm_device *drm);
 void dptxep_tunnel_idle(struct apple_dcp *dcp);
 void dcp_tunnel_disconnected(struct apple_dcp *dcp);
-void dptxep_remove_test(struct apple_dcp *dcp);
+void dptxep_fini_tunnel(struct apple_dcp *dcp);
 int dptxep_release_route(struct apple_dcp *dcp);
 int ibootep_init(struct apple_dcp *dcp);
 int ibootep_set_surface(struct apple_dcp *dcp, dma_addr_t iova, u32 stride,
