@@ -15,11 +15,14 @@
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/mux/apple-display-crossbar.h>
+#include <linux/mux/consumer.h>
 #include <linux/mux/driver.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
+#include <linux/rwsem.h>
 
 /*
  * T602x register interface is cleary different so most of the names below are
@@ -38,6 +41,7 @@
 #define T602X_FIFO_RD_UNK_EN 0x02c
 #define T602X_REG_030 0x030
 #define T602X_REG_034 0x034
+#define T602X_REG_038 0x038
 
 #define T602X_REG_804_STAT 0x804 // status of 0x004
 #define T602X_REG_810_STAT 0x810 // status of 0x014
@@ -126,6 +130,8 @@ struct apple_dpxbar {
 	bool is_t6020;
 	int selected_dispext[MUX_MAX];
 	struct apple_dpxbar_claim claims[MUX_MAX];
+	struct rw_semaphore access;
+	bool offline;
 	spinlock_t lock;
 };
 
@@ -148,6 +154,15 @@ static inline void dpxbar_clear32(struct apple_dpxbar *xbar, u32 reg, u32 clear)
 	dpxbar_mask32(xbar, reg, clear, 0);
 }
 
+/*
+ * T602x and later: the select fields in T602X_REG_030 and the per-output
+ * enable bits (DPPHY = bit 8, DPIN1 = bit 4, DPIN0 = bit 0) follow the
+ * CROSSBAR_MUX_CTRL / ATC_* layout of the older crossbars.
+ *
+ * DP Alt Mode and HDMI use the DPPHY gate. The USB4 DP IN adapters
+ * use a separate gate on the observed T6041 path. Clear an unused
+ * DPPHY gate on tunnel setup without disturbing a selected PHY.
+ */
 static int apple_dpxbar_set_t602x(struct mux_control *mux, int state)
 {
 	struct apple_dpxbar *dpxbar = mux_chip_priv(mux->chip);
@@ -158,6 +173,7 @@ static int apple_dpxbar_set_t602x(struct mux_control *mux, int state)
 	unsigned int dispext_bit_en;
 	unsigned int atc_bit;
 	u32 mux_mask, mux_set;
+	u32 gate = index == MUX_DPPHY ? T602X_REG_034 : T602X_REG_038;
 	bool enable, was_active, now_active;
 	int ret = 0;
 
@@ -234,7 +250,7 @@ static int apple_dpxbar_set_t602x(struct mux_control *mux, int state)
 		dpxbar_clear32(dpxbar, T602X_REG_00C, prev_dispext_bit);
 
 		dpxbar_clear32(dpxbar, T602X_REG_01C, atc_bit);
-		dpxbar_clear32(dpxbar, T602X_REG_034, atc_bit);
+		dpxbar_clear32(dpxbar, gate, atc_bit);
 
 		dpxbar_clear32(dpxbar, T602X_FIFO_WR_UNK_EN, prev_dispext_bit);
 		dpxbar_clear32(dpxbar, T602X_REG_018, prev_dispext_bit_en);
@@ -262,11 +278,14 @@ static int apple_dpxbar_set_t602x(struct mux_control *mux, int state)
 		dpxbar_set32(dpxbar, T602X_REG_018, dispext_bit_en);
 
 		dpxbar_set32(dpxbar, T602X_FIFO_RD_N_CLK_EN, atc_bit);
+		if (index != MUX_DPPHY && dpxbar->selected_dispext[MUX_DPPHY] < 0)
+			dpxbar_clear32(dpxbar, T602X_REG_034, ATC_DPPHY);
+
 		dpxbar_set32(dpxbar, T602X_FIFO_WR_DPTX_CLK_EN, dispext_bit);
 		dpxbar_set32(dpxbar, T602X_REG_00C, dispext_bit);
 
 		dpxbar_set32(dpxbar, T602X_REG_01C, atc_bit);
-		dpxbar_set32(dpxbar, T602X_REG_034, atc_bit);
+		dpxbar_set32(dpxbar, gate, atc_bit);
 
 		dpxbar_set32(dpxbar, T602X_FIFO_RD_UNK_EN, dispext_bit);
 
@@ -651,6 +670,11 @@ static int apple_dpxbar_set_shared(struct mux_control *mux, int state)
 	bool enable = state != MUX_IDLE_DISCONNECT;
 	int ret;
 
+	/* A mux handle pins the chip allocation, not its managed resources. */
+	ACQUIRE(rwsem_read_try, access)(&xbar->access);
+	if (ACQUIRE_ERR(rwsem_read_try, &access) || xbar->offline)
+		return -ENODEV;
+
 	if (enable) {
 		guard(mutex)(&apple_dpxbar_claim_lock);
 
@@ -681,10 +705,64 @@ static const struct mux_control_ops apple_dpxbar_shared_ops = {
 	.set = apple_dpxbar_set_shared,
 };
 
+static struct mux_control *apple_dpxbar_dpin(struct mux_control *source,
+					     struct mux_control *phy, unsigned int input)
+{
+	struct apple_dpxbar *from, *to;
+
+	if (input > 1)
+		return ERR_PTR(-EINVAL);
+	if (!source || source->chip->ops != &apple_dpxbar_shared_ops ||
+	    phy->chip->ops != &apple_dpxbar_shared_ops ||
+	    mux_control_get_index(source) != MUX_DPPHY || mux_control_get_index(phy) != MUX_DPPHY)
+		return ERR_PTR(-EOPNOTSUPP);
+
+	from = mux_chip_priv(source->chip);
+	to = mux_chip_priv(phy->chip);
+	if (READ_ONCE(from->offline) || READ_ONCE(to->offline) ||
+	    from->claims[MUX_DPPHY].fabric != to->claims[MUX_DPPHY].fabric)
+		return ERR_PTR(-ENODEV);
+
+	return &phy->chip->mux[input ? MUX_DPIN1 : MUX_DPIN0];
+}
+
+/**
+ * apple_dpxbar_get_dpin() - Find the DP IN output on a connector's crossbar
+ * @source: Native output of the display engine supplying the stream
+ * @dev: Native display device wired to the destination Type-C connector
+ * @input: Router input index
+ *
+ * The native display wiring identifies the target chip. Its stream number
+ * belongs to a different display engine and must not be used for the tunnel.
+ *
+ * Return: A mux control to release with mux_control_put(), or an error pointer.
+ */
+struct mux_control *apple_dpxbar_get_dpin(struct mux_control *source,
+					  struct device *dev,
+					  unsigned int input)
+{
+	struct mux_control *phy, *dpin;
+
+	if (!dev)
+		return ERR_PTR(-ENODEV);
+	phy = mux_control_get(dev, "dp-xbar");
+	if (IS_ERR(phy))
+		return phy;
+
+	/* The reference belongs to the chip shared by both controls. */
+	dpin = apple_dpxbar_dpin(source, phy, input);
+	if (IS_ERR(dpin))
+		mux_control_put(phy);
+	return dpin;
+}
+EXPORT_SYMBOL_GPL(apple_dpxbar_get_dpin);
+
 static void apple_dpxbar_drop_claims(void *data)
 {
 	struct apple_dpxbar *xbar = data;
 
+	guard(rwsem_write)(&xbar->access);
+	WRITE_ONCE(xbar->offline, true);
 	for (int i = 0; i < MUX_MAX; i++) {
 		struct apple_dpxbar_claim *claim = &xbar->claims[i];
 		struct mux_control *mux = &xbar->mux_chip->mux[i];
@@ -696,12 +774,13 @@ static void apple_dpxbar_drop_claims(void *data)
 			dev_warn(xbar->dev, "failed to disconnect output %d\n", i);
 
 		guard(mutex)(&apple_dpxbar_claim_lock);
-		list_del(&claim->node);
+		list_del_init(&claim->node);
 	}
 }
 
 static int apple_dpxbar_share_streams(struct apple_dpxbar *xbar, struct device *fabric)
 {
+	init_rwsem(&xbar->access);
 	for (int i = 0; i < MUX_MAX; i++) {
 		INIT_LIST_HEAD(&xbar->claims[i].node);
 		xbar->claims[i].fabric = fabric;
@@ -835,7 +914,6 @@ module_platform_driver(apple_dpxbar_driver);
 #if IS_ENABLED(CONFIG_MUX_APPLE_DPXBAR_KUNIT_TEST)
 #include <kunit/device.h>
 #include <kunit/test.h>
-#include <linux/mux/consumer.h>
 
 struct apple_dpxbar_fake {
 	struct mux_control *contender;
@@ -963,7 +1041,39 @@ static void apple_dpxbar_test_remove(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, mux_control_deselect(phy), 0);
 }
 
+static void apple_dpxbar_test_dpin(struct kunit *test)
+{
+	struct apple_dpxbar *a = apple_dpxbar_test_chip(test, "source", NULL);
+	struct apple_dpxbar *b = apple_dpxbar_test_chip(test, "target", NULL);
+	struct apple_dpxbar *c = apple_dpxbar_test_chip(test, "other", a->dev);
+	struct mux_control *source = &a->mux_chip->mux[MUX_DPPHY];
+	struct mux_control *phy = &b->mux_chip->mux[MUX_DPPHY];
+	struct mux_control *other = &c->mux_chip->mux[MUX_DPPHY];
+	struct mux_control *dpin = apple_dpxbar_dpin(source, phy, 0);
+
+	KUNIT_ASSERT_PTR_EQ(test, dpin, &b->mux_chip->mux[MUX_DPIN0]);
+	KUNIT_EXPECT_PTR_EQ(test, apple_dpxbar_dpin(source, phy, 1), &b->mux_chip->mux[MUX_DPIN1]);
+	KUNIT_EXPECT_PTR_EQ(test, apple_dpxbar_dpin(source, phy, 2), ERR_PTR(-EINVAL));
+	KUNIT_EXPECT_PTR_EQ(test, apple_dpxbar_dpin(source, other, 0), ERR_PTR(-ENODEV));
+	KUNIT_EXPECT_PTR_EQ(test, apple_dpxbar_dpin(source, dpin, 0), ERR_PTR(-EOPNOTSUPP));
+	KUNIT_EXPECT_PTR_EQ(test, apple_dpxbar_dpin(dpin, phy, 0), ERR_PTR(-EOPNOTSUPP));
+	KUNIT_EXPECT_PTR_EQ(test, apple_dpxbar_dpin(NULL, phy, 0), ERR_PTR(-EOPNOTSUPP));
+
+	/* Simulate a consumer holding a mux reference across driver removal. */
+	get_device(&dpin->chip->dev);
+	KUNIT_EXPECT_EQ(test, mux_control_try_select(dpin, 0), 0);
+	kunit_device_unregister(test, b->dev);
+	KUNIT_EXPECT_PTR_EQ(test, apple_dpxbar_dpin(source, phy, 0), ERR_PTR(-ENODEV));
+	KUNIT_EXPECT_EQ(test, mux_control_deselect(dpin), -ENODEV);
+	KUNIT_EXPECT_EQ(test, mux_control_try_select(dpin, 1), -ENODEV);
+	mux_control_put(dpin);
+
+	KUNIT_ASSERT_EQ(test, mux_control_try_select(source, 0), 0);
+	KUNIT_EXPECT_EQ(test, mux_control_deselect(source), 0);
+}
+
 static struct kunit_case apple_dpxbar_cases[] = {
+	KUNIT_CASE(apple_dpxbar_test_dpin),
 	KUNIT_CASE(apple_dpxbar_test_contention),
 	KUNIT_CASE(apple_dpxbar_test_failure),
 	KUNIT_CASE(apple_dpxbar_test_remove),
