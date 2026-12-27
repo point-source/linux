@@ -834,7 +834,7 @@ void dcp_tunnel_disconnected(struct apple_dcp *dcp)
 		schedule_work(&dcp->connector->hotplug_wq);
 }
 
-static bool dcp_tunnel_resuming(struct apple_dcp *dcp)
+static bool dcp_tunnel_hpd_pending(struct apple_dcp *dcp)
 {
 	lockdep_assert_held(&dcp->link_lock);
 	return dcp->tunnel_hpd == DCP_TUNNEL_HPD_RESUMING ||
@@ -863,8 +863,14 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 		if (port && !connected)
 			dptx_forget_idle_link(port);
 		modesetting = dcp->during_modeset;
-		if (dcp_tunnel_resuming(dcp)) {
-			/* A low cancels a pending high, but a later high can still win. */
+		/*
+		 * A link-status retry can see the same low as the first
+		 * modeset on resume. Follow the last callback on an attached
+		 * tunnel too, without reconnecting a detached sink.
+		 */
+		if (dcp_tunnel_hpd_pending(dcp) ||
+		    (modesetting && dcp->tunnel_hpd == DCP_TUNNEL_HPD_ASSERTED &&
+		     dcp->connector && READ_ONCE(dcp->connector->connected))) {
 			if (modesetting) {
 				WRITE_ONCE(dcp->tunnel_hpd, connected ?
 					   DCP_TUNNEL_HPD_CONNECT_PENDING :
@@ -1132,7 +1138,7 @@ void dcp_host_set_mode_flags(void *dcp_ptr, s32 during_modeset, s32 valid_mode,
 			valid_mode = 0;
 		if (valid_mode >= 0)
 			WRITE_ONCE(dcp->valid_mode, !!valid_mode);
-		if (!during_modeset && dcp_tunnel_resuming(dcp)) {
+		if (!during_modeset && dcp_tunnel_hpd_pending(dcp)) {
 			if (dcp->tunnel_hpd == DCP_TUNNEL_HPD_CONNECT_PENDING && valid_mode == 1 &&
 			    !dcp->crashed && !dcp->unbinding && dcp->connector &&
 			    !dcp->connector->connected) {

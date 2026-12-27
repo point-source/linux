@@ -1134,6 +1134,35 @@ static void dcp_resume_early_high(struct kunit *test)
 	check_terminal_low(test, true);
 }
 
+static void dcp_tunnel_retry(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct apple_dcp *dcp = &out->dcp;
+
+	check_restore(test, true);
+	INIT_WORK(&out->connector.hotplug_wq, count_probes);
+
+	/* A retry after resume has an asserted tunnel and an assigned CRTC. */
+	dcp_host_set_mode_flags(dcp, 1, -1, -1, false, -1);
+	dcp_host_on_hotplug(dcp, 1);
+	dcp_host_on_hotplug(dcp, 0);
+	dcp_host_set_mode_flags(dcp, 0, 1, 0, true, -1);
+	KUNIT_EXPECT_FALSE(test, dcp->valid_mode);
+	KUNIT_EXPECT_TRUE(test, out->connector.connected);
+	KUNIT_EXPECT_EQ(test, dcp->tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);
+
+	/* A subsequent high on the same route can confirm the next mode. */
+	dcp_host_set_mode_flags(dcp, 1, -1, -1, false, -1);
+	dcp_host_on_hotplug(dcp, 0);
+	dcp_host_on_hotplug(dcp, 1);
+	dcp_host_set_mode_flags(dcp, 0, 1, 0, true, -1);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_TRUE(test, dcp->valid_mode);
+	KUNIT_EXPECT_TRUE(test, out->connector.connected);
+	KUNIT_EXPECT_EQ(test, out->probes, 0);
+}
+
 static void dcp_resume_unplug(struct kunit *test)
 {
 	struct test_display *display = test->priv;
@@ -1406,6 +1435,7 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_hotplug_order),
 	KUNIT_CASE(dcp_resume_terminal_low),
 	KUNIT_CASE(dcp_resume_early_high),
+	KUNIT_CASE(dcp_tunnel_retry),
 	KUNIT_CASE(dcp_withdraw_before_hpd),
 	KUNIT_CASE(dcp_loss_after_masked_low),
 	KUNIT_CASE(dcp_loss_after_reported_low),
