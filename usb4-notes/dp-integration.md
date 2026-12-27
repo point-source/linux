@@ -3750,3 +3750,25 @@ The paired tree linked an arm64 Image with modules enabled and
 KUnit off. The standalone display directory also built with USB4
 off. The private hardware kernel is unchanged. The earlier hardware
 observations do not test this cleanup.
+
+### For Humans — single opt-in on the host
+
+The [guest script](tools/test-display-stack.sh) now pairs display
+3e40b256afa9 with host 8c52b18de89a. The new dp_tunnel option defaults
+to off. It gates preparation on the measured controller. There is no
+runtime offer window, manual host attribute or PHY retry command.
+The earlier private kernel still has its own test policy.
+
+All 113 tests passed in a fresh arm64 guest. The script checks for
+the new parameter and six required functions and rejects 12 retired
+controls. A separate run added 15 simulated handoff cases. All 128
+passed. No physical test used these public changes.
+
+With Apple DRM built in and KUnit disabled, the combined 16 KiB
+configuration linked both with the USB4 stack built in and with
+USB4, the Apple host and CIO4 PHY as modules. The latter omits the
+experimental path. Building Apple DRM itself as a module failed on
+both this pair and the unmodified Gravity integration at 1ebf7621b8.
+The module link lacks can_set_direct_map, set_direct_map_invalid_noflush,
+set_direct_map_default_noflush and dcache_clean_inval_poc. The standalone
+Gravity display topic also depends on other platform topics for RTKit.

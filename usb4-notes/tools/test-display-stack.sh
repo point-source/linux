@@ -8,7 +8,7 @@ export GIT_NO_LAZY_FETCH=1
 here=$(dirname "$(realpath "$0")")
 cd "$(git rev-parse --show-toplevel)"
 display=$(git rev-parse --verify '3e40b256afa9^{commit}')
-host=$(git rev-parse --verify 'eb41f98ad7ae^{commit}')
+host=$(git rev-parse --verify '8c52b18de89a^{commit}')
 base=$(git rev-parse --verify 'd88db0afbbce^{commit}')
 git merge-base --is-ancestor "$base" "$host"
 work=$(realpath "$(mktemp -d)")
@@ -56,14 +56,16 @@ done
 echo "Building arm64 Image"
 "${build[@]}" -j"${JOBS:-8}" Image >"$work/build.log" 2>&1
 for symbol in tb_dp_source_listen tb_dp_source_prepare apple_cio4_dp_prepare \
-	dptx_offer_source dptxep_fini_tunnel dcp_hdr10_preset; do
+	dptx_offer_source dptxep_fini_tunnel dcp_hdr10_preset __param_dp_tunnel; do
 	grep -q " $symbol$" "$out/System.map" || { echo "Missing $symbol"; exit 1; }
 done
 
 for symbol in dptx_tunnel_test_store dev_attr_dptx_tunnel_test __param_lg_tunnel_wake \
-	__param_dptx_hpd_support __param_dptx_max_link_rate_raw __param_tunnel_rgb8; do
+	__param_dptx_hpd_support __param_dptx_max_link_rate_raw __param_tunnel_rgb8 \
+	dev_attr_dp_prepare dev_attr_dp_source_id dp_prepare_store __param_dp_lab \
+	__param_dp_auto_start __param_dp_auto_clock; do
 	if grep -q " $symbol$" "$out/System.map"; then
-		echo "Unexpected display test control $symbol"
+		echo "Unexpected tunnel test control $symbol"
 		exit 1
 	fi
 done
