@@ -8,6 +8,8 @@
 #include <drm/drm_modes.h>
 
 struct apple_dcp;
+struct dptx_link;
+struct hdr_output_metadata;
 
 struct dcp_parse_ctx {
 	struct apple_dcp *dcp;
@@ -93,10 +95,22 @@ struct dcp_display_mode {
 	struct dcp_color_mode sdr_444;
 	struct dcp_color_mode sdr;
 	struct dcp_color_mode best;
+	struct dcp_color_mode hdr10_rgb;
+	/* Native default or tunnel SDR choices at 16, 20, 24, 30 and 36 bpp. */
+	struct dcp_color_mode colors[5];
+	struct dptx_port *tunnel_port;
+	u8 num_colors;
 	/* Virtual color element used to bootstrap the generic display pipe. */
 	struct dcp_color_mode bootstrap;
 	bool vrr;
 };
+
+bool dcp_hdr10_preset(const struct hdr_output_metadata *meta);
+void dcp_mode_add_color(struct dcp_display_mode *mode, const struct dcp_color_mode *color);
+bool dcp_link_fits(struct dptx_link link, const struct drm_display_mode *mode,
+		   const struct dcp_color_mode *color);
+struct dcp_color_mode *dcp_tunnel_link_color(struct dcp_display_mode *mode,
+					     struct dptx_link link, bool hdr);
 
 struct dimension {
 	s64 total, front_porch, sync_width, active;
