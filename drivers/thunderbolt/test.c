@@ -9,6 +9,8 @@
 #include <kunit/test.h>
 #include <linux/idr.h>
 
+#include "apple-dp-source.h"
+#include "nhi.h"
 #include "tb.h"
 #include "tunnel.h"
 
@@ -33,16 +35,14 @@ static void kunit_ida_init(struct kunit *test, struct ida *ida)
 	kunit_alloc_resource(test, __ida_init, __ida_destroy, GFP_KERNEL, ida);
 }
 
-static void tb_test_switch_release(struct device *dev)
+static void tb_test_device_release(struct device *dev)
 {
 	/* The memory is owned by KUnit, nothing to do here */
 }
 
-static void tb_test_switch_put(void *data)
+static void tb_test_device_put(void *data)
 {
-	struct tb_switch *sw = data;
-
-	put_device(&sw->dev);
+	put_device(data);
 }
 
 static struct tb_switch *alloc_switch(struct kunit *test, u64 route,
@@ -60,9 +60,9 @@ static struct tb_switch *alloc_switch(struct kunit *test, u64 route,
 	 * HopID allocations take a reference to their routers and those devices
 	 * have to be initialized for that to work.
 	 */
-	sw->dev.release = tb_test_switch_release;
+	sw->dev.release = tb_test_device_release;
 	device_initialize(&sw->dev);
-	if (kunit_add_action_or_reset(test, tb_test_switch_put, sw))
+	if (kunit_add_action_or_reset(test, tb_test_device_put, &sw->dev))
 		return NULL;
 
 	sw->config.upstream_port_number = upstream_port;
@@ -1440,6 +1440,40 @@ static void tb_test_dp_bandwidth_available(struct kunit *test)
 	KUNIT_EXPECT_TRUE(test, tb_dp_bandwidth_available(in, out, 0, 0));
 }
 
+static void tb_test_dp_granularity(struct kunit *test)
+{
+	struct tb_switch *host, *dock, *dev;
+	struct tb_port *in, *out;
+
+	host = alloc_host_usb4(test);
+	KUNIT_ASSERT_NOT_NULL(test, host);
+	dock = alloc_dev_usb4(test, host, 0x1, true);
+	KUNIT_ASSERT_NOT_NULL(test, dock);
+	dev = alloc_dev_usb4(test, dock, 0x301, true);
+	KUNIT_ASSERT_NOT_NULL(test, dev);
+	in = &host->ports[5];
+	out = &dev->ports[14];
+
+	/* A busy Gen 4 path can later report more than 255 quarter units. */
+	dock->link_speed = 40;
+	dev->link_speed = 40;
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 25920), 500);
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 108000), 500);
+
+	/* A Gen 3 hop limits the estimate in either position. */
+	dock->link_speed = 20;
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 36000), 250);
+	dock->link_speed = 40;
+	dev->link_speed = 20;
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 36000), 250);
+
+	/* Requested bandwidth rounds up even when the estimate rounds down. */
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 63750), 250);
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 63751), 500);
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 77575), 500);
+	KUNIT_EXPECT_EQ(test, tb_dp_granularity(in, out, 127501), 1000);
+}
+
 static void tb_test_tunnel_dp(struct kunit *test)
 {
 	struct tb_switch *host, *dev;
@@ -1788,6 +1822,582 @@ static void tb_test_dp_tunnel_output(struct kunit *test)
 	}
 }
 
+struct tb_test_dp_source {
+	struct tb_tunnel *tunnel;
+	struct tb_nhi nhi;
+	struct apple_dp_source state;
+	struct work_struct loss;
+	unsigned int losses;
+	struct work_struct reply;
+	unsigned int prepares;
+	unsigned int checks;
+	int check_error;
+	int prepare_error;
+	u64 reply_cookie;
+	int result;
+	unsigned int starts;
+	unsigned int stops;
+	u8 port;
+};
+
+static void tb_test_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool active)
+{
+	struct tb_test_dp_source *source = container_of(nhi, typeof(*source), nhi);
+
+	apple_dp_source_change(&source->state, cookie, active);
+	source->port = port;
+	if (active)
+		source->starts++;
+	else
+		source->stops++;
+}
+
+static void tb_test_dp_source_loss(struct work_struct *work)
+{
+	struct tb_test_dp_source *source = container_of(work, typeof(*source), loss);
+
+	source->losses++;
+}
+
+static void tb_test_dp_source_reply(struct work_struct *work)
+{
+	struct tb_test_dp_source *source = container_of(work, typeof(*source), reply);
+	struct tb_dp_source_route route;
+
+	source->result = tb_dp_source_prepare(source->reply_cookie, &source->loss, &route);
+}
+
+static int tb_test_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
+				     struct tb_dp_source_route *route)
+{
+	struct tb_test_dp_source *source = container_of(nhi, typeof(*source), nhi);
+	const struct apple_dp_limits limits = { .rate = 8100, .lanes = 4 };
+	int ret;
+
+	source->prepares++;
+	if (port != source->port)
+		return -EINVAL;
+	ret = apple_dp_source_begin(&source->state, cookie, limits);
+	if (ret || source->prepare_error)
+		return ret ?: source->prepare_error;
+	ret = apple_dp_source_clock(&source->state, cookie, limits);
+	if (!ret) {
+		route->connector = NULL;
+		route->input = 1;
+		route->max_rate = source->state.limits.rate;
+		route->max_lanes = source->state.limits.lanes;
+	}
+	return ret;
+}
+
+static int tb_test_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie)
+{
+	struct tb_test_dp_source *source = container_of(nhi, typeof(*source), nhi);
+
+	if (port != source->port || cookie != source->state.cookie)
+		return -ESTALE;
+	source->checks++;
+	return source->check_error;
+}
+
+static const struct tb_nhi_ops tb_test_dp_source_ops = {
+	.dp_source = tb_test_dp_source_notify,
+	.dp_prepare = tb_test_dp_source_prepare,
+	.dp_validate = tb_test_dp_source_validate,
+};
+
+KUNIT_DEFINE_ACTION_WRAPPER(tb_test_tunnel_put, tb_tunnel_put, struct tb_tunnel *)
+
+static struct tb_test_dp_source *
+tb_test_alloc_dp_source(struct kunit *test, struct list_head **tunnels)
+{
+	struct tb_test_dp_source *source;
+	struct tb_switch *host, *dock;
+	struct tb *tb;
+
+	host = alloc_host(test);
+	KUNIT_ASSERT_NOT_NULL(test, host);
+	dock = alloc_dev_default(test, host, 0x1, true);
+	KUNIT_ASSERT_NOT_NULL(test, dock);
+	tb = tb_test_alloc_domain(test, host, tunnels);
+	KUNIT_ASSERT_NOT_NULL(test, tb);
+	source = kunit_kzalloc(test, sizeof(*source), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, source);
+	tb->dev.release = tb_test_device_release;
+	device_initialize(&tb->dev);
+	KUNIT_ASSERT_EQ(test, kunit_add_action_or_reset(test, tb_test_device_put, &tb->dev), 0);
+	tb->nhi = &source->nhi;
+	INIT_WORK(&source->loss, tb_test_dp_source_loss);
+	INIT_WORK(&source->reply, tb_test_dp_source_reply);
+
+	source->tunnel = tb_tunnel_alloc_dp(tb, &host->ports[5], &dock->ports[13], 1, 0, 0,
+					    tb_test_dp_tunnel_active);
+	KUNIT_ASSERT_NOT_NULL(test, source->tunnel);
+	KUNIT_ASSERT_EQ(test, kunit_add_action_or_reset(test, tb_test_tunnel_put,
+						      source->tunnel), 0);
+	return source;
+}
+
+static void tb_test_dp_activate(struct tb_tunnel *tunnel, struct list_head *tunnels)
+{
+	int i;
+
+	lockdep_assert_held(&tunnel->tb->lock);
+	list_add_tail(&tunnel->list, tunnels);
+	tunnel->state = TB_TUNNEL_ACTIVATING;
+	tunnel->dprx_started = true;
+	for (i = 0; i < tunnel->npaths; i++)
+		tunnel->paths[i]->activated = true;
+}
+
+static noinline_for_stack void
+tb_test_dp_begin(struct kunit *test, struct tb_test_dp_source *source, struct list_head *tunnels)
+{
+	struct tb_dp_source_route route = {};
+	struct tb_tunnel *tunnel = source->tunnel;
+	struct tb_port *in = tunnel->src_port;
+	struct tb *tb = tunnel->tb;
+	u64 first;
+
+	mutex_lock(&tb->lock);
+	tb_test_dp_activate(tunnel, tunnels);
+
+	/* No host source, incomplete paths, or a discovered active tunnel. */
+	tb_dp_source_start(tunnel);
+	tb->nhi->ops = &tb_test_dp_source_ops;
+	tunnel->paths[0]->activated = false;
+	tb_dp_source_start(tunnel);
+	tunnel->paths[0]->activated = true;
+	tunnel->state = TB_TUNNEL_ACTIVE;
+	tb_dp_source_start(tunnel);
+	KUNIT_EXPECT_EQ(test, source->starts, 0);
+
+	/* Signal preparation once, while the receiver is still waiting. */
+	tunnel->state = TB_TUNNEL_ACTIVATING;
+	tb_dp_source_start(tunnel);
+	tb_dp_source_start(tunnel);
+	first = source->state.cookie;
+	KUNIT_EXPECT_NE(test, first, 0);
+	KUNIT_EXPECT_EQ(test, source->port, in->port);
+	KUNIT_EXPECT_EQ(test, source->starts, 1);
+
+	mutex_unlock(&tb->lock);
+
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(0, &source->loss, &route), -EINVAL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, NULL, &route), -EINVAL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, NULL), -EINVAL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(0, &source->loss), -EINVAL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, NULL), -EINVAL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->loss), -ESTALE);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
+	tunnel->paths[0]->activated = false;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -ENOLINK);
+	tunnel->paths[0]->activated = true;
+	tunnel->dprx_canceled = true;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -ENOLINK);
+	tunnel->dprx_canceled = false;
+	tunnel->state = TB_TUNNEL_ACTIVE;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -ENOLINK);
+	tunnel->state = TB_TUNNEL_ACTIVATING;
+	KUNIT_EXPECT_EQ(test, source->prepares, 0);
+}
+
+static noinline_for_stack void
+tb_test_dp_replace(struct kunit *test, struct tb_test_dp_source *source)
+{
+	struct tb_dp_source_route route = {};
+	struct tb_tunnel *tunnel = source->tunnel;
+	struct tb_tunnel old = {};
+	struct tb_port *in = tunnel->src_port;
+	struct tb *tb = tunnel->tb;
+	u64 first = source->state.cookie;
+
+	/* Replacing the tunnel must invalidate even a pending reply. */
+	mutex_lock(&tb->lock);
+	source->reply_cookie = first;
+	schedule_work(&source->reply);
+	tb_dp_source_stop(tunnel, NULL);
+	tb_dp_source_stop(tunnel, NULL);
+	KUNIT_EXPECT_EQ(test, source->state.cookie, 0);
+	KUNIT_EXPECT_EQ(test, source->stops, 1);
+	tb_dp_source_start(tunnel);
+	KUNIT_EXPECT_NE(test, source->state.cookie, first);
+	KUNIT_EXPECT_NE(test, source->state.cookie, 0);
+	KUNIT_EXPECT_EQ(test, source->starts, 2);
+
+	/* A late stop for the same input must preserve the new activation. */
+	old.tb = tb;
+	old.src_port = in;
+	old.dp_source_id = first;
+	INIT_LIST_HEAD(&old.dp_source_node);
+	tb_dp_source_stop(&old, in);
+	KUNIT_EXPECT_EQ(test, old.dp_source_id, 0);
+	KUNIT_EXPECT_EQ(test, source->state.cookie, tunnel->dp_source_id);
+	mutex_unlock(&tb->lock);
+	flush_work(&source->reply);
+	KUNIT_EXPECT_EQ(test, source->result, -ESTALE);
+	KUNIT_EXPECT_EQ(test, source->prepares, 0);
+	KUNIT_EXPECT_FALSE(test, source->state.armed);
+
+	/* The hook may have failed after touching hardware. Never replay. */
+	first = source->state.cookie;
+	source->prepare_error = -EIO;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -EIO);
+	KUNIT_EXPECT_EQ(test, route.input, 0);
+	KUNIT_EXPECT_EQ(test, route.max_rate, 0);
+	KUNIT_EXPECT_EQ(test, route.max_lanes, 0);
+	source->prepare_error = 0;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -EALREADY);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
+	KUNIT_EXPECT_EQ(test, source->prepares, 1);
+	mutex_lock(&tb->lock);
+	tb_dp_source_stop(tunnel, tunnel->dst_port);
+	tb_dp_source_start(tunnel);
+	mutex_unlock(&tb->lock);
+	flush_work(&source->loss);
+	KUNIT_EXPECT_EQ(test, source->losses, 0);
+}
+
+static noinline_for_stack void
+tb_test_dp_unwatch(struct kunit *test, struct tb_test_dp_source *source)
+{
+	struct tb_dp_source_route route = {};
+	struct tb_tunnel *tunnel = source->tunnel;
+	struct tb *tb = tunnel->tb;
+	u64 first;
+
+	/* Unsubscribe cannot re-enable preparation on a live source. */
+	first = source->state.cookie;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), 0);
+	KUNIT_EXPECT_EQ(test, route.input, 1);
+	KUNIT_EXPECT_EQ(test, route.max_rate, 8100);
+	KUNIT_EXPECT_EQ(test, route.max_lanes, 4);
+	KUNIT_EXPECT_TRUE(test, tb_dp_source_is_current(first, &source->loss));
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->reply));
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -EBUSY);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->reply), -ESTALE);
+	tunnel->paths[0]->activated = false;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->loss), -ENOLINK);
+	tunnel->paths[0]->activated = true;
+	tunnel->dprx_canceled = true;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->loss), -ENOLINK);
+	tunnel->dprx_canceled = false;
+	tunnel->state = TB_TUNNEL_ACTIVE;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->loss), -ENOLINK);
+	tunnel->state = TB_TUNNEL_ACTIVATING;
+	KUNIT_EXPECT_EQ(test, source->checks, 0);
+	source->check_error = -EIO;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->loss), -EIO);
+	source->check_error = 0;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->loss), 0);
+	KUNIT_EXPECT_EQ(test, source->checks, 2);
+	KUNIT_EXPECT_EQ(test, source->prepares, 2);
+	tb_dp_source_unwatch(first, &source->loss);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(first, &source->loss), -ESTALE);
+	KUNIT_EXPECT_EQ(test, source->checks, 2);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), -EALREADY);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
+	mutex_lock(&tb->lock);
+	tb_dp_source_stop(tunnel, tunnel->dst_port);
+	tb_dp_source_start(tunnel);
+	mutex_unlock(&tb->lock);
+	flush_work(&source->loss);
+	KUNIT_EXPECT_EQ(test, source->losses, 0);
+}
+
+static void tb_test_dp_source_lifetime(struct kunit *test)
+{
+	struct tb_dp_source_route route = {};
+	struct tb_test_dp_source *source;
+	struct tb_tunnel *tunnel;
+	struct list_head *tunnels;
+	struct tb *tb;
+	u64 first;
+	int i;
+
+	source = tb_test_alloc_dp_source(test, &tunnels);
+	tunnel = source->tunnel;
+	tb = tunnel->tb;
+	tb_test_dp_begin(test, source, tunnels);
+	tb_test_dp_replace(test, source);
+	tb_test_dp_unwatch(test, source);
+
+	/* Suspend and loss on a different branch must leave the consumer quiet. */
+	for (i = 0; i < 2; i++) {
+		first = source->state.cookie;
+		KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), 0);
+		mutex_lock(&tb->lock);
+		tb_dp_source_stop(tunnel, i ? &tb->root_switch->ports[3] : NULL);
+		tb_dp_source_start(tunnel);
+		mutex_unlock(&tb->lock);
+		flush_work(&source->loss);
+		KUNIT_EXPECT_EQ(test, source->losses, 0);
+		KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
+		tb_dp_source_unwatch(first, &source->loss);
+	}
+
+	/* A DP OUT unplug can leave the dock attached. Deliver loss once. */
+	first = source->state.cookie;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_prepare(first, &source->loss, &route), 0);
+	KUNIT_EXPECT_EQ(test, route.input, 1);
+	KUNIT_EXPECT_EQ(test, route.max_rate, 8100);
+	KUNIT_EXPECT_EQ(test, route.max_lanes, 4);
+	KUNIT_EXPECT_TRUE(test, source->state.consumed);
+	KUNIT_EXPECT_EQ(test, source->prepares, 5);
+	mutex_lock(&tb->lock);
+	tunnel->state = TB_TUNNEL_ACTIVE;
+	tb_dp_source_stop(tunnel, tunnel->dst_port);
+	tb_dp_source_stop(tunnel, tunnel->dst_port);
+	KUNIT_EXPECT_EQ(test, source->stops, 7);
+	KUNIT_EXPECT_EQ(test, source->state.cookie, 0);
+	list_del_init(&tunnel->list);
+	mutex_unlock(&tb->lock);
+	flush_work(&source->loss);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(first, &source->loss));
+	tb_dp_source_unwatch(first, &source->loss);
+	KUNIT_EXPECT_EQ(test, source->losses, 1);
+
+	tunnel->dprx_started = false;
+	tunnel->state = TB_TUNNEL_INACTIVE;
+	for (i = 0; i < tunnel->npaths; i++)
+		tunnel->paths[i]->activated = false;
+}
+
+struct tb_test_dp_listener {
+	struct fwnode_handle connector;
+	struct fwnode_handle other;
+	struct tb_test_dp_source *source;
+	struct completion entered;
+	struct completion ready;
+	unsigned int calls;
+	u64 ids[2];
+	bool pending[2];
+	int results[2];
+};
+
+static void tb_test_dp_start(void *data, u64 id)
+{
+	struct tb_test_dp_listener *ctx = data;
+	struct tb_dp_source_route route = {};
+	unsigned int i = ctx->calls++;
+
+	if (i >= ARRAY_SIZE(ctx->ids))
+		return;
+	ctx->ids[i] = id;
+	complete(&ctx->entered);
+	ctx->pending[i] = tb_dp_source_can_prepare(id);
+	ctx->results[i] = tb_dp_source_prepare(id, &ctx->source->loss, &route);
+	complete(&ctx->ready);
+}
+
+static noinline_for_stack void
+tb_test_dp_late_listener(struct kunit *test, struct tb_test_dp_listener *ctx)
+{
+	struct tb_test_dp_source *source = ctx->source;
+	struct tb_tunnel *tunnel = source->tunnel;
+	struct tb_dp_source_listener *listener;
+	struct tb *tb = tunnel->tb;
+	u64 next;
+
+	/* Now publish the input before its display driver registers. */
+	ctx->calls = 0;
+	mutex_lock(&tb->lock);
+	tb_dp_source_start(tunnel);
+	next = source->state.cookie;
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&ctx->connector, 1, next));
+	KUNIT_EXPECT_FALSE(test, tunnel->dp_source_offered);
+	mutex_unlock(&tb->lock);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_can_prepare(next));
+
+	listener = tb_dp_source_listen(&ctx->connector, 1, tb_test_dp_start, ctx);
+	KUNIT_EXPECT_NOT_ERR_OR_NULL(test, listener);
+	if (!IS_ERR_OR_NULL(listener)) {
+		KUNIT_EXPECT_NE(test, wait_for_completion_timeout(&ctx->ready, HZ), 0);
+		tb_dp_source_unlisten(listener);
+	}
+	KUNIT_EXPECT_EQ(test, ctx->calls, 1);
+	KUNIT_EXPECT_TRUE(test, ctx->pending[0]);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_can_prepare(next));
+	KUNIT_EXPECT_EQ(test, ctx->ids[0], next);
+	KUNIT_EXPECT_EQ(test, ctx->results[0], 0);
+	KUNIT_EXPECT_EQ(test, source->prepares, 2);
+	KUNIT_EXPECT_TRUE(test, tunnel->dp_source_offered);
+	KUNIT_EXPECT_NULL(test, tunnel->dp_wait_connector);
+
+	mutex_lock(&tb->lock);
+	tb_dp_source_stop(tunnel, tunnel->dst_port);
+	list_del_init(&tunnel->list);
+	mutex_unlock(&tb->lock);
+	flush_work(&source->loss);
+	KUNIT_EXPECT_EQ(test, source->losses, 2);
+	tb_dp_source_unwatch(next, &source->loss);
+}
+
+static void tb_test_dp_source_listener(struct kunit *test)
+{
+	struct tb_dp_source_listener *listener, *duplicate;
+	struct tb_test_dp_listener *ctx;
+	struct tb_test_dp_source *source;
+	struct list_head *tunnels;
+	struct tb_tunnel *tunnel;
+	struct tb *tb;
+	u64 first, next;
+	int i;
+
+	source = tb_test_alloc_dp_source(test, &tunnels);
+	tunnel = source->tunnel;
+	tb = tunnel->tb;
+	tb->nhi->ops = &tb_test_dp_source_ops;
+	ctx = kunit_kzalloc(test, sizeof(*ctx), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, ctx);
+	ctx->source = source;
+	init_completion(&ctx->entered);
+	init_completion(&ctx->ready);
+	listener = tb_dp_source_listen(&ctx->connector, 1, tb_test_dp_start, ctx);
+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, listener);
+	duplicate = tb_dp_source_listen(&ctx->connector, 1, tb_test_dp_start, ctx);
+	KUNIT_EXPECT_EQ(test, PTR_ERR_OR_ZERO(duplicate), -EBUSY);
+	if (!IS_ERR(duplicate))
+		tb_dp_source_unlisten(duplicate);
+
+	mutex_lock(&tb->lock);
+	tb_test_dp_activate(tunnel, tunnels);
+	tb_dp_source_start(tunnel);
+	first = source->state.cookie;
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&ctx->other, 1, first));
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&ctx->connector, 0, first));
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&ctx->connector, 1, 0));
+	KUNIT_EXPECT_FALSE(test, tunnel->dp_source_offered);
+	KUNIT_EXPECT_TRUE(test, tb_dp_source_offer(&ctx->connector, 1, first));
+	KUNIT_EXPECT_TRUE(test, tunnel->dp_source_offered);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&ctx->connector, 1, first));
+	KUNIT_EXPECT_NE(test, wait_for_completion_timeout(&ctx->entered, HZ), 0);
+
+	/* Replace the input while its first callback is waiting for the domain. */
+	tb_dp_source_stop(tunnel, tunnel->src_port);
+	KUNIT_EXPECT_FALSE(test, tunnel->dp_source_offered);
+	tb_dp_source_start(tunnel);
+	next = source->state.cookie;
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&ctx->connector, 1, first));
+	KUNIT_EXPECT_TRUE(test, tb_dp_source_offer(&ctx->connector, 1, next));
+	mutex_unlock(&tb->lock);
+
+	KUNIT_EXPECT_NE(test, wait_for_completion_timeout(&ctx->ready, HZ), 0);
+	KUNIT_EXPECT_NE(test, wait_for_completion_timeout(&ctx->ready, HZ), 0);
+	tb_dp_source_unlisten(listener);
+	KUNIT_EXPECT_EQ(test, ctx->calls, 2);
+	KUNIT_EXPECT_FALSE(test, ctx->pending[0]);
+	KUNIT_EXPECT_TRUE(test, ctx->pending[1]);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_can_prepare(0));
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_can_prepare(next));
+	KUNIT_EXPECT_EQ(test, ctx->ids[0], first);
+	KUNIT_EXPECT_EQ(test, ctx->results[0], -ESTALE);
+	KUNIT_EXPECT_NE(test, first, next);
+	KUNIT_EXPECT_EQ(test, ctx->ids[1], next);
+	KUNIT_EXPECT_EQ(test, ctx->results[1], 0);
+	KUNIT_EXPECT_EQ(test, source->prepares, 1);
+
+	/* Stopping delivery of new sources must not cancel prepared loss work. */
+	mutex_lock(&tb->lock);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_offer(&ctx->connector, 1, next));
+	tb_dp_source_stop(tunnel, tunnel->src_port);
+	mutex_unlock(&tb->lock);
+	flush_work(&source->loss);
+	KUNIT_EXPECT_EQ(test, source->losses, 1);
+	tb_dp_source_unwatch(next, &source->loss);
+
+	tb_test_dp_late_listener(test, ctx);
+	tunnel->state = TB_TUNNEL_INACTIVE;
+	for (i = 0; i < tunnel->npaths; i++)
+		tunnel->paths[i]->activated = false;
+}
+
+static void tb_test_dp_adapter_limits(struct kunit *test)
+{
+	const u32 in = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR2) |
+		       FIELD_PREP(DP_COMMON_CAP_LANES_MASK, DP_COMMON_CAP_4_LANES);
+	const u32 out = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR3) |
+			FIELD_PREP(DP_COMMON_CAP_LANES_MASK, DP_COMMON_CAP_2_LANES);
+	struct apple_dp_limits limits;
+
+	/* The rate and lane count can come from opposite ends. */
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(in, out, &limits), 0);
+	KUNIT_EXPECT_EQ(test, limits.rate, 5400);
+	KUNIT_EXPECT_EQ(test, limits.lanes, 2);
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(out, in, &limits), 0);
+	KUNIT_EXPECT_EQ(test, limits.rate, 5400);
+	KUNIT_EXPECT_EQ(test, limits.lanes, 2);
+
+	/* An invalid local field cannot be hidden by a valid remote field. */
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(DP_COMMON_CAP_RATE_MASK, out, &limits),
+			-ERANGE);
+}
+
+static void tb_test_dp_source_limits(struct kunit *test)
+{
+	const struct apple_dp_limits full = { .rate = 8100, .lanes = 4 };
+	const struct apple_dp_limits half = { .rate = 8100, .lanes = 2 };
+	const struct apple_dp_limits slow = { .rate = 5400, .lanes = 4 };
+	struct apple_dp_source source;
+
+	apple_dp_source_change(&source, 1, true);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, slow), -EAGAIN);
+	KUNIT_ASSERT_EQ(test, apple_dp_source_begin(&source, 1, slow), 0);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source, 1, full), -EALREADY);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, full), -ENOLINK);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 1, slow), -EALREADY);
+	apple_dp_source_change(&source, 1, false);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_begin(&source, 1, slow), -ESTALE);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 0, slow), -ESTALE);
+
+	/* A change in lane count alone invalidates the prepared path. */
+	apple_dp_source_change(&source, 2, true);
+	KUNIT_ASSERT_EQ(test, apple_dp_source_begin(&source, 2, full), 0);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 2, half), -ENOLINK);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 2, full), -EALREADY);
+	apple_dp_source_change(&source, 3, true);
+	KUNIT_ASSERT_EQ(test, apple_dp_source_begin(&source, 3, half), 0);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_clock(&source, 3, half), 0);
+	KUNIT_EXPECT_TRUE(test, apple_dp_source_matches(&source, half));
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_matches(&source, full));
+}
+
+static void tb_test_dp_source_caps(struct kunit *test)
+{
+	struct apple_dp_limits limits;
+	u32 cap, lanes;
+
+	for (lanes = 0; lanes <= DP_COMMON_CAP_4_LANES; lanes++) {
+		cap = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR2) |
+		      FIELD_PREP(DP_COMMON_CAP_LANES_MASK, lanes);
+		KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, &limits), 0);
+		KUNIT_EXPECT_EQ(test, limits.rate, 5400);
+		KUNIT_EXPECT_EQ(test, limits.lanes, 1U << lanes);
+	}
+
+	cap = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR3);
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, &limits), 0);
+	KUNIT_EXPECT_EQ(test, limits.rate, 8100);
+	KUNIT_EXPECT_EQ(test, limits.lanes, 1);
+
+	/* Optional higher rates do not select a different line coding. */
+	cap |= DP_COMMON_CAP_UHBR20;
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, &limits), -ERANGE);
+	cap |= DP_COMMON_CAP_UHBR10;
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, &limits), 0);
+	KUNIT_EXPECT_EQ(test, limits.rate, 8100);
+	KUNIT_EXPECT_EQ(test, limits.lanes, 1);
+	cap |= FIELD_PREP(DP_COMMON_CAP_LANES_MASK, DP_COMMON_CAP_4_LANES);
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, &limits), 0);
+	KUNIT_EXPECT_EQ(test, limits.rate, 8100);
+	KUNIT_EXPECT_EQ(test, limits.lanes, 4);
+	cap &= ~(DP_COMMON_CAP_UHBR10 | DP_COMMON_CAP_UHBR20);
+	cap |= DP_COMMON_CAP_LANES_MASK;
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, &limits), -ERANGE);
+	cap = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR);
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, &limits), -ERANGE);
+}
+
 static void tb_test_dp_tunnel_isolation(struct kunit *test)
 {
 	struct tb_switch *host, *dock, *display;
@@ -1852,6 +2462,87 @@ static void tb_test_dp_tunnel_isolation(struct kunit *test)
 		local->paths[i]->activated = false;
 	tb_tunnel_put(chained);
 	tb_tunnel_put(local);
+}
+
+static unsigned int tb_test_dp_preferred_min_rate(struct tb_nhi *nhi, u8 port)
+{
+	return port == 5 ? 5400 : 0;
+}
+
+static void tb_test_dp_source_budget(struct kunit *test)
+{
+	static const struct tb_nhi_ops ops = {
+		.dp_preferred_min_rate = tb_test_dp_preferred_min_rate,
+	};
+	const u32 full = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR3) |
+			 FIELD_PREP(DP_COMMON_CAP_LANES_MASK, DP_COMMON_CAP_4_LANES);
+	struct tb_switch *host, *dock;
+	struct list_head *tunnels;
+	struct tb_port *in;
+	struct tb *tb;
+	u32 cap, initial;
+
+	host = alloc_host(test);
+	KUNIT_ASSERT_NOT_NULL(test, host);
+	dock = alloc_dev_default(test, host, 0x1, true);
+	KUNIT_ASSERT_NOT_NULL(test, dock);
+	tb = tb_test_alloc_domain(test, host, &tunnels);
+	KUNIT_ASSERT_NOT_NULL(test, tb);
+	host->tb = tb;
+	dock->tb = tb;
+	tb->nhi = kunit_kzalloc(test, sizeof(*tb->nhi), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, tb->nhi);
+	in = &host->ports[5];
+
+	/* The default policy prefers HBR x4 over HBR2 x2. */
+	cap = full;
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 8640, full, &cap), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 2700);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_lanes(cap), 4);
+
+	tb->nhi->ops = &ops;
+	cap = full | DP_COMMON_CAP_LTTPR_NS;
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 8640, full, &cap), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 5400);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_lanes(cap), 2);
+	KUNIT_EXPECT_TRUE(test, cap & DP_COMMON_CAP_LTTPR_NS);
+
+	/* A second stream can have 10080 Mb/s before DPTX negotiation. */
+	initial = full | DP_COMMON_CAP_LTTPR_NS;
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 10080, full | DP_COMMON_CAP_BW_MODE,
+						     &initial), 0);
+	KUNIT_EXPECT_EQ(test, initial, cap);
+
+	/* Skip RBR x4 if only HBR2 x1 can be prepared. */
+	cap = full;
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 5184, full, &cap), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 5400);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_lanes(cap), 1);
+	cap = full;
+	/* No preferred combination fits. Keep the ordinary fallback. */
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 4319, full, &cap), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 1620);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_lanes(cap), 2);
+	cap = full;
+	KUNIT_EXPECT_EQ(test, tb_dp_reduce_bandwidth(in, 1295, full, &cap), -ENOSR);
+	KUNIT_EXPECT_EQ(test, cap, full);
+
+	/* Preserve extended capabilities while limiting the initial link. */
+	cap = full | DP_COMMON_CAP_UHBR10;
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 8640, full, &cap), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 5400);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_lanes(cap), 2);
+	KUNIT_EXPECT_TRUE(test, cap & DP_COMMON_CAP_UHBR10);
+	cap = full;
+
+	/* Do not apply the host limit to another input or another router. */
+	in = &host->ports[6];
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 8640, full, &cap), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 2700);
+	cap = full;
+	in = &dock->ports[5];
+	KUNIT_ASSERT_EQ(test, tb_dp_reduce_bandwidth(in, 8640, full, &cap), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_cap_get_rate(cap), 2700);
 }
 
 static void tb_test_dp_usb3_budget(struct kunit *test)
@@ -2437,6 +3128,69 @@ static void tb_test_credit_alloc_dp(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, path->hops[1].nfc_credits, 0U);
 	KUNIT_EXPECT_EQ(test, path->hops[1].initial_credits, 1U);
 
+	tb_tunnel_put(tunnel);
+}
+
+static void tb_test_credit_alloc_dp_full(struct kunit *test)
+{
+	struct tb_switch *host, *dock, *dev;
+	struct tb_port *in, *out, *up;
+	struct tb_tunnel *tunnel;
+
+	host = alloc_host_usb4(test);
+	dock = alloc_dev_usb4(test, host, 0x1, true);
+	dev = alloc_dev_usb4(test, dock, 0x301, true);
+	in = &host->ports[5];
+	out = &dev->ports[14];
+	up = &dock->ports[1];
+
+	/* The intermediate router has buffers for just two streams. */
+	dock->max_usb3_credits = 0;
+	dock->max_pcie_credits = 0;
+	dock->max_dma_credits = 1;
+	up->total_credits = 42;
+
+	up->config.nfc_credits = 2 * dock->min_dp_main_credits;
+	tunnel = tb_tunnel_alloc_dp(NULL, in, out, 1, 0, 0, tb_test_dp_tunnel_active);
+	KUNIT_EXPECT_NULL(test, tunnel);
+	if (tunnel)
+		tb_tunnel_put(tunnel);
+
+	/* The failed attempt must release the path and its Hop IDs. */
+	up->config.nfc_credits = dock->min_dp_main_credits;
+	tunnel = tb_tunnel_alloc_dp(NULL, in, out, 1, 0, 0, tb_test_dp_tunnel_active);
+	KUNIT_ASSERT_NOT_NULL(test, tunnel);
+	KUNIT_EXPECT_EQ(test, tunnel->paths[0]->path_length, 3);
+	KUNIT_EXPECT_EQ(test, tunnel->paths[0]->hops[1].nfc_credits, 18U);
+	KUNIT_EXPECT_EQ(test, tunnel->paths[0]->hops[2].nfc_credits, 18U);
+	tb_tunnel_put(tunnel);
+}
+
+static void tb_test_credit_alloc_dp_single_lane(struct kunit *test)
+{
+	struct tb_switch *host, *dev;
+	struct tb_tunnel *tunnel;
+
+	host = alloc_host_usb4(test);
+	dev = alloc_dev_usb4(test, host, 0x1, false);
+
+	/* 60 buffers less control, USB3 and one DP stream leave 25 for PCIe. */
+	tunnel = tb_tunnel_alloc_dp(NULL, &host->ports[5], &dev->ports[13],
+				    0, 0, 0, tb_test_dp_tunnel_active);
+	KUNIT_ASSERT_NOT_NULL(test, tunnel);
+	KUNIT_EXPECT_EQ(test, tunnel->paths[0]->hops[1].nfc_credits, 18U);
+	tb_tunnel_put(tunnel);
+
+	dev->ports[1].config.nfc_credits = dev->min_dp_main_credits;
+	tunnel = tb_tunnel_alloc_dp(NULL, &host->ports[6], &dev->ports[14],
+				    0, 0, 0, tb_test_dp_tunnel_active);
+	KUNIT_EXPECT_NULL(test, tunnel);
+	if (tunnel)
+		tb_tunnel_put(tunnel);
+
+	tunnel = tb_tunnel_alloc_pci(NULL, &dev->ports[9], &host->ports[8]);
+	KUNIT_ASSERT_NOT_NULL(test, tunnel);
+	KUNIT_EXPECT_EQ(test, tunnel->paths[0]->hops[1].initial_credits, 25U);
 	tb_tunnel_put(tunnel);
 }
 
@@ -3343,6 +4097,7 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_path_mixed_chain_reverse),
 	KUNIT_CASE(tb_test_tunnel_pcie),
 	KUNIT_CASE(tb_test_dp_bandwidth_available),
+	KUNIT_CASE(tb_test_dp_granularity),
 	KUNIT_CASE(tb_test_tunnel_dp),
 	KUNIT_CASE(tb_test_tunnel_dp_chain),
 	KUNIT_CASE(tb_test_tunnel_dp_tree),
@@ -3350,7 +4105,13 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_tunnel_3dp),
 	KUNIT_CASE(tb_test_tunnel_port_on_path),
 	KUNIT_CASE(tb_test_dp_tunnel_output),
+	KUNIT_CASE(tb_test_dp_source_lifetime),
+	KUNIT_CASE(tb_test_dp_source_listener),
+	KUNIT_CASE(tb_test_dp_adapter_limits),
+	KUNIT_CASE(tb_test_dp_source_limits),
+	KUNIT_CASE(tb_test_dp_source_caps),
 	KUNIT_CASE(tb_test_dp_tunnel_isolation),
+	KUNIT_CASE(tb_test_dp_source_budget),
 	KUNIT_CASE(tb_test_dp_usb3_budget),
 	KUNIT_CASE(tb_test_tunnel_usb3),
 	KUNIT_CASE(tb_test_tunnel_dma),
@@ -3363,6 +4124,8 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_credit_alloc_pcie),
 	KUNIT_CASE(tb_test_credit_alloc_without_dp),
 	KUNIT_CASE(tb_test_credit_alloc_dp),
+	KUNIT_CASE(tb_test_credit_alloc_dp_full),
+	KUNIT_CASE(tb_test_credit_alloc_dp_single_lane),
 	KUNIT_CASE(tb_test_credit_alloc_usb3),
 	KUNIT_CASE(tb_test_credit_alloc_dma),
 	KUNIT_CASE(tb_test_credit_alloc_dma_multiple),
