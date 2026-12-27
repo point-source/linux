@@ -1434,7 +1434,7 @@ int tb_pci_port_enable(struct tb_port *port, bool enable)
  *
  * Checks if the DP OUT adapter port has HPD bit already set.
  *
- * Return: %1 if HPD is active, %0 otherwise.
+ * Return: %1 if HPD is active, %0 if inactive or a negative errno on error.
  */
 int tb_dp_port_hpd_is_active(struct tb_port *port)
 {
