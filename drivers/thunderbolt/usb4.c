@@ -2816,6 +2816,20 @@ int usb4_dp_port_set_nrd(struct tb_port *port, int rate, int lanes)
 			     port->cap_adap + ADP_DP_CS_2, 1);
 }
 
+static int usb4_dp_granularity(u32 val)
+{
+	switch (FIELD_GET(ADP_DP_CS_2_GR_MASK, val)) {
+	case ADP_DP_CS_2_GR_0_25G:
+		return 250;
+	case ADP_DP_CS_2_GR_0_5G:
+		return 500;
+	case ADP_DP_CS_2_GR_1G:
+		return 1000;
+	}
+
+	return -EINVAL;
+}
+
 /**
  * usb4_dp_port_granularity() - Return granularity for the bandwidth values
  * @port: DP IN adapter
@@ -2841,19 +2855,7 @@ int usb4_dp_port_granularity(struct tb_port *port)
 	if (ret)
 		return ret;
 
-	val &= ADP_DP_CS_2_GR_MASK;
-	val >>= ADP_DP_CS_2_GR_SHIFT;
-
-	switch (val) {
-	case ADP_DP_CS_2_GR_0_25G:
-		return 250;
-	case ADP_DP_CS_2_GR_0_5G:
-		return 500;
-	case ADP_DP_CS_2_GR_1G:
-		return 1000;
-	}
-
-	return -EINVAL;
+	return usb4_dp_granularity(val);
 }
 
 /**
@@ -2909,7 +2911,7 @@ int usb4_dp_port_set_granularity(struct tb_port *port, int granularity)
  *
  * Sets the estimated bandwidth to @bw. Set the granularity by calling
  * usb4_dp_port_set_granularity() before calling this. The @bw is rounded
- * down to the closest granularity multiplier.
+ * down to whole units and capped at the largest encodable estimate.
  *
  * Return:
  * * %0 - On success.
@@ -2918,24 +2920,30 @@ int usb4_dp_port_set_granularity(struct tb_port *port, int granularity)
  */
 int usb4_dp_port_set_estimated_bandwidth(struct tb_port *port, int bw)
 {
-	u32 val, granularity;
-	int ret;
+	int granularity, ret;
+	u32 val, units;
 
 	if (!is_usb4_dpin(port))
 		return -EOPNOTSUPP;
-
-	ret = usb4_dp_port_granularity(port);
-	if (ret < 0)
-		return ret;
-	granularity = ret;
+	if (bw < 0)
+		return -EINVAL;
 
 	ret = tb_port_read(port, &val, TB_CFG_PORT,
 			   port->cap_adap + ADP_DP_CS_2, 1);
 	if (ret)
 		return ret;
 
+	granularity = usb4_dp_granularity(val);
+	if (granularity < 0)
+		return granularity;
+
+	/* An inherited tunnel can already have a finer granularity. */
+	units = min_t(u32, bw / granularity, FIELD_MAX(ADP_DP_CS_2_ESTIMATED_BW_MASK));
+	if (FIELD_GET(ADP_DP_CS_2_ESTIMATED_BW_MASK, val) == units)
+		return 0;
+
 	val &= ~ADP_DP_CS_2_ESTIMATED_BW_MASK;
-	val |= (bw / granularity) << ADP_DP_CS_2_ESTIMATED_BW_SHIFT;
+	val |= FIELD_PREP(ADP_DP_CS_2_ESTIMATED_BW_MASK, units);
 
 	return tb_port_write(port, &val, TB_CFG_PORT,
 			     port->cap_adap + ADP_DP_CS_2, 1);
