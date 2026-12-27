@@ -122,6 +122,27 @@ after filtering. The other three covered a downstream source, an
 unrestricted host and the Apple driver with the opt-in disabled.
 These tests do not establish physical dock recovery.
 
+## When two outputs overlap
+
+The output from a failed tunnel can remain in the resource list as a
+new output arrives. Previously the older output could prevent the host
+input from being queried again. Blindly adding that input back would
+allow it to pair with the same output that just failed.
+
+Query the timed-out host input when a new output arrives. If available,
+put the input immediately before that output and consider only later
+outputs for this input. This also lets another source use the output
+first and hand it back. A new input event or a successful tunnel start
+restores ordinary pairing order. An immediate allocation failure waits
+for another event. No delay or monitor identity enters the decision.
+
+Six of eighteen simulated pairing cases failed before the change. A
+second group followed ownership across eight sequences, including a
+downstream source releasing an output and a second receiver timeout.
+All 26 passed with the revised order. Only the resource list traversal
+test is in the tree. The other checks used a separate guest fixture
+with simulated hardware. The physical effect remains untested.
+
 ## What the driver can do
 
 Use the last hotplug callback during the first modeset of a retained

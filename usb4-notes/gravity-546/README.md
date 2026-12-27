@@ -63,7 +63,7 @@ From the repository root as an ordinary user, run
 bash usb4-notes/gravity-546/test-guest.sh
 ```
 
-The script exports the tree at commit 6af352d42ad0 to a fresh directory
+The script exports the tree at commit 63217c8fa497 to a fresh directory
 and keeps the directory for inspection. The command prints its location.
 `JOBS` controls parallelism and `TMPDIR` chooses scratch storage. The
 guest has no disks, network or device passthrough. It uses KASAN and
@@ -74,7 +74,7 @@ configuration untouched.
 
 | Suite | Cases | Main coverage |
 | --- | ---: | --- |
-| Thunderbolt | 59 | Input selection, routes, budgets, receiver grants and offers |
+| Thunderbolt | 60 | Input and output selection, routes, budgets, grants and offers |
 | Apple display crossbar | 4 | Stream contention, rollback and provider lifetime |
 | DCP auxiliary services | 3 | Controller layout and channel reuse |
 | DCP scanout | 9 | Layer replacement and buffer retirement |
@@ -83,8 +83,8 @@ configuration untouched.
 | DCP color | 6 | Payload choice, link encodings and HDR metadata |
 | DCP resume | 57 | Restore, retraining, probing, withdrawal and teardown |
 
-All 154 cases passed in clean 4 KiB and 16 KiB builds. Separate builds
-passed 97 cases with system sleep disabled and 95 with USB4 disabled.
+All 155 cases passed in clean 4 KiB and 16 KiB builds. Separate builds
+passed 98 cases with system sleep disabled and 95 with USB4 disabled.
 Runtime power management remained enabled. The 16 KiB configurations
 linked with Apple DRM built in and USB4 either built in or modular.
 GCC also compiled the changed drivers and board tree with a Gravity

@@ -2524,8 +2524,8 @@ static void tb_dp_tunnel_active(struct tb_tunnel *tunnel)
 		 * released DP OUT.
 		 *
 		 * Normally only DP IN hotplug makes the input available
-		 * again. A host source may instead be queried for a new
-		 * DP OUT after the failed output has gone away.
+		 * again. A host source may instead be queried again when
+		 * a new DP OUT arrives, even if the old one remains.
 		 */
 		tb_tunnel_warn(tunnel, "not active, tearing down\n");
 		tb_dp_resource_unavailable(tb, in, "DPRX negotiation failed");
