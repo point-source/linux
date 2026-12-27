@@ -1478,7 +1478,12 @@ impl IomfbEngine {
             // ---- Swap / flush / clear / Neo blank ----
             Continuation::FlushAfterMatrix => self.start_flush_swap(),
             Continuation::SwapStartForFlush => {
-                let (swap_id, _ret) = self.parse_swap_start_id(out);
+                let (swap_id, ret) = self.parse_swap_start_id(out);
+                if ret != 0 {
+                    // SAFETY: The frame is still staged. No swap ID was acquired.
+                    unsafe { dcp_host_skip_swap(self.host, false) };
+                    return;
+                }
                 let off = self.swap_id_offset;
                 self.swap_buf[off..off + 4].copy_from_slice(&swap_id.to_le_bytes());
                 // SAFETY: Bind this flush to the returned swap ID before submission.
