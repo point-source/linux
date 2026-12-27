@@ -64,7 +64,8 @@ enum tb_tunnel_state {
  *	     determine consumed and allocated bandwidth
  * @dprx_started: DPRX negotiation was started (tb_dp_dprx_start() was called for it)
  * @dprx_canceled: Was DPRX capabilities read poll canceled
- * @dprx_timeout: If set DPRX capabilities read poll work will timeout after this passes
+ * @dprx_timeout: Deadline for DPRX negotiation or, for indefinite waits,
+ *		when to switch to one read per retry
  * @dprx_work: Worker that is scheduled to poll completion of DPRX capabilities read
  * @callback: Callback called when DP tunnel is fully activated
  * @paths: All paths required by the tunnel
