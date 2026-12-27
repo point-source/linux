@@ -12,6 +12,7 @@
 #include <linux/ktime.h>
 #include <linux/string_helpers.h>
 
+#include "nhi.h"
 #include "tunnel.h"
 #include "tb.h"
 
@@ -662,28 +663,6 @@ static int tb_dp_cm_handshake(struct tb_port *in, struct tb_port *out,
 }
 
 /*
- * Returns maximum possible rate from capability supporting only DP 2.0
- * and below. Used when DP BW allocation mode is not enabled.
- */
-static inline u32 tb_dp_cap_get_rate(u32 val)
-{
-	u32 rate = (val & DP_COMMON_CAP_RATE_MASK) >> DP_COMMON_CAP_RATE_SHIFT;
-
-	switch (rate) {
-	case DP_COMMON_CAP_RATE_RBR:
-		return 1620;
-	case DP_COMMON_CAP_RATE_HBR:
-		return 2700;
-	case DP_COMMON_CAP_RATE_HBR2:
-		return 5400;
-	case DP_COMMON_CAP_RATE_HBR3:
-		return 8100;
-	default:
-		return 0;
-	}
-}
-
-/*
  * Returns maximum possible rate from capability supporting DP 2.1
  * UHBR20, 13.5 and 10 rates as well. Use only when DP BW allocation
  * mode is enabled.
@@ -726,22 +705,6 @@ static inline u32 tb_dp_cap_set_rate(u32 val, u32 rate)
 		break;
 	}
 	return val;
-}
-
-static inline u32 tb_dp_cap_get_lanes(u32 val)
-{
-	u32 lanes = (val & DP_COMMON_CAP_LANES_MASK) >> DP_COMMON_CAP_LANES_SHIFT;
-
-	switch (lanes) {
-	case DP_COMMON_CAP_1_LANE:
-		return 1;
-	case DP_COMMON_CAP_2_LANES:
-		return 2;
-	case DP_COMMON_CAP_4_LANES:
-		return 4;
-	default:
-		return 0;
-	}
 }
 
 static inline u32 tb_dp_cap_set_lanes(u32 val, u32 lanes)
@@ -793,9 +756,25 @@ int tb_dp_usb3_budget(const struct tb_port *in, const struct tb_port *out,
 	return min(consumed, remaining);
 }
 
-static int tb_dp_reduce_bandwidth(int max_bw, u32 in_rate, u32 in_lanes,
-				  u32 out_rate, u32 out_lanes, u32 *new_rate,
-				  u32 *new_lanes)
+static u32 tb_dp_preferred_min_rate(const struct tb_port *in, u32 out_cap)
+{
+	struct tb *tb = in->sw->tb;
+	struct tb_nhi *nhi = tb->nhi;
+
+	/* Only the local transmitter participates in host preparation. */
+	if (in->sw != tb->root_switch || !nhi->ops || !nhi->ops->dp_preferred_min_rate)
+		return 0;
+	if (tb_dp_is_uhbr_rate(tb_dp_cap_get_rate_ext(out_cap)))
+		return 0;
+
+	/*
+	 * Capability exchange precedes DPTX bandwidth negotiation. The
+	 * initial clock must work even if DP IN supports allocation mode.
+	 */
+	return nhi->ops->dp_preferred_min_rate(nhi, in->port);
+}
+
+int tb_dp_reduce_bandwidth(const struct tb_port *in, int max_bw, u32 in_cap, u32 *out_cap)
 {
 	static const u32 dp_bw[][2] = {
 		/* Mb/s, lanes */
@@ -812,28 +791,36 @@ static int tb_dp_reduce_bandwidth(int max_bw, u32 in_rate, u32 in_lanes,
 		{ 2700, 1 }, /* 2160 Mb/s */
 		{ 1620, 1 }, /* 1296 Mb/s */
 	};
+	u32 max_lanes = min(tb_dp_cap_get_lanes(in_cap), tb_dp_cap_get_lanes(*out_cap));
+	u32 max_rate = min(tb_dp_cap_get_rate(in_cap), tb_dp_cap_get_rate(*out_cap));
+	u32 min_rate = tb_dp_preferred_min_rate(in, *out_cap);
+	const u32 *best = NULL;
 	unsigned int i;
 
 	/*
-	 * Find a combination that can fit into max_bw and does not
-	 * exceed the maximum rate and lanes supported by the DP OUT and
-	 * DP IN adapters.
+	 * Prefer a limit the host can prepare. Keep the highest bandwidth
+	 * that fits both adapters as a fallback if none meets its preference.
 	 */
 	for (i = 0; i < ARRAY_SIZE(dp_bw); i++) {
-		if (dp_bw[i][0] > out_rate || dp_bw[i][1] > out_lanes)
+		u32 rate = dp_bw[i][0], lanes = dp_bw[i][1];
+
+		if (rate > max_rate || lanes > max_lanes ||
+		    tb_dp_bandwidth(rate, lanes) > max_bw)
 			continue;
 
-		if (dp_bw[i][0] > in_rate || dp_bw[i][1] > in_lanes)
-			continue;
-
-		if (tb_dp_bandwidth(dp_bw[i][0], dp_bw[i][1]) <= max_bw) {
-			*new_rate = dp_bw[i][0];
-			*new_lanes = dp_bw[i][1];
-			return 0;
+		if (rate >= min_rate) {
+			best = dp_bw[i];
+			break;
 		}
+		if (!best)
+			best = dp_bw[i];
 	}
+	if (!best)
+		return -ENOSR;
 
-	return -ENOSR;
+	*out_cap = tb_dp_cap_set_rate(*out_cap, best[0]);
+	*out_cap = tb_dp_cap_set_lanes(*out_cap, best[1]);
+	return 0;
 }
 
 static int tb_dp_xchg_caps(struct tb_tunnel *tunnel)
@@ -900,25 +887,18 @@ static int tb_dp_xchg_caps(struct tb_tunnel *tunnel)
 	if (max_bw && bw > max_bw) {
 		u32 new_rate, new_lanes, new_bw;
 
-		ret = tb_dp_reduce_bandwidth(max_bw, in_rate, in_lanes,
-					     out_rate, out_lanes, &new_rate,
-					     &new_lanes);
+		ret = tb_dp_reduce_bandwidth(in, max_bw, in_dp_cap, &out_dp_cap);
 		if (ret) {
 			tb_tunnel_info(tunnel, "not enough bandwidth\n");
 			return ret;
 		}
 
+		new_rate = tb_dp_cap_get_rate(out_dp_cap);
+		new_lanes = tb_dp_cap_get_lanes(out_dp_cap);
 		new_bw = tb_dp_bandwidth(new_rate, new_lanes);
 		tb_tunnel_dbg(tunnel,
 			      "bandwidth reduced to %u Mb/s x%u = %u Mb/s\n",
 			      new_rate, new_lanes, new_bw);
-
-		/*
-		 * Set new rate and number of lanes before writing it to
-		 * the IN port remote caps.
-		 */
-		out_dp_cap = tb_dp_cap_set_rate(out_dp_cap, new_rate);
-		out_dp_cap = tb_dp_cap_set_lanes(out_dp_cap, new_lanes);
 	}
 
 	/*

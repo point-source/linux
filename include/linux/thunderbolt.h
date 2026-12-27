@@ -764,6 +764,7 @@ void tb_configfs_unregister_group(struct config_group *group);
 
 /* Optional preparation tied to a single software CM source activation. */
 int tb_dp_source_prepare(u64 id, struct work_struct *loss, struct tb_dp_source_route *route);
+bool tb_dp_source_can_prepare(u64 id);
 struct tb_dp_source_listener;
 struct tb_dp_source_listener *
 tb_dp_source_listen(struct fwnode_handle *connector, unsigned int input,
