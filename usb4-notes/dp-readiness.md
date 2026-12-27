@@ -24,7 +24,7 @@ path on one machine. It cannot qualify the rest of a distribution kernel.
   recover when that happens.
 
 See the [hardware and guest record](dp-integration.md). The public
-driver at 3e40b256afa9 and host at 8c52b18de89a pass the 113 cases
+driver at 47da9112516d and host at 1cf543ad2385 pass the 113 cases
 in the [arm64 guest](tools/test-display-stack.sh). Both built-in
 drivers also link with KUnit off on 4 KiB and 16 KiB configurations.
 Keep Apple DRM built in for this comparison. The guest uses simulated

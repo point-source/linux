@@ -7,10 +7,19 @@ export GIT_NO_LAZY_FETCH=1
 
 here=$(dirname "$(realpath "$0")")
 cd "$(git rev-parse --show-toplevel)"
-display=$(git rev-parse --verify '3e40b256afa9^{commit}')
-host=$(git rev-parse --verify '8c52b18de89a^{commit}')
+display=$(git rev-parse --verify '47da9112516d^{commit}')
+host=$(git rev-parse --verify '1cf543ad2385^{commit}')
 base=$(git rev-parse --verify 'd88db0afbbce^{commit}')
 git merge-base --is-ancestor "$base" "$host"
+
+# Each base carries the same Apple point-to-point graph helper.
+graph=include/linux/soc/apple/dp-graph.h
+host_graph=$(git rev-parse --verify "$host:$graph")
+display_graph=$(git rev-parse --verify "$display:$graph")
+if [[ $host_graph != "$display_graph" ]]; then
+	echo "Host and display connector checks differ"
+	exit 1
+fi
 work=$(realpath "$(mktemp -d)")
 echo "Keeping source, build and logs in $work"
 src=$work/src

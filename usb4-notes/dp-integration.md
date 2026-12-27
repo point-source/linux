@@ -3772,3 +3772,29 @@ both this pair and the unmodified Gravity integration at 1ebf7621b8.
 The module link lacks can_set_direct_map, set_direct_map_invalid_noflush,
 set_direct_map_default_noflush and dcache_clean_inval_poc. The standalone
 Gravity display topic also depends on other platform topics for RTKit.
+
+### For Humans — the DP function of a shared PHY
+
+A device tree can list several PHYs for one display engine. The old
+lookup used the first provider and ignored the function number. It
+accepted a USB3 function on the expected controller and rejected a
+valid second DP entry. Look up dp-phy by name, check its DP selector
+and match its provider to the connector. The host and display now
+use the same check for a unique, reciprocal graph link. The paired
+guest recipe verifies that the two headers match before building.
+
+The first simulated comparison had 121 cases. The display lookup
+accepted 21 unexpected paths and missed one valid path. Seventeen
+of the 21 also had a valid host lookup. A malformed port with a
+non-endpoint child triggered a warning. Selecting the named function
+left 11 discrepancies. Sharing the graph check resolved all 11 and
+removed the warning. These counts concern lookup, before power,
+resource and clock checks. They do not explain loss on a live link.
+
+An extended local guest checked both lookups and actual listener
+registration with simulated crossbars on 163 paths. The 112 synthetic
+cases include multiple PHYs, asymmetric wiring, duplicate ports and
+disabled containers. The remaining cases model 30 controller positions
+from ten saved Linux device trees and 21 enabled variants of assigned
+routes. The variants are simulations. All 163 matched and the other
+113 guest tests passed.
