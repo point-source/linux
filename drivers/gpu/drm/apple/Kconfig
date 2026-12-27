@@ -44,7 +44,12 @@ config DRM_APPLE_KUNIT_TEST
 	default KUNIT_ALL_TESTS
 	help
 	  Check color priorities and uncompressed DisplayPort link limits.
-	  Check buffer retirement on incomplete swaps and partial layer
-	  updates. With DRM built in, verify vblank event delivery for
-	  normal flips, late completions and failed submissions. No
-	  display hardware is required. If unsure, say N.
+	  Exercise the native default, equal bandwidth choices, reduced
+	  lane counts and the clock margin for SDR and HDR. Check buffer
+	  retirement on incomplete swaps. With DRM built in, test vblank
+	  event delivery and, if sleep is supported, panel restoration
+	  after source loss. No display hardware is required. If unsure,
+	  say N.
+
+config DRM_APPLE_KUNIT_RESUME_TEST
+	def_bool DRM_APPLE_KUNIT_TEST && PM_SLEEP && DRM=y
