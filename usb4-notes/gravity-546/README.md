@@ -105,6 +105,9 @@ Building Apple DRM as a module failed at modpost on both the original
 four arm64 direct-map and cache symbols. Use built-in Apple DRM for
 these tests.
 
+The [implementation roadmap](roadmap.md) separates source reconciliation,
+first link preparation, recovery, startup and the broader feature scope.
+
 ## Hardware evidence and remaining work
 
 A previous, private Linux build drove a direct 5120 × 2160 display at
