@@ -762,17 +762,59 @@ void dcp_host_on_started(void *dcp_ptr, bool main_display,
 	complete(&dcp->start_done);
 }
 
+static bool dcp_set_connected(struct apple_dcp *dcp, bool connected)
+{
+	struct apple_connector *connector = dcp->connector;
+	bool changed;
+
+	lockdep_assert_held(&dcp->link_lock);
+	changed = connector && READ_ONCE(connector->connected) != connected;
+	if (!connected) {
+		WRITE_ONCE(dcp->sink_hdr10, false);
+		WRITE_ONCE(dcp->hdr10_active, false);
+	}
+	if (!connected || changed)
+		WRITE_ONCE(dcp->valid_mode, false);
+	if (changed)
+		WRITE_ONCE(connector->connected, connected);
+
+	return changed;
+}
+
+/*
+ * A modeset can mask the only low callback. Once the watched source
+ * has gone and withdrawal succeeded, no swap completion is guaranteed.
+ * Leave the route to the normal worker after scanout stops.
+ */
+void dcp_tunnel_disconnected(struct apple_dcp *dcp)
+{
+	bool notify;
+
+	lockdep_assert_held(&dcp->hpd_mutex);
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+		notify = dcp_set_connected(dcp, false);
+
+	dcp_host_schedule_vblank(dcp);
+	if (notify)
+		schedule_work(&dcp->connector->hotplug_wq);
+}
+
 void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 {
 	struct apple_dcp *dcp = dcp_ptr;
-	struct apple_connector *connector = dcp->connector;
+	bool notify = false;
 	bool modesetting;
+	bool valid;
 
 	if (dcp->main_display || dcp_retirement_logically_off(dcp))
 		return;
 
 	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
 		struct dptx_port *port = READ_ONCE(dcp->tunnel_port);
+
+		/* Do not revive a lost route while the CRTC drains. */
+		if (connected && READ_ONCE(dcp->tunnel_retiring))
+			return;
 
 		if (port && !connected)
 			dptx_forget_idle_link(port);
@@ -786,6 +828,9 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 			}
 			WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);
 		}
+		valid = dcp->valid_mode;
+		if (!modesetting)
+			notify = dcp_set_connected(dcp, connected);
 	}
 	if (modesetting) {
 		dev_info(dcp->dev,
@@ -795,21 +840,14 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 	}
 
 	dev_info(dcp->dev, "cb_hotplug() connected:%llu, valid_mode:%d\n",
-		 connected, dcp->valid_mode);
+		 connected, valid);
 
 	if (!connected) {
 		dcpavserv_disconnect(&dcp->dcpavserv);
-		WRITE_ONCE(dcp->sink_hdr10, false);
-		dcp->hdr10_active = false;
-		dcp->valid_mode = false;
 		dcp_host_schedule_vblank(dcp);
 	}
-
-	if (connector && connector->connected != !!connected) {
-		connector->connected = !!connected;
-		dcp->valid_mode = false;
-		schedule_work(&connector->hotplug_wq);
-	}
+	if (notify)
+		schedule_work(&dcp->connector->hotplug_wq);
 }
 
 struct dcp_swap {

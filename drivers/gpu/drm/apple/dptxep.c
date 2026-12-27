@@ -1217,7 +1217,8 @@ static void dptx_source_lost(struct work_struct *work)
 		goto out;
 
 	if (!dptx_tunnel_withdraw(dcp, service)) {
-		dcp->tunnel_retiring = watch->claim;
+		WRITE_ONCE(dcp->tunnel_retiring, watch->claim);
+		dcp_tunnel_disconnected(dcp);
 		dptxep_tunnel_idle(dcp);
 	}
 	if (watch->attempted)
@@ -1352,8 +1353,8 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim, u64 
 		ret = dptxep_release_route(dcp);
 		if (ret)
 			return ret;
-		dcp->tunnel_retiring = 0;
 		WRITE_ONCE(dcp->tunnel_service, NULL);
+		WRITE_ONCE(dcp->tunnel_retiring, 0);
 		return 0;
 	}
 
@@ -1631,7 +1632,7 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 	if (ret && service && dcp->tunnel_cookie == cookie && dcp->tunnel_service == service &&
 	    (dcp->tunnel_phase == DCP_TUNNEL_CLAIMED ||
 	     dcp->tunnel_phase == DCP_TUNNEL_DRAINING))
-		dcp->tunnel_retiring = cookie;
+		WRITE_ONCE(dcp->tunnel_retiring, cookie);
 	mutex_unlock(&dcp->hpd_mutex);
 	dcp_lifecycle_unlock();
 
