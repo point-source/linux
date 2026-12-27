@@ -43,6 +43,11 @@
 #define TB_DP_AUX_PATH_OUT		1
 #define TB_DP_AUX_PATH_IN		2
 
+/* USB4 CM Guide 5.4.3.4 tears down DP OUT AUX before DP IN AUX. */
+static const u8 tb_dp_teardown_order[] = {
+	TB_DP_VIDEO_PATH_OUT, TB_DP_AUX_PATH_IN, TB_DP_AUX_PATH_OUT,
+};
+
 #define TB_DP_VIDEO_PRIORITY		1
 #define TB_DP_VIDEO_WEIGHT		1
 
@@ -1050,6 +1055,9 @@ static void tb_dp_post_deactivate(struct tb_tunnel *tunnel)
 {
 	struct tb_port *in = tunnel->src_port;
 
+	/* USB4 section 10.4.3.5 requires all paths torn down before HPDC. */
+	tb_dp_port_hpd_clear(in);
+
 	if (!usb4_dp_port_bandwidth_mode_supported(in))
 		return;
 	if (usb4_dp_port_bandwidth_mode_enabled(in)) {
@@ -1188,48 +1196,62 @@ static void tb_dp_dprx_stop(struct tb_tunnel *tunnel)
 	}
 }
 
-static int tb_dp_activate(struct tb_tunnel *tunnel, bool active)
+static int tb_dp_disable_port(struct tb_port *port)
 {
 	int ret;
 
-	if (active) {
-		struct tb_path *video = tunnel->paths[TB_DP_VIDEO_PATH_OUT];
-		struct tb_path *aux_tx = tunnel->paths[TB_DP_AUX_PATH_OUT];
-		struct tb_path *aux_rx = tunnel->paths[TB_DP_AUX_PATH_IN];
-		int last = video->path_length - 1;
-
-		ret = tb_dp_port_set_hops(tunnel->src_port,
-					  video->hops[0].in_hop_index,
-					  aux_tx->hops[0].in_hop_index,
-					  aux_rx->hops[last].next_hop_index);
-		if (ret)
-			return ret;
-
-		ret = tb_dp_port_set_hops(tunnel->dst_port,
-					  video->hops[last].next_hop_index,
-					  aux_rx->hops[0].in_hop_index,
-					  aux_tx->hops[last].next_hop_index);
-		if (ret)
-			return ret;
-	} else {
-		tb_dp_dprx_stop(tunnel);
-		tb_dp_port_hpd_clear(tunnel->src_port);
-		tb_dp_port_set_hops(tunnel->src_port, 0, 0, 0);
-		if (tb_port_is_dpout(tunnel->dst_port))
-			tb_dp_port_set_hops(tunnel->dst_port, 0, 0, 0);
-	}
-
-	ret = tb_dp_port_enable(tunnel->src_port, active);
+	ret = tb_dp_port_enable(port, false);
 	if (ret)
 		return ret;
 
-	if (tb_port_is_dpout(tunnel->dst_port)) {
-		ret = tb_dp_port_enable(tunnel->dst_port, active);
+	return tb_dp_port_set_hops(port, 0, 0, 0);
+}
+
+static int tb_dp_activate(struct tb_tunnel *tunnel, bool active)
+{
+	struct tb_path *video = tunnel->paths[TB_DP_VIDEO_PATH_OUT];
+	struct tb_path *aux_tx = tunnel->paths[TB_DP_AUX_PATH_OUT];
+	struct tb_path *aux_rx = tunnel->paths[TB_DP_AUX_PATH_IN];
+	struct tb_port *in = tunnel->src_port;
+	struct tb_port *out = tunnel->dst_port;
+	int last, ret;
+
+	if (!active) {
+		int err = 0;
+
+		tb_dp_dprx_stop(tunnel);
+		/* Disable DP OUT first, even on a partial tunnel. */
+		if (tb_port_is_dpout(out))
+			err = tb_dp_disable_port(out);
+		ret = tb_dp_disable_port(in);
+		return err ?: ret;
+	}
+
+	last = video->path_length - 1;
+
+	ret = tb_dp_port_set_hops(in, video->hops[0].in_hop_index,
+				  aux_tx->hops[0].in_hop_index,
+				  aux_rx->hops[last].next_hop_index);
+	if (ret)
+		return ret;
+
+	ret = tb_dp_port_set_hops(out, video->hops[last].next_hop_index,
+				  aux_rx->hops[0].in_hop_index,
+				  aux_tx->hops[last].next_hop_index);
+	if (ret)
+		return ret;
+
+	ret = tb_dp_port_enable(in, true);
+	if (ret)
+		return ret;
+
+	if (tb_port_is_dpout(out)) {
+		ret = tb_dp_port_enable(out, true);
 		if (ret)
 			return ret;
 	}
 
-	return active ? tb_dp_dprx_start(tunnel) : 0;
+	return tb_dp_dprx_start(tunnel);
 }
 
 /**
@@ -1605,7 +1627,7 @@ struct tb_tunnel *tb_tunnel_discover_dp(struct tb *tb, struct tb_port *in,
 	if (!tb_dp_port_is_enabled(in))
 		return NULL;
 
-	tunnel = tb_tunnel_alloc(tb, 3, TB_TUNNEL_DP);
+	tunnel = tb_tunnel_alloc(tb, ARRAY_SIZE(tb_dp_teardown_order), TB_TUNNEL_DP);
 	if (!tunnel)
 		return NULL;
 
@@ -1728,7 +1750,7 @@ struct tb_tunnel *tb_tunnel_alloc_dp(struct tb *tb, struct tb_port *in,
 	if (WARN_ON(!in->cap_adap || !out->cap_adap || !callback))
 		return NULL;
 
-	tunnel = tb_tunnel_alloc(tb, 3, TB_TUNNEL_DP);
+	tunnel = tb_tunnel_alloc(tb, ARRAY_SIZE(tb_dp_teardown_order), TB_TUNNEL_DP);
 	if (!tunnel)
 		return NULL;
 
@@ -2443,6 +2465,19 @@ bool tb_tunnel_is_invalid(struct tb_tunnel *tunnel)
 	return false;
 }
 
+static void tb_tunnel_deactivate_paths(struct tb_tunnel *tunnel)
+{
+	int i;
+
+	for (i = 0; i < tunnel->npaths; i++) {
+		int index = tb_tunnel_is_dp(tunnel) ? tb_dp_teardown_order[i] : i;
+		struct tb_path *path = tunnel->paths[index];
+
+		if (path && path->activated)
+			tb_path_deactivate(path);
+	}
+}
+
 /**
  * tb_tunnel_activate() - activate a tunnel
  * @tunnel: Tunnel to activate
@@ -2459,16 +2494,8 @@ int tb_tunnel_activate(struct tb_tunnel *tunnel)
 
 	tb_tunnel_dbg(tunnel, "activating\n");
 
-	/*
-	 * Make sure all paths are properly disabled before enabling
-	 * them again.
-	 */
-	for (i = 0; i < tunnel->npaths; i++) {
-		if (tunnel->paths[i]->activated) {
-			tb_path_deactivate(tunnel->paths[i]);
-			tunnel->paths[i]->activated = false;
-		}
-	}
+	/* Disable any old paths before enabling them again. */
+	tb_tunnel_deactivate_paths(tunnel);
 
 	tunnel->state = TB_TUNNEL_ACTIVATING;
 
@@ -2508,17 +2535,12 @@ err:
  */
 void tb_tunnel_deactivate(struct tb_tunnel *tunnel)
 {
-	int i;
-
 	tb_tunnel_dbg(tunnel, "deactivating\n");
 
 	if (tunnel->activate)
 		tunnel->activate(tunnel, false);
 
-	for (i = 0; i < tunnel->npaths; i++) {
-		if (tunnel->paths[i] && tunnel->paths[i]->activated)
-			tb_path_deactivate(tunnel->paths[i]);
-	}
+	tb_tunnel_deactivate_paths(tunnel);
 
 	if (tunnel->post_deactivate)
 		tunnel->post_deactivate(tunnel);
