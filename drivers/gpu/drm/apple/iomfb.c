@@ -1490,3 +1490,10 @@ void iomfb_destroy(struct apple_dcp *dcp)
 		dcp->scanout[i] = NULL;
 	}
 }
+
+#if IS_ENABLED(CONFIG_DRM_APPLE_KUNIT_TEST)
+#include "tests/dcp-scanout-test.c"
+#if IS_BUILTIN(CONFIG_DRM)
+#include "tests/dcp-vblank-test.c"
+#endif
+#endif
