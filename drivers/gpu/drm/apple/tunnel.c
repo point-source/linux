@@ -162,6 +162,15 @@ static int dptx_tunnel_withdraw(struct apple_dcp *dcp, struct apple_epic_service
 
 	watch->attempted = true;
 	watch->result = ret;
+	if (!ret) {
+		/*
+		 * A connected callback can precede a failed activation.
+		 * Withdrawal need not produce a matching disconnect.
+		 * Block late highs before clearing the connector state.
+		 */
+		WRITE_ONCE(dcp->tunnel_retiring, watch->claim);
+		dcp_tunnel_disconnected(dcp);
+	}
 	return ret;
 }
 
@@ -294,11 +303,8 @@ static void dptx_source_lost(struct work_struct *work)
 	    !service || dcp->tunnel_phase == DCP_TUNNEL_CLAIMED)
 		goto out;
 
-	if (!dptx_tunnel_withdraw(dcp, service)) {
-		WRITE_ONCE(dcp->tunnel_retiring, watch->claim);
-		dcp_tunnel_disconnected(dcp);
+	if (!dptx_tunnel_withdraw(dcp, service))
 		dptxep_tunnel_idle(dcp);
-	}
 	if (watch->attempted)
 		dev_info(dcp->dev, "DP source loss: withdrawal returned %d\n", watch->result);
 out:
@@ -689,9 +695,9 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 	/* Sleep can also start after the claim, before preparation. */
 	if (!dcp_lifecycle_sleeping() && dcp->tunnel_pending == id)
 		WRITE_ONCE(dcp->tunnel_pending, 0);
+	/* Failures before the display request need no withdrawal. */
 	if (ret && service && dcp->tunnel_cookie == cookie && dcp->tunnel_service == service &&
-	    (dcp->tunnel_phase == DCP_TUNNEL_CLAIMED ||
-	     dcp->tunnel_phase == DCP_TUNNEL_DRAINING))
+	    dcp->tunnel_phase == DCP_TUNNEL_CLAIMED)
 		WRITE_ONCE(dcp->tunnel_retiring, cookie);
 	mutex_unlock(&dcp->hpd_mutex);
 	dcp_lifecycle_unlock();
