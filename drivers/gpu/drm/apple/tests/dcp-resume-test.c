@@ -13,6 +13,7 @@
 #include <drm/drm_kunit_helpers.h>
 #include <drm/drm_managed.h>
 #include <drm/drm_modeset_helper.h>
+#include <drm/drm_vblank.h>
 
 #include "../afk.h"
 #include "../dcp.h"
@@ -668,6 +669,68 @@ static void dcp_resume_unplug(struct kunit *test)
 	check_restore(test, false);
 }
 
+static void check_source_loss(struct kunit *test, bool during_modeset)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct apple_dcp *dcp = &out->dcp;
+	struct drm_pending_vblank_event *flip;
+
+	check_restore(test, true);
+	INIT_WORK(&out->connector.hotplug_wq, count_probes);
+	INIT_WORK(&dcp->vblank_wq, dcp_delayed_vblank);
+	dcp->valid_mode = true;
+	dcp->hdr10_active = true;
+	dcp->sink_hdr10 = true;
+	dcp->during_modeset = during_modeset;
+	dcp_host_on_hotplug(dcp, 0);
+	dcp->during_modeset = false;
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_EQ(test, out->connector.connected, during_modeset);
+	KUNIT_EXPECT_EQ(test, out->probes, during_modeset ? 0 : 1);
+
+	/* A modeset can leave one flip outstanding after the last callback. */
+	flip = kzalloc_obj(*flip);
+	KUNIT_ASSERT_NOT_NULL(test, flip);
+	flip->event.base.type = DRM_EVENT_FLIP_COMPLETE;
+	out->crtc.base.state->event = flip;
+	apple_crtc_atomic_begin(&out->crtc.base, NULL);
+
+	scoped_guard(mutex, &dcp->hpd_mutex) {
+		dcp->tunnel_hpd = DCP_TUNNEL_HPD_OFF;
+		dcp->tunnel_port = NULL;
+		dcp->tunnel_retiring = 1;
+		dcp_tunnel_disconnected(dcp);
+	}
+	flush_work(&out->connector.hotplug_wq);
+	flush_work(&dcp->vblank_wq);
+	KUNIT_EXPECT_FALSE(test, out->connector.connected);
+	KUNIT_EXPECT_FALSE(test, dcp->valid_mode);
+	KUNIT_EXPECT_FALSE(test, dcp->hdr10_active);
+	KUNIT_EXPECT_FALSE(test, dcp->sink_hdr10);
+	KUNIT_EXPECT_NULL(test, out->crtc.event);
+	dcp_drm_crtc_vblank(&out->crtc);
+	KUNIT_EXPECT_EQ(test, out->probes, 1);
+
+	/* A late high must not revive the route before the disabling commit. */
+	dcp_host_on_hotplug(dcp, 1);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_FALSE(test, out->connector.connected);
+	KUNIT_EXPECT_EQ(test, out->probes, 1);
+	KUNIT_EXPECT_TRUE(test, out->crtc.base.state->active);
+	KUNIT_EXPECT_TRUE(test, display->panel->crtc.base.state->active);
+}
+
+static void dcp_loss_after_masked_low(struct kunit *test)
+{
+	check_source_loss(test, true);
+}
+
+static void dcp_loss_after_reported_low(struct kunit *test)
+{
+	check_source_loss(test, false);
+}
+
 static void dcp_resume_reallocated(struct kunit *test)
 {
 	struct test_display *display = test->priv;
@@ -777,6 +840,8 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_deactivated),
 	KUNIT_CASE(dcp_resume_active_loss),
 	KUNIT_CASE(dcp_resume_unplug),
+	KUNIT_CASE(dcp_loss_after_masked_low),
+	KUNIT_CASE(dcp_loss_after_reported_low),
 	KUNIT_CASE(dcp_resume_reallocated),
 	KUNIT_CASE(dcp_resume_replaced_service),
 	KUNIT_CASE(dcp_resume_lower_limit),
