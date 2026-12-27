@@ -571,6 +571,8 @@ VISIBLE_IF_KUNIT void dcp_replace_modes(struct apple_dcp *dcp,
 					struct dcp_display_mode *modes,
 					unsigned int count)
 {
+	struct dcpavserv *av = &dcp->dcpavserv;
+
 	guard(mutex)(&dcp->modes_lock);
 	if (dcp->chunks.tunnel_generation != dcp->tunnel_generation) {
 		kfree(modes);
@@ -581,6 +583,14 @@ VISIBLE_IF_KUNIT void dcp_replace_modes(struct apple_dcp *dcp,
 	dcp->modes = modes;
 	WRITE_ONCE(dcp->nr_modes, count);
 	dcp_filter_420_modes(dcp);
+
+	if (!count)
+		return;
+
+	guard(spinlock_irqsave)(&av->lock);
+	if (av->waiting_for_modes && dcp->connector && READ_ONCE(dcp->connector->connected))
+		schedule_work(&dcp->connector->hotplug_wq);
+	av->waiting_for_modes = false;
 }
 
 u8 dcp_host_prop_end(void *dcp_ptr, const char *key)
@@ -1226,11 +1236,13 @@ int dcp_get_modes(struct drm_connector *connector)
 	drm_connector_set_vrr_capable_property(connector, dcp_vrr_capable(dcp));
 
 	/* Keep the firmware call outside modes_lock. DRM owns the cached EDID. */
-	if (READ_ONCE(dcp->nr_modes)) {
-		guard(spinlock_irqsave)(&av->lock);
+	scoped_guard(spinlock_irqsave, &av->lock) {
+		bool ready = READ_ONCE(dcp->nr_modes);
+		bool connected = READ_ONCE(apple_connector->connected);
 
-		av->probed = READ_ONCE(apple_connector->connected);
-		fetch = av->enabled && !dcp_edid_current(apple_connector, dcp);
+		av->waiting_for_modes = connected && !ready;
+		av->probed = connected && ready;
+		fetch = ready && av->enabled && !dcp_edid_current(apple_connector, dcp);
 	}
 	if (fetch) {
 		edid = dcpavserv_copy_edid(av, &generation);
