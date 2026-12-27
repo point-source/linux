@@ -87,21 +87,16 @@ struct dcp_color_mode {
  */
 struct dcp_display_mode {
 	struct drm_display_mode mode;
-	u32 color_mode_id;
 	u32 timing_mode_id;
 	u32 min_vrr;
 	u32 max_vrr;
-	struct dcp_color_mode sdr_rgb;
-	struct dcp_color_mode sdr_444;
-	struct dcp_color_mode sdr;
-	struct dcp_color_mode best;
 	struct dcp_color_mode hdr10_rgb;
 	/* Native default or tunnel SDR choices at 16, 20, 24, 30 and 36 bpp. */
 	struct dcp_color_mode colors[5];
 	struct dptx_port *tunnel_port;
-	u8 num_colors;
 	/* Virtual color element used to bootstrap the generic display pipe. */
 	struct dcp_color_mode bootstrap;
+	u8 num_colors;
 	bool vrr;
 };
 
@@ -115,6 +110,7 @@ struct dcp_color_mode *dcp_tunnel_link_color(struct dcp_display_mode *mode,
 struct dimension {
 	s64 total, front_porch, sync_width, active;
 	s64 precise_sync_rate;
+	s64 sync_polarity;
 };
 
 int parse(struct apple_dcp *dcp, const void *blob, size_t size,

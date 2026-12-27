@@ -173,6 +173,8 @@ static char *parse_string(struct dcp_parse_ctx *handle)
 		return (void *)in;
 
 	out = kmalloc(tag->size + 1, GFP_KERNEL);
+	if (!out)
+		return ERR_PTR(-ENOMEM);
 
 	memcpy(out, in, tag->size);
 	out[tag->size] = '\0';
@@ -307,6 +309,8 @@ static int parse_dimension(struct dcp_parse_ctx *handle, struct dimension *dim)
 			ret = parse_int(it.handle, &dim->front_porch);
 		else if (!strcmp(key, "SyncWidth"))
 			ret = parse_int(it.handle, &dim->sync_width);
+		else if (!strcmp(key, "SyncPolarity") && !dcp_has_panel(handle->dcp))
+			ret = parse_int(it.handle, &dim->sync_polarity);
 		else if (!strcmp(key, "PreciseSyncRate"))
 			ret = parse_int(it.handle, &dim->precise_sync_rate);
 		else
@@ -322,6 +326,24 @@ static int parse_dimension(struct dcp_parse_ctx *handle, struct dimension *dim)
 	return 0;
 }
 
+static bool has_type1_metadata(struct dcp_parse_ctx ctx)
+{
+	struct iterator it;
+	bool found = false;
+
+	dcp_parse_foreach_in_array(&ctx, it) {
+		char *type = parse_string(it.handle);
+
+		if (IS_ERR(type))
+			return false;
+		if (!strcmp(type, "CEA-861:Type1"))
+			found = true;
+		kfree(type);
+	}
+
+	return found;
+}
+
 struct color_mode {
 	s64 colorimetry;
 	s64 depth;
@@ -335,9 +357,6 @@ struct color_mode {
 static int fill_color_mode(struct dcp_color_mode *color,
 			   struct color_mode *cmode)
 {
-	if (color->score >= cmode->score)
-		return 0;
-
 	if (cmode->colorimetry < 0 || cmode->colorimetry >= DCP_COLORIMETRY_COUNT)
 		return -EINVAL;
 	if (cmode->depth < 8 || cmode->depth > 12)
@@ -360,20 +379,76 @@ static int fill_color_mode(struct dcp_color_mode *color,
 	return 0;
 }
 
+struct dcp_color_ids {
+	unsigned int count;
+	u32 ids[];
+};
+
+static int parse_color_ids(struct dcp_parse_ctx *ctx, struct dcp_color_ids **out)
+{
+	struct dcp_color_ids *ids;
+	struct iterator it;
+	int ret;
+
+	if (!ctx->blob)
+		return 0;
+
+	ret = iterator_begin(ctx, &it, false);
+	if (ret || !it.len)
+		return ret;
+
+	if (it.len > (ctx->len - ctx->pos) / (sizeof(struct dcp_parse_tag) + sizeof(s64)))
+		return -EINVAL;
+
+	ids = kmalloc(struct_size(ids, ids, it.len), GFP_KERNEL);
+	if (!ids)
+		return -ENOMEM;
+
+	*out = ids;
+	ids->count = it.len;
+	for (; it.idx < it.len; it.idx++) {
+		s64 id;
+
+		ret = parse_int_bound(ctx, &id, 0, U32_MAX);
+		if (ret)
+			return ret;
+		ids->ids[it.idx] = id;
+	}
+
+	return 0;
+}
+
+static bool color_id_listed(const struct dcp_color_ids *ids, u32 id)
+{
+	unsigned int i;
+
+	if (!ids)
+		return false;
+
+	for (i = 0; i < ids->count; i++)
+		if (ids->ids[i] == id)
+			return true;
+
+	return false;
+}
+
 static int parse_color_modes(struct dcp_parse_ctx *handle,
+			     const struct dcp_color_ids *unsafe,
+			     const struct dcp_color_ids *dsc,
 			     struct dcp_display_mode *out)
 {
 	struct iterator outer_it;
 	int ret = 0;
-	out->sdr_444.score = -1;
-	out->sdr_rgb.score = -1;
-	out->sdr.score = -1;
-	out->best.score = -1;
+
+	out->hdr10_rgb.score = -1;
+	out->num_colors = 0;
 	out->bootstrap.score = -1;
 
 	dcp_parse_foreach_in_array(handle, outer_it) {
 		struct iterator it;
 		bool is_virtual = true;
+		struct dcp_color_mode color;
+		bool type1 = false;
 		struct color_mode cmode = {
 			.score = -1,
 			.id = -1,
@@ -391,7 +466,10 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 				ret = PTR_ERR(key);
 			else if (!strcmp(key, "Colorimetry"))
 				ret = parse_int(it.handle, &cmode.colorimetry);
-			else if (!strcmp(key, "Depth"))
+			else if (!strcmp(key, "HDRStaticMetadataTypes")) {
+				type1 = has_type1_metadata(*it.handle);
+				ret = skip(it.handle);
+			} else if (!strcmp(key, "Depth"))
 				ret = parse_int(it.handle, &cmode.depth);
 			else if (!strcmp(key, "DynamicRange"))
 				ret = parse_int(it.handle, &cmode.dynamic_range);
@@ -417,7 +495,7 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 
 		/* Skip partial entries.  26.6 uses a virtual color element to
 		 * bootstrap the generic pipe before selecting a real color mode. */
-		if (cmode.score < 0 || cmode.id < 0)
+		if (cmode.score < 0 || cmode.id < 0 || cmode.id > U32_MAX)
 			continue;
 
 		trace_iomfb_color_mode(handle->dcp, cmode.id, cmode.score,
@@ -425,21 +503,26 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 				       cmode.eotf, cmode.dynamic_range,
 				       cmode.pixel_encoding);
 
+		if (fill_color_mode(&color, &cmode))
+			continue;
 		if (is_virtual) {
-			fill_color_mode(&out->bootstrap, &cmode);
+			if (color.score > out->bootstrap.score)
+				out->bootstrap = color;
 			continue;
 		}
 
-		if (cmode.eotf == DCP_EOTF_SDR_GAMMA) {
-			if (cmode.pixel_encoding == DCP_COLOR_FORMAT_RGB &&
-				cmode.depth <= 10)
-				fill_color_mode(&out->sdr_rgb, &cmode);
-			else if (cmode.pixel_encoding == DCP_COLOR_FORMAT_YCBCR444 &&
-				cmode.depth <= 10)
-				fill_color_mode(&out->sdr_444, &cmode);
-			fill_color_mode(&out->sdr, &cmode);
-		}
-		fill_color_mode(&out->best, &cmode);
+		if (color_id_listed(unsafe, cmode.id) || color_id_listed(dsc, cmode.id))
+			continue;
+
+		/* Only a real, full-range PQ mode for this exact timing. */
+		if (type1 && cmode.eotf == DCP_EOTF_ST_2084 &&
+		    cmode.pixel_encoding == DCP_COLOR_FORMAT_RGB &&
+		    cmode.colorimetry == DCP_COLORIMETRY_BT2020_RGB &&
+		    cmode.dynamic_range == DCP_COLOR_YCBCR_RANGE_FULL &&
+		    cmode.depth == 10 && color.score > out->hdr10_rgb.score)
+			out->hdr10_rgb = color;
+
+		dcp_mode_add_color(out, &color);
 	}
 
 	return 0;
@@ -465,7 +548,13 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 {
 	int ret = 0;
 	struct iterator it;
-	struct dimension horiz, vert;
+	struct dcp_color_ids *unsafe __free(kfree) = NULL;
+	struct dcp_color_ids *dsc __free(kfree) = NULL;
+	struct dcp_parse_ctx colors = {}, excluded = {}, compressed = {};
+	struct dptx_port *port = READ_ONCE(handle->dcp->tunnel_port);
+	struct dimension horiz = { .sync_polarity = -1 };
+	struct dimension vert = { .sync_polarity = -1 };
+	bool interlaced = false;
 	s64 min_vrr = 0, max_vrr = 0;
 	s64 id = -1;
 	s64 best_color_mode = -1;
@@ -488,12 +577,21 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 			ret = parse_int_bound(it.handle, &min_vrr, 0, U32_MAX);
 		else if (!strcmp(key, "MaximumVariableRefreshRate"))
 			ret = parse_int_bound(it.handle, &max_vrr, 0, U32_MAX);
-		else if (!strcmp(key, "ColorModes"))
-			ret = parse_color_modes(it.handle, out);
-		else if (!strcmp(key, "ID"))
+		else if (!strcmp(key, "ColorModes")) {
+			colors = *it.handle;
+			ret = skip(it.handle);
+		} else if (!strcmp(key, "UnsafeColorElementIDs") && !dcp_has_panel(handle->dcp)) {
+			excluded = *it.handle;
+			ret = skip(it.handle);
+		} else if (port && !strcmp(key, "DSCRequiredColorElementIDs")) {
+			compressed = *it.handle;
+			ret = skip(it.handle);
+		} else if (!strcmp(key, "ID"))
 			ret = parse_int(it.handle, &id);
 		else if (!strcmp(key, "IsVirtual"))
 			ret = parse_bool(it.handle, &is_virtual);
+		else if (!strcmp(key, "IsInterlaced") && !dcp_has_panel(handle->dcp))
+			ret = parse_bool(it.handle, &interlaced);
 		else if (!strcmp(key, "IsPreferred"))
 			ret = parse_bool(it.handle, &is_preferred);
 		else if (!strcmp(key, "Score"))
@@ -510,6 +608,29 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 		}
 	}
 
+	/* The per-timing exclusion list can follow ColorModes. */
+	if (is_virtual || !colors.blob)
+		return -EINVAL;
+
+	ret = parse_color_ids(&excluded, &unsafe);
+	if (ret)
+		return ret;
+
+	/* The test tunnel has no negotiated compression support. */
+	if (port) {
+		if (!excluded.blob || !compressed.blob)
+			return -EINVAL;
+
+		ret = parse_color_ids(&compressed, &dsc);
+		if (ret)
+			return ret;
+	}
+
+	out->tunnel_port = port;
+	ret = parse_color_modes(&colors, unsafe, dsc, out);
+	if (ret)
+		return ret;
+
 	/* Preserve the qualified T8132 HDMI/panel ranking. The new external
 	 * DisplayPort path can use the firmware's preferred timing.
 	 */
@@ -518,14 +639,8 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 			     dcp_typec_managed(handle->dcp)))
 		*score |= (1L << 32);
 
-	if (out->sdr_rgb.score >= 0)
-		best_color_mode = out->sdr_rgb.id;
-	else if (out->sdr_444.score >= 0)
-		best_color_mode = out->sdr_444.id;
-	else if (out->sdr.score >= 0)
-		best_color_mode = out->sdr.id;
-	else if (out->best.score >= 0)
-		best_color_mode = out->best.id;
+	if (out->num_colors)
+		best_color_mode = out->colors[0].id;
 
 	trace_iomfb_parse_mode_success(id, &horiz, &vert, best_color_mode,
 				       is_virtual, *score);
@@ -534,14 +649,6 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 	 * Reject modes without valid color mode.
 	 */
 	if (best_color_mode < 0)
-		return -EINVAL;
-
-	/*
-	 * We need to skip virtual modes. In some cases, virtual modes are "too
-	 * big" for the monitor and can cause breakage. It is unclear why the
-	 * DCP reports these modes at all. Treat as a recoverable error.
-	 */
-	if (is_virtual)
 		return -EINVAL;
 
 	/*
@@ -564,6 +671,10 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 	vert.active -= notch_height;
 	vert.sync_width += notch_height;
 
+	/* Field timings cannot be advertised as progressive modes. */
+	if (interlaced)
+		return -EINVAL;
+
 	/* From here we must succeed. Start filling out the mode. */
 	*mode = (struct drm_display_mode) {
 		.type = DRM_MODE_TYPE_DRIVER,
@@ -584,10 +695,20 @@ static int parse_mode(struct dcp_parse_ctx *handle,
 		.height_mm = height_mm,
 	};
 
+	if (!dcp_has_panel(handle->dcp)) {
+		if (horiz.sync_polarity == 1)
+			mode->flags |= DRM_MODE_FLAG_PHSYNC;
+		else if (!horiz.sync_polarity)
+			mode->flags |= DRM_MODE_FLAG_NHSYNC;
+		if (vert.sync_polarity == 1)
+			mode->flags |= DRM_MODE_FLAG_PVSYNC;
+		else if (!vert.sync_polarity)
+			mode->flags |= DRM_MODE_FLAG_NVSYNC;
+	}
+
 	drm_mode_set_name(mode);
 
 	out->timing_mode_id = id;
-	out->color_mode_id = best_color_mode;
 
 	trace_iomfb_timing_mode(handle->dcp, id, *score, horiz.active,
 				vert.active, vert.precise_sync_rate,
@@ -623,6 +744,7 @@ struct dcp_display_mode *enumerate_modes(struct dcp_parse_ctx *handle,
 		/* Optional fields (including VRR) must not inherit heap contents or
 		 * a rejected mode that reused this slot. */
 		memset(mode, 0, sizeof(*mode));
+		mode->hdr10_rgb.score = -1;
 		score = -1;
 		ret = parse_mode(it.handle, mode, &score, width_mm, height_mm, notch_height);
 

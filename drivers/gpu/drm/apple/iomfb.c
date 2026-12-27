@@ -1240,18 +1240,11 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 		return -EIO;
 	}
 
+	cmode = &mode->colors[0];
 	dev_info(dcp->dev,
 		 "select_mode(color:%d timing:%d) " DRM_MODE_FMT "\n",
-		 mode->color_mode_id, mode->timing_mode_id,
+		 cmode->id, mode->timing_mode_id,
 		 DRM_MODE_ARG(&crtc_state->mode));
-	if (mode->color_mode_id == mode->sdr_rgb.id)
-		cmode = &mode->sdr_rgb;
-	else if (mode->color_mode_id == mode->sdr_444.id)
-		cmode = &mode->sdr_444;
-	else if (mode->color_mode_id == mode->sdr.id)
-		cmode = &mode->sdr;
-	else if (mode->color_mode_id == mode->best.id)
-		cmode = &mode->best;
 	if (cmode)
 		dev_info(dcp->dev,
 			 "select_mode() color mode depth:%hhu format:%u colorimetry:%u eotf:%u range:%u vrr:%u\n",
@@ -1259,12 +1252,12 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 			 cmode->eotf, cmode->range, mode->vrr);
 
 	dcp->mode = (struct dcp_set_digital_out_mode_req){
-		.color_mode_id = mode->color_mode_id,
+		.color_mode_id = cmode->id,
 		.timing_mode_id = mode->timing_mode_id,
 	};
 	dcp->use_timestamps = mode->vrr;
 
-	snap.color_mode_id = mode->color_mode_id;
+	snap.color_mode_id = cmode->id;
 	snap.timing_mode_id = mode->timing_mode_id;
 	snap.bootstrap_color_mode_id = mode->bootstrap.id;
 	snap.has_bootstrap = mode->bootstrap.score >= 0;
