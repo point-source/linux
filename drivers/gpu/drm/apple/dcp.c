@@ -944,13 +944,64 @@ unsigned long* dcp_get_iomfb_surfaces(struct platform_device *pdev)
 	return dcp->iomfb_surfaces;
 }
 
+static bool dcp_t6041_ep_layout(struct apple_dcp *dcp);
+
+struct dcp_av_video_header {
+	__le64 max_size;
+	u8 _pad1[24];
+	__le64 used_size;
+	u8 _pad2[8];
+} __packed;
+
+static bool dcp_take_video_open(struct apple_dcp *dcp, struct apple_epic_service *cmd)
+{
+	guard(spinlock_irqsave)(&dcp->av_video_lock);
+	if (!dcp->av_video_service)
+		return false;
+
+	afk_compact_snapshot(cmd, dcp->av_video_service);
+	dcp->av_video_service = NULL;
+	return true;
+}
+
+static void dcp_av_video_open_work(struct work_struct *work)
+{
+	struct apple_dcp *dcp = container_of(work, struct apple_dcp,
+					     av_video_open_work);
+	struct apple_epic_service *service __free(kfree) = kzalloc_obj(*service);
+	struct dcp_av_video_header *hdr;
+	const size_t maxsize = 0x8000;
+	u64 used;
+	void *bfr;
+	int ret;
+
+	if (!service || !dcp_take_video_open(dcp, service))
+		return;
+
+	bfr = kvzalloc(sizeof(*hdr) + maxsize, GFP_KERNEL);
+	if (!bfr)
+		return;
+	hdr = bfr;
+	hdr->max_size = cpu_to_le64(maxsize);
+	ret = afk_service_call(service, 1, 33, hdr, sizeof(*hdr), maxsize,
+			       bfr, sizeof(*hdr) + maxsize, 0);
+	used = le64_to_cpu(hdr->used_size);
+	if (!ret && (used < sizeof(u32) || used > maxsize))
+		ret = -EMSGSIZE;
+	if (ret)
+		dev_dbg(dcp->dev, "AV video interface open failed: %d\n", ret);
+	kvfree(bfr);
+}
+
 static void dcp_compact_aux_init(struct apple_epic_service *service,
 				 const char *name, const char *class, s64 unit)
 {
 	struct apple_dcp *dcp = service->ep->dcp;
 
-	if (service->ep->endpoint == DPDEV_ENDPOINT && name &&
-	    !strcmp(name, "dcpdp-device-epic")) {
+	/* T6041 publishes dcpdp-device-epic on 0x29 instead of 0x27. */
+	if ((service->ep->endpoint == DPDEV_ENDPOINT ||
+	     (service->ep->endpoint == AV_ENDPOINT && dcp_t6041_ep_layout(dcp))) &&
+	    name && !strcmp(name, "dcpdp-device-epic")) {
 		if (dcp->dpdev_service && dcp->dpdev_service != service)
 			dcp->dpdev_service->enabled = false;
 		dcp->dpdev_service = service;
@@ -960,6 +1011,37 @@ static void dcp_compact_aux_init(struct apple_epic_service *service,
 	dev_dbg(service->ep->dcp->dev,
 		"AFK[ep:%02x]: compact auxiliary service %s (%s, unit %lld)\n",
 		service->ep->endpoint, name ?: "", class ?: "", unit);
+}
+
+/*
+ * T6041: the AV video interface on 0x2b must be opened by the AP (an
+ * OSObject fetch, group 1 cmd 33) or the DCP terminates it ~1.5 s after
+ * display power-on.  Queue the call once the service is started; it runs
+ * on the system workqueue, outside the endpoint's receive queue.
+ */
+static void dcp_compact_aux_started(struct apple_epic_service *service)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+
+	if (!dcp_t6041_ep_layout(dcp) || service->ep->endpoint != HDCP_ENDPOINT ||
+	    !strstarts(service->name, "dcpav-video-interface"))
+		return;
+
+	scoped_guard(spinlock_irqsave, &dcp->av_video_lock)
+		dcp->av_video_service = service;
+	schedule_work(&dcp->av_video_open_work);
+}
+
+static void dcp_compact_aux_teardown(struct apple_epic_service *service)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+
+	scoped_guard(spinlock_irqsave, &dcp->av_video_lock) {
+		if (dcp->av_video_service == service)
+			dcp->av_video_service = NULL;
+	}
+	if (dcp->dpdev_service == service)
+		dcp->dpdev_service = NULL;
 }
 
 static int dcp_compact_aux_call(struct apple_epic_service *service, u16 group,
@@ -1168,6 +1250,8 @@ static const struct apple_epic_service_ops dcp_compact_aux_ops[] = {
 		.name = "*",
 		.init = dcp_compact_aux_init,
 		.call = dcp_compact_aux_call,
+		.started = dcp_compact_aux_started,
+		.teardown = dcp_compact_aux_teardown,
 	},
 	{},
 };
@@ -1198,11 +1282,21 @@ static void dcp_hdcp_service_init(struct apple_epic_service *service,
 	}
 }
 
+static void dcp_hdcp_service_teardown(struct apple_epic_service *service)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+
+	for (int i = 0; i < ARRAY_SIZE(dcp->hdcp_service); i++)
+		if (dcp->hdcp_service[i] == service)
+			dcp->hdcp_service[i] = NULL;
+}
+
 static const struct apple_epic_service_ops dcp_hdcp_ops[] = {
 	{
 		.name = "*",
 		.init = dcp_hdcp_service_init,
 		.call = dcp_hdcp_call,
+		.teardown = dcp_hdcp_service_teardown,
 	},
 	{},
 };
@@ -1266,17 +1360,27 @@ static const struct apple_epic_service_ops dcp_dpavctrl_ops[] = {
 	{},
 };
 
-static int dcp_start_aux_ep(struct apple_dcp *dcp, u32 endpoint,
+/* DPTX on 0x2c alone does not identify the layout of the AV services. */
+static bool dcp_t6041_ep_layout(struct apple_dcp *dcp)
+{
+	return dcp->phy && dcp->hw.dpavserv_endpoint == DPTX_ENDPOINT &&
+	       dcp->fw_compat == DCP_FIRMWARE_V_26_6;
+}
+
+static int dcp_start_ep_ops(struct apple_dcp *dcp, u32 endpoint,
+			    const struct apple_epic_service_ops *ops,
 			    struct apple_dcp_afkep **out)
 {
 	int ret;
 
-	*out = afk_init(dcp, endpoint, dcp_compact_aux_ops);
+	*out = afk_init(dcp, endpoint, ops);
 	if (IS_ERR(*out)) {
 		ret = PTR_ERR(*out);
 		*out = NULL;
 		return ret;
 	}
+	(*out)->compact_teardown = dcp_t6041_ep_layout(dcp) &&
+		(endpoint == HDCP_ENDPOINT || endpoint == REMOTE_ALLOC_ENDPOINT);
 
 	ret = afk_start(*out);
 	if (ret) {
@@ -1285,6 +1389,12 @@ static int dcp_start_aux_ep(struct apple_dcp *dcp, u32 endpoint,
 	}
 
 	return ret;
+}
+
+static int dcp_start_aux_ep(struct apple_dcp *dcp, u32 endpoint,
+			    struct apple_dcp_afkep **out)
+{
+	return dcp_start_ep_ops(dcp, endpoint, dcp_compact_aux_ops, out);
 }
 
 static int dcp_start_hdcp(struct apple_dcp *dcp)
@@ -1755,11 +1865,36 @@ int dcp_start(struct platform_device *pdev)
 			return dev_err_probe(dcp->dev, ret,
 					     "Failed to start AV endpoint\n");
 
-		ret = dcp_start_aux_ep(dcp, REMOTE_ALLOC_ENDPOINT,
-				       &dcp->remoteallocep);
+		if (enable_hdcp && dcp_t6041_ep_layout(dcp)) {
+			/*
+			 * T6041: the two HDCP controllers (interfaces 1/3) and
+			 * the per-plug auth-session pair live on 0x2d.  Serve
+			 * them with the HDCP ops so they can be activated.
+			 */
+			init_completion(&dcp->hdcp_ready);
+			dcp->hdcp_service[0] = NULL;
+			dcp->hdcp_service[1] = NULL;
+			dcp->hdcp_teardown_interface = 0;
+			dcp->hdcp_mprime_attempted = false;
+			ret = dcp_start_ep_ops(dcp, REMOTE_ALLOC_ENDPOINT,
+					       dcp_hdcp_ops,
+					       &dcp->remoteallocep);
+		} else {
+			ret = dcp_start_aux_ep(dcp, REMOTE_ALLOC_ENDPOINT,
+					       &dcp->remoteallocep);
+		}
 		if (ret)
 			return dev_err_probe(dcp->dev, ret,
 					     "Failed to start REMOTEALLOC endpoint\n");
+
+		/* T6041 AV interfaces: needed for any display, HDCP or not. */
+		if (dcp_t6041_ep_layout(dcp) &&
+		    apple_rtkit_has_endpoint(dcp->rtk, HDCP_ENDPOINT)) {
+			ret = dcp_start_aux_ep(dcp, HDCP_ENDPOINT, &dcp->hdcpep);
+			if (ret)
+				return dev_err_probe(dcp->dev, ret,
+						     "Failed to start AV interface endpoint 0x2b\n");
+		}
 	}
 
 	if (!v26_6 && unstable_edid && !dcp_has_panel(dcp)) {
@@ -1865,7 +2000,8 @@ int dcp_start(struct platform_device *pdev)
 		}
 		if (v26_6 && (enable_hdcp ||
 			     dcp_retirement_transport_required(dcp))) {
-			if (dcp->hw.dptx_endpoint == EPIC2C_ENDPOINT && !enable_hdcp) {
+			if (dcp->hw.dptx_endpoint == EPIC2C_ENDPOINT &&
+			    (!enable_hdcp || dcp_t6041_ep_layout(dcp))) {
 				/*
 				 * On SoCs whose DPTX port lives on 0x2c, HDCP
 				 * interfaces sit on 0x2d (already started as
@@ -1873,12 +2009,28 @@ int dcp_start(struct platform_device *pdev)
 				 * so retained retirement quiesces every active
 				 * transport.
 				 */
-				if (apple_rtkit_has_endpoint(dcp->rtk, HDCP_ENDPOINT)) {
+				if (!dcp->hdcpep &&
+				    apple_rtkit_has_endpoint(dcp->rtk, HDCP_ENDPOINT)) {
 					ret = dcp_start_aux_ep(dcp, HDCP_ENDPOINT,
 							       &dcp->hdcpep);
 					if (ret)
 						return dev_err_probe(dcp->dev, ret,
 								     "Failed to start HDCP endpoint\n");
+				}
+				if (enable_hdcp && dcp_t6041_ep_layout(dcp) &&
+				    dcp->remoteallocep) {
+					/* Native 26.6 activates controller 0 at boot. */
+					if (!wait_for_completion_timeout(&dcp->hdcp_ready,
+									 msecs_to_jiffies(1000))) {
+						dev_warn(dcp->dev, "HDCP controllers on 0x2d not announced\n");
+					} else {
+						int hret;
+
+						flush_workqueue(dcp->remoteallocep->wq);
+						hret = dcp_activate_hdcp(dcp, 0);
+						dev_info(dcp->dev, "HDCP controller 0 (0x2d) activate: %d\n",
+							 hret);
+					}
 				}
 			} else {
 				ret = dcp_start_hdcp(dcp);
@@ -1918,8 +2070,9 @@ int dcp_start(struct platform_device *pdev)
 	ret = iomfb_start_rtkit(dcp);
 	if (ret)
 		dev_err(dcp->dev, "Failed to start IOMFB endpoint: %d\n", ret);
-	else if (v26_6 && enable_hdcp && dcp->hdcpep) {
+	else if (v26_6 && enable_hdcp && dcp->hdcp_service[1]) {
 		ret = dcp_activate_hdcp(dcp, 1);
+		dev_info(dcp->dev, "HDCP controller 1 activate: %d\n", ret);
 		if (ret)
 			dev_err(dcp->dev, "Failed to activate second HDCP controller: %d\n",
 				ret);
@@ -2492,6 +2645,9 @@ static int dcp_comp_bind(struct device *dev, struct device *main, void *data)
 	// TDOD: mem_desc IDs start at 1, for simplicity just skip '0' entry
 	set_bit(0, dcp->memdesc_map);
 
+	spin_lock_init(&dcp->av_video_lock);
+	dcp->av_video_service = NULL;
+	INIT_WORK(&dcp->av_video_open_work, dcp_av_video_open_work);
 	spin_lock_init(&dcp->fb_lock);
 	INIT_LIST_HEAD(&dcp->pending_swaps);
 	INIT_LIST_HEAD(&dcp->retired_swaps);
@@ -2638,6 +2794,10 @@ static void dcp_comp_unbind(struct device *dev, struct device *main, void *data)
 		dcp->epicep25 = NULL;
 	}
 
+	/* Stop a pending call before draining the worker and its endpoint. */
+	if (dcp->hdcpep)
+		afk_cancel_commands(dcp->hdcpep);
+	disable_work_sync(&dcp->av_video_open_work);
 	if (dcp->hdcpep) {
 		afk_shutdown(dcp->hdcpep);
 		dcp->hdcpep = NULL;
@@ -3068,10 +3228,16 @@ static const struct apple_dcp_hw_data apple_dcp_hw_dcpext = {
 	.num_dptx_ports = 2,
 };
 
+static const struct apple_dcp_hw_data apple_dcp_hw_t6050_dcpext = {
+	.num_dptx_ports = 2,
+	.dptx_endpoint = EPIC2C_ENDPOINT,
+};
+
 static const struct apple_dcp_hw_data apple_dcp_hw_t6041_dcpext = {
 	.num_dptx_ports = 2,
 	/* Native 26.6.2 announces dcpdptx-port-epic on 0x2c. */
 	.dptx_endpoint = EPIC2C_ENDPOINT,
+	.dpavserv_endpoint = DPTX_ENDPOINT,
 };
 
 static const struct of_device_id of_match[] = {
@@ -3082,7 +3248,7 @@ static const struct of_device_id of_match[] = {
 	{ .compatible = "apple,t8132-dcp", .data = &apple_dcp_hw_t8132,  },
 	{ .compatible = "apple,t8140-dcp", .data = &apple_dcp_hw_dcp, },
 	{ .compatible = "apple,t6050-dcp", .data = &apple_dcp_hw_dcp, },
-	{ .compatible = "apple,t6050-dcpext", .data = &apple_dcp_hw_t6041_dcpext, },
+	{ .compatible = "apple,t6050-dcpext", .data = &apple_dcp_hw_t6050_dcpext, },
 	{ .compatible = "apple,t8142-dcp", .data = &apple_dcp_hw_dcp, },
 	{ .compatible = "apple,t8142-dcpext", .data = &apple_dcp_hw_dcpext, },
 	{ .compatible = "apple,t8140-dcpext", .data = &apple_dcp_hw_t8140_dcpext, },

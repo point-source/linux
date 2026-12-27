@@ -116,6 +116,8 @@ struct apple_dcp_hw_data {
 	u32 num_dptx_ports;
 	/* Zero retains the existing generation's endpoint selection. */
 	u32 dptx_endpoint;
+	/* Alternative AV service slot on external 26.6 controllers. */
+	u32 dpavserv_endpoint;
 };
 
 /* TODO: move IOMFB members to its own struct */
@@ -317,6 +319,10 @@ struct apple_dcp {
 	struct typec_mux_dev *typec_hpd_mux;
 	spinlock_t typec_hpd_lock;
 	struct work_struct typec_hpd_work;
+	/* Pending video open and compact service retirement. */
+	spinlock_t av_video_lock;
+	struct work_struct av_video_open_work;
+	struct apple_epic_service *av_video_service;
 	bool typec_hpd_ready;
 	bool typec_hpd_level;
 	bool typec_hpd_irq;
