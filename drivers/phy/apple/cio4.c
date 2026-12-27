@@ -23,7 +23,6 @@
 #include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
-#include <linux/of_graph.h>
 #include <linux/phy/phy.h>
 #include <linux/platform_device.h>
 #include <linux/pm_domain.h>
@@ -31,6 +30,7 @@
 #include <linux/pm_wakeup.h>
 #include <linux/reset-controller.h>
 #include <linux/soc/apple/cio4.h>
+#include <linux/soc/apple/dp-graph.h>
 #include <linux/soc/apple/rtkit.h>
 #include <linux/soc/apple/tunable.h>
 #include <linux/suspend.h>
@@ -1955,67 +1955,14 @@ static int cio4_dp_in_prepare(void __iomem *in, void __iomem *core, void __iomem
 	return cio4_tunnel_clock(core, power, hbr3);
 }
 
-/* The lab supports point-to-point links only. Reject ambiguous wiring. */
-static struct device_node *cio4_dp_endpoint(struct device_node *node, u32 id)
-{
-	struct device_node *ports __free(device_node) = of_get_child_by_name(node, "ports");
-	struct device_node *ep __free(device_node) = NULL;
-
-	if (!of_device_is_available(node) || (ports && !of_device_is_available(ports)))
-		return NULL;
-
-	for_each_of_graph_port(ports ?: node, port) {
-		struct of_endpoint endpoint;
-		u32 reg = 0;
-
-		of_property_read_u32(port, "reg", &reg);
-		if (reg != id)
-			continue;
-		if (ep || !of_device_is_available(port) || of_get_child_count(port) != 1)
-			return NULL;
-
-		ep = of_get_child_by_name(port, "endpoint");
-		if (!of_device_is_available(ep) || of_graph_parse_endpoint(ep, &endpoint) ||
-		    endpoint.id)
-			return NULL;
-	}
-
-	return no_free_ptr(ep);
-}
-
-/* Resolve both directions so a stale endpoint cannot select a different PHY. */
-static struct device_node *cio4_dp_peer(struct device_node *node, u32 port, u32 peer_port)
-{
-	struct device_node *ep __free(device_node) = cio4_dp_endpoint(node, port);
-	struct device_node *remote __free(device_node) = NULL;
-	struct device_node *peer __free(device_node) = NULL;
-	struct device_node *expected __free(device_node) = NULL;
-	struct device_node *back __free(device_node) = NULL;
-
-	if (!ep)
-		return NULL;
-	remote = of_graph_get_remote_endpoint(ep);
-	if (!remote)
-		return NULL;
-	peer = of_graph_get_port_parent(remote);
-	if (!peer)
-		return NULL;
-	expected = cio4_dp_endpoint(peer, peer_port);
-	back = of_graph_get_remote_endpoint(remote);
-	if (remote != expected || back != ep)
-		return NULL;
-
-	return no_free_ptr(peer);
-}
-
 /* ACIO to connector Thunderbolt, then connector SuperSpeed to the PHY. */
 static struct device_node *cio4_dp_route(struct device_node *acio, struct device_node **phy)
 {
-	struct device_node *connector __free(device_node) = cio4_dp_peer(acio, 1, 2);
+	struct device_node *connector __free(device_node) = apple_dp_graph_peer(acio, 1, 2);
 
 	if (!of_device_is_compatible(connector, "usb-c-connector"))
 		return NULL;
-	*phy = cio4_dp_peer(connector, 1, 0);
+	*phy = apple_dp_graph_peer(connector, 1, 0);
 	if (!*phy)
 		return NULL;
 
