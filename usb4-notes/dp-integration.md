@@ -3624,3 +3624,39 @@ Also test an outstanding flip and a replacement offer while the old
 scanout drains. These observations do not identify why the remote
 adapter went away or show how an automatically offered replacement
 would have behaved.
+
+### For Humans — disconnect and pending flip on watched source loss
+
+After successful withdrawal, 59194c8d51af updates the connector even
+if no further low callback arrives. It schedules the existing fallback
+for an outstanding flip. A high callback cannot revive the old route
+while it drains. The desktop still owns the disabling commit. The
+driver checks the CRTC and hardware completion before releasing the
+route and handling a pending offer.
+
+The guest recipe now pairs 9cb32a626961 with host eb41f98ad7ae. All
+113 cases passed with KASAN and lockdep, including 34 in the display
+resume suite. The two new cases start with a panel and an assigned
+external output. One masks a low during the modeset. The other reports
+it before a final flip is installed. Each needs a single disconnect,
+completion of the flip and protection against a late high. Removing
+either the fallback or late high check failed both cases. Emitting a
+duplicate notification failed only the second case. Acting on the
+masked callback failed only the first.
+
+A separate local fixture connected the Thunderbolt and display
+tests inside the same guest. It used a simulated host, switch,
+transmitter calls, GPIO and mux, and counted connector notifications.
+It ran the connection manager's source and listener code, the
+display loss and release workers and a real DRM disabling commit
+using the Apple commit tail. No physical devices were assigned.
+
+Before the change eight of twelve cases failed. The four that must
+leave the connector alone already passed, covering a failed withdrawal,
+a stale watch, loss on a different path and a quiet suspend stop.
+All twelve passed with the change. An early offer waited for disable,
+a later offer worked after release, and only the latest live offer
+was prepared. A failed mux release prevented reuse. This checks the
+driver handoff in isolation. The fixture supplies the disabling
+commit and does not predict a compositor's response or confirm
+physical link training after wake.
