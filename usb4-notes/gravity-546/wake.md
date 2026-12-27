@@ -52,6 +52,51 @@ and several recovery policies. It cannot identify a timeout, the
 component responsible, or a universal sleep threshold. Do not infer
 a delay or a display quirk from these observations.
 
+## A long awake control
+
+A later private Linux control kept the host awake and the panel active.
+It disabled only the external logical output without changing the saved
+profiles. The display source and claim stayed in place through the
+blank. Both rate and lane count were accepted as zero and the link
+change completed. Re-enable began 150.353 seconds after that completion.
+
+| Event after power-on | Earlier short control, ms | Long awake control, ms |
+| --- | ---: | ---: |
+| HBR3 rate accepted by Linux | 8.904 | 8.725 |
+| Change completion response | 19.353 | 19.207 |
+| Four lanes accepted by Linux | 21.528 | 21.373 |
+| Preparation failure | absent | 566.047 |
+| Same 72 Hz RGB10 PQ mode selected | 82.359 | 575.270 |
+
+The short control spent only 0.592 seconds at accepted zero. In the
+long control the controller again reported the selected timing with
+link down. The remote DP output disappeared 713.168 ms after power-on.
+The observer stopped on the resulting ownership change. All 7,450
+graph entries were accounted for across sixteen CPUs. A separate
+observed restart restored the desktop, and a camera verified two
+changing pattern states.
+
+System sleep was unnecessary for this failure on this setup. Inspect
+link reacquisition after display inactivity before attributing it to
+system PM. Accepted transmitter commands alone do not establish
+physical training. This test does not identify a universal inactivity
+threshold or the component responsible.
+
+## Check the link again on a modeset retry
+
+After the first failure on resume, the tunnel is already marked
+asserted. Previously a later modeset ignored the same final low,
+reported a good link and submitted another frame. Track the last
+callback on later modesets of an attached tunnel too. A later high
+can still confirm a mode, and native outputs retain their behavior.
+
+Five of ten simulated DRM retry cases failed before this change.
+All ten passed with it. A separate check exercised all 31 callback
+sequences up to four levels for eight combinations of tunnel,
+presence and command outcome. The physical control above used the
+older kernel. It demonstrates the low callback during an ordinary
+modeset and does not validate this fix on hardware.
+
 ## When a replacement needs a new offer
 
 Two long sleeps on one private build show why it helps to separate
