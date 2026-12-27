@@ -833,3 +833,19 @@ KUnit off, a 16 KiB kernel linked both with the USB4 host and PHY
 built in and with them as modules. Only the built-in combination
 includes the experimental preparation path. The new pair still
 needs physical validation on an appropriate kernel.
+
+### For Humans — one graph lookup for the host and display driver
+
+Host 1cf543ad2385 and display 47da9112516d share the Apple connector
+helper. It follows a point-to-point link in both directions. The host
+checks the router and SuperSpeed connections. The transmitter checks
+the display and SuperSpeed connections. Its named DP PHY must provide
+the DP function of the same controller. The helper does not establish
+that a clock sequence is safe on another port.
+
+A local arm64 guest checked 112 synthetic descriptions and 30 paths
+from ten saved Linux device trees. The saved display engines were
+disabled. A further 21 cases modeled enabling the assigned engine
+on an enabled route. Host selection, display mux lookup and listener
+registration each matched the expected results for all 163 cases.
+The test used dummy devices and never selected a physical mux.
