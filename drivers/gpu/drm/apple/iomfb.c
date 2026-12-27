@@ -1089,6 +1089,8 @@ void dcp_host_set_mode_flags(void *dcp_ptr, s32 during_modeset, s32 valid_mode,
 	bool notify = false;
 
 	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		if (during_modeset > 0)
+			dcp->tunnel_stream = (struct dptx_stream){};
 		if (during_modeset >= 0)
 			dcp->during_modeset = !!during_modeset;
 		/*
@@ -1456,11 +1458,12 @@ static struct dptx_link dcp_tunnel_link(struct apple_dcp *dcp, const struct dptx
 	struct apple_epic_service *service;
 	struct dptx_link link;
 
+	lockdep_assert_held(&dcp->link_lock);
+
 	/* Only tables parsed with the unsafe and DSC exclusions are eligible. */
 	if (!port || port != READ_ONCE(dcp->tunnel_port))
 		return (struct dptx_link){};
 
-	guard(spinlock_irqsave)(&dcp->link_lock);
 	link = port->active_link;
 	service = READ_ONCE(dcp->tunnel_service);
 	if (!service || service != port->service || READ_ONCE(dcp->tunnel_retiring) ||
@@ -1480,7 +1483,10 @@ static struct dptx_link dcp_tunnel_link(struct apple_dcp *dcp, const struct dptx
 static struct dcp_color_mode *dcp_tunnel_color(struct apple_dcp *dcp,
 					       struct dcp_display_mode *mode, bool hdr)
 {
-	struct dptx_link link = dcp_tunnel_link(dcp, mode->tunnel_port, true);
+	struct dptx_link link;
+
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+		link = dcp_tunnel_link(dcp, mode->tunnel_port, true);
 
 	return dcp_tunnel_link_color(mode, link, hdr);
 }
@@ -1523,29 +1529,10 @@ static bool dcp_same_color(const struct dcp_color_mode *a, const struct dcp_colo
 	       a->colorimetry == b->colorimetry && a->range == b->range && a->eotf == b->eotf;
 }
 
-/*
- * The controller can replace its tables during a modeset. Confirm the
- * programmed pair, even if a different color is now preferred.
- */
-VISIBLE_IF_KUNIT bool dcp_tunnel_mode_current(struct apple_dcp *dcp,
-					      const struct dcp_display_mode *selected,
-					      const struct dcp_color_mode *color)
+static bool dcp_color_current(struct apple_dcp *dcp, const struct dcp_display_mode *mode,
+			      const struct dcp_color_mode *color)
 {
-	struct dcp_display_mode *mode;
-	struct dptx_link link;
 	unsigned int i;
-
-	guard(mutex)(&dcp->modes_lock);
-	mode = lookup_mode(dcp, &selected->mode);
-	if (!mode || mode->tunnel_port != selected->tunnel_port ||
-	    mode->mode.clock != selected->mode.clock ||
-	    mode->timing_mode_id != selected->timing_mode_id)
-		return false;
-
-	/* The idle budget can start a modeset but cannot confirm it. */
-	link = dcp_tunnel_link(dcp, mode->tunnel_port, false);
-	if (!dcp_link_fits(link, &mode->mode, color))
-		return false;
 
 	if (color->eotf == DCP_EOTF_ST_2084)
 		return dcp_hdr10_supported(dcp, mode) && dcp_same_color(&mode->hdr10_rgb, color);
@@ -1555,6 +1542,36 @@ VISIBLE_IF_KUNIT bool dcp_tunnel_mode_current(struct apple_dcp *dcp,
 			return true;
 
 	return false;
+}
+
+/*
+ * The controller can replace its tables during a modeset. Confirm the
+ * programmed pair, even if a different color is now preferred.
+ */
+VISIBLE_IF_KUNIT bool dcp_tunnel_confirm_mode(struct apple_dcp *dcp,
+					      const struct dcp_display_mode *selected,
+					      const struct dcp_color_mode *color)
+{
+	struct dptx_stream stream = dcp_stream_requirements(&selected->mode, color);
+	struct dcp_display_mode *mode;
+	struct dptx_link link;
+
+	guard(mutex)(&dcp->modes_lock);
+	mode = lookup_mode(dcp, &selected->mode);
+	if (!mode || mode->tunnel_port != selected->tunnel_port ||
+	    mode->mode.clock != selected->mode.clock ||
+	    mode->timing_mode_id != selected->timing_mode_id ||
+	    !dcp_color_current(dcp, mode, color))
+		return false;
+
+	/* Close the gap between checking the active link and tracking changes. */
+	guard(spinlock_irqsave)(&dcp->link_lock);
+	link = dcp_tunnel_link(dcp, mode->tunnel_port, false);
+	if (!dcp->valid_mode || !dcp_stream_fits(link, stream))
+		return false;
+
+	dcp->tunnel_stream = stream;
+	return true;
 }
 
 static bool dcp_mode_available(struct apple_dcp *dcp, const struct drm_display_mode *requested,
@@ -1739,8 +1756,7 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	snap.mode_vrr = mode->vrr;
 
 	ret = dcp_rs_iomfb_modeset(dcp->iomfb_rs, &snap);
-	if (!ret && mode->tunnel_port &&
-	    (!dcp_tunnel_mode_current(dcp, mode, cmode) || !READ_ONCE(dcp->valid_mode)))
+	if (!ret && mode->tunnel_port && !dcp_tunnel_confirm_mode(dcp, mode, cmode))
 		ret = -ENOLINK;
 	if (!ret)
 		dcp->hdr10_active = hdr10;

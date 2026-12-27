@@ -2241,8 +2241,10 @@ void dcp_poweroff(struct platform_device *pdev)
 {
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
 
-	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
 		dcp->crtc_active = false;
+		dcp->tunnel_stream = (struct dptx_stream){};
+	}
 
 	if (dcp->diag_idle_done)
 		return;

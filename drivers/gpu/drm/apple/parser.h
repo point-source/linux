@@ -9,6 +9,7 @@
 
 struct apple_dcp;
 struct dptx_link;
+struct dptx_stream;
 struct hdr_output_metadata;
 
 struct dcp_parse_ctx {
@@ -102,6 +103,9 @@ struct dcp_display_mode {
 
 bool dcp_hdr10_preset(const struct hdr_output_metadata *meta);
 void dcp_mode_add_color(struct dcp_display_mode *mode, const struct dcp_color_mode *color);
+struct dptx_stream dcp_stream_requirements(const struct drm_display_mode *mode,
+					   const struct dcp_color_mode *color);
+bool dcp_stream_fits(struct dptx_link link, struct dptx_stream stream);
 bool dcp_link_fits(struct dptx_link link, const struct drm_display_mode *mode,
 		   const struct dcp_color_mode *color);
 struct dcp_color_mode *dcp_tunnel_link_color(struct dcp_display_mode *mode,

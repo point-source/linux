@@ -108,23 +108,37 @@ void dcp_mode_add_color(struct dcp_display_mode *mode, const struct dcp_color_mo
 	choices[i] = *color;
 }
 
-/* Uncompressed SST, 8b/10b. The USB4 connection manager owns path allocation. */
-bool dcp_link_fits(struct dptx_link link, const struct drm_display_mode *mode,
-		   const struct dcp_color_mode *color)
+struct dptx_stream dcp_stream_requirements(const struct drm_display_mode *mode,
+					   const struct dcp_color_mode *color)
 {
-	unsigned int bpp = dcp_color_bpp(color);
+	return (struct dptx_stream) {
+		.clock = mode->clock,
+		.hdisplay = mode->hdisplay,
+		.bpp = dcp_color_bpp(color),
+	};
+}
+
+/* Uncompressed SST, 8b/10b. The USB4 connection manager owns path allocation. */
+bool dcp_stream_fits(struct dptx_link link, struct dptx_stream stream)
+{
 	int rate, capacity, overhead;
 
-	if (!dptx_link_valid(link) || !bpp || mode->clock <= 0 || !mode->hdisplay)
+	if (!dptx_link_valid(link) || !stream.bpp || stream.clock <= 0 || !stream.hdisplay)
 		return false;
 
 	rate = drm_dp_bw_code_to_link_rate(link.rate);
 	capacity = drm_dp_max_dprx_data_rate(rate, link.lanes);
-	overhead = drm_dp_bw_overhead(link.lanes, mode->hdisplay, 0, bpp * 16,
+	overhead = drm_dp_bw_overhead(link.lanes, stream.hdisplay, 0, stream.bpp * 16,
 				      DRM_DP_BW_OVERHEAD_SSC_REF_CLK);
 
 	/* Compare kbit/s with the per-line alignment and clock margin in ppm. */
-	return (u64)mode->clock * bpp * overhead <= (u64)capacity * 8 * 1000000;
+	return (u64)stream.clock * stream.bpp * overhead <= (u64)capacity * 8 * 1000000;
+}
+
+bool dcp_link_fits(struct dptx_link link, const struct drm_display_mode *mode,
+		   const struct dcp_color_mode *color)
+{
+	return dcp_stream_fits(link, dcp_stream_requirements(mode, color));
 }
 
 struct dcp_color_mode *dcp_tunnel_link_color(struct dcp_display_mode *mode,

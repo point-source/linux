@@ -165,13 +165,21 @@ int dptxport_connect(struct apple_epic_service *service, u8 core, u8 atc,
 	return dptxport_connect_target(service, 0, dptxport_target(core, atc, die));
 }
 
-void dptxport_reset_link(struct apple_epic_service *service)
+static void dptx_invalidate_link(struct apple_epic_service *service, bool reset)
 {
 	struct dptx_port *dptx = service->cookie;
 
 	guard(spinlock_irqsave)(&service->ep->dcp->link_lock);
+	/* Rejecting a setting does not end a pending change sequence. */
+	if (reset)
+		dptx->changing_link = false;
 	dptx->active_link = (struct dptx_link){};
 	dptx_forget_idle_link(dptx);
+}
+
+void dptxport_reset_link(struct apple_epic_service *service)
+{
+	dptx_invalidate_link(service, true);
 }
 
 int dptxport_request_display(struct apple_epic_service *service)
@@ -390,6 +398,34 @@ static int dptxport_call_get_max_lane_count(struct apple_epic_service *service,
 	return 0;
 }
 
+/*
+ * A retrain can complete after the modeset reply. Check only accepted
+ * pairs outside a change sequence. The final lane count can arrive
+ * after DID_CHANGE_LINK_CONFIG, with zero lanes reported in between.
+ */
+static void dptx_check_stream(struct apple_epic_service *service)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+	struct dptx_port *port = service->cookie;
+
+	lockdep_assert_held(&dcp->link_lock);
+	if (port->changing_link || !dptx_link_valid(port->active_link) ||
+	    !dcp->tunnel_stream.clock || !dcp->crtc_active || !dcp->valid_mode ||
+	    dcp->tunnel_hpd != DCP_TUNNEL_HPD_ASSERTED || dcp->during_modeset ||
+	    READ_ONCE(dcp->tunnel_service) != service || READ_ONCE(dcp->tunnel_port) != port ||
+	    READ_ONCE(dcp->tunnel_retiring) || READ_ONCE(dcp->unbinding) ||
+	    !dcp->connector || !READ_ONCE(dcp->connector->connected))
+		return;
+
+	if (dcp_stream_fits(port->active_link, dcp->tunnel_stream))
+		return;
+
+	/* Keep the sink attached and request a bandwidth-compatible modeset. */
+	WRITE_ONCE(dcp->valid_mode, false);
+	dcp_drm_crtc_vblank_next(dcp->crtc);
+	schedule_work(&dcp->connector->hotplug_wq);
+}
+
 static int dptxport_call_set_active_lane_count(struct apple_epic_service *service,
 					       const void *data, size_t data_size,
 					       void *reply_, size_t reply_size)
@@ -403,7 +439,7 @@ static int dptxport_call_set_active_lane_count(struct apple_epic_service *servic
 	int retcode = 0;
 
 	if (reply_size < sizeof(*reply) || data_size < sizeof(*request)) {
-		dptxport_reset_link(service);
+		dptx_invalidate_link(service, false);
 		return -1;
 	}
 
@@ -459,6 +495,7 @@ reply:
 		if (retcode || lane_count || !dptx->idle_pending)
 			dptx_forget_idle_link(dptx);
 		dptx->active_link.lanes = lane_count;
+		dptx_check_stream(service);
 	}
 
 	reply->retcode = cpu_to_le32(retcode);
@@ -497,6 +534,7 @@ dptxport_call_will_change_link_config(struct apple_epic_service *service)
 	 * pair only across a single change to zero lanes and zero rate.
 	 */
 	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		dptx->changing_link = true;
 		if (READ_ONCE(dcp->tunnel_service) == service && dcp_tunnel_active(dcp) &&
 		    READ_ONCE(dcp->tunnel_port) == dptx && !dcp->crtc_active &&
 		    dcp->connector && READ_ONCE(dcp->connector->connected) &&
@@ -526,6 +564,8 @@ dptxport_call_did_change_link_config(struct apple_epic_service *service)
 			dptx->idle_pending = false;
 		else
 			dptx_forget_idle_link(dptx);
+		dptx->changing_link = false;
+		dptx_check_stream(service);
 	}
 
 	/* Let the link settle without occupying the AFK worker CPU. */
@@ -547,7 +587,7 @@ static int dptxport_call_set_link_rate(struct apple_epic_service *service,
 	int ret;
 
 	if (reply_size < sizeof(*reply) || data_size < sizeof(*request)) {
-		dptxport_reset_link(service);
+		dptx_invalidate_link(service, false);
 		return -EINVAL;
 	}
 
@@ -583,6 +623,7 @@ static int dptxport_call_set_link_rate(struct apple_epic_service *service,
 		if (link_rate || !dptx->idle_pending)
 			dptx_forget_idle_link(dptx);
 		dptx->active_link.rate = link_rate;
+		dptx_check_stream(service);
 	}
 
 	reply->retcode = cpu_to_le32(0);
@@ -591,7 +632,7 @@ static int dptxport_call_set_link_rate(struct apple_epic_service *service,
 	return 0;
 
 reject:
-	dptxport_reset_link(service);
+	dptx_invalidate_link(service, false);
 	/* Keep a zero-rate disconnect idempotent even if the PHY is off. */
 	if (!link_rate) {
 		dptx->phy_ops.dp.link_rate = 0;

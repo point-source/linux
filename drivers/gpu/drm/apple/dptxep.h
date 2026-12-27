@@ -51,6 +51,13 @@ struct dptx_link {
 	u8 lanes;
 };
 
+/* Uncompressed stream requirements, independent of the firmware tables. */
+struct dptx_stream {
+	int clock;
+	u16 hdisplay;
+	u8 bpp;
+};
+
 static inline bool dptx_8b10b_rate(u32 code)
 {
 	return code == LINK_RATE_RBR || code == LINK_RATE_HBR ||
@@ -70,6 +77,7 @@ static inline bool dptx_link_valid(struct dptx_link link)
 struct dptx_port {
 	/* Accepted SET callbacks, independent of GET_MAX replies. */
 	struct dptx_link active_link;
+	bool changing_link;
 	/* Only a completed power-down can supply a budget for the next enable. */
 	struct dptx_link idle_link;
 	bool idle_pending;

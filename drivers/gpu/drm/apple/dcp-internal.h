@@ -220,6 +220,8 @@ struct apple_dcp {
 	struct apple_epic_service *tunnel_service;
 	/* Prepared maximum, distinct from the link accepted by firmware. */
 	struct dptx_link tunnel_limit;
+	/* Last confirmed stream, protected by link_lock. */
+	struct dptx_stream tunnel_stream;
 	/* Per-output claim number assigned by tunnel_work under hpd_mutex. */
 	u64 tunnel_cookie;
 	/* Snapshot for the platform system sleep callbacks only. */

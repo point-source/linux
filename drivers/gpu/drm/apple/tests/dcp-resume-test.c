@@ -615,20 +615,21 @@ static void dcp_confirm_sdr(struct kunit *test)
 	allow_replacement(test);
 	mode = kmemdup(dcp->modes, sizeof(*mode), GFP_KERNEL);
 	KUNIT_ASSERT_NOT_NULL(test, mode);
+	dcp->valid_mode = true;
 	mode->num_colors = 2;
 	mode->colors[1] = *color;
 	mode->colors[0].id++;
 	mode->colors[0].depth = 10;
 	dcp_replace_modes(dcp, mode, 1);
-	KUNIT_EXPECT_TRUE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	KUNIT_EXPECT_TRUE(test, dcp_tunnel_confirm_mode(dcp, &out->mode, color));
 
 	mode->colors[1].depth = 10;
-	KUNIT_EXPECT_FALSE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_confirm_mode(dcp, &out->mode, color));
 	mode->colors[1] = *color;
 	mode->timing_mode_id++;
-	KUNIT_EXPECT_FALSE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_confirm_mode(dcp, &out->mode, color));
 	dcp_replace_modes(dcp, NULL, 0);
-	KUNIT_EXPECT_FALSE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_confirm_mode(dcp, &out->mode, color));
 }
 
 static void dcp_confirm_hdr(struct kunit *test)
@@ -640,21 +641,115 @@ static void dcp_confirm_hdr(struct kunit *test)
 
 	check_hdr_restore(test, true);
 	allow_replacement(test);
+	dcp->valid_mode = true;
 	dcp->modes->hdr10_rgb.score++;
-	KUNIT_EXPECT_TRUE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	KUNIT_EXPECT_TRUE(test, dcp_tunnel_confirm_mode(dcp, &out->mode, color));
 	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_2_7);
-	KUNIT_EXPECT_FALSE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_confirm_mode(dcp, &out->mode, color));
 	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_5_4);
-	KUNIT_EXPECT_TRUE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	KUNIT_EXPECT_TRUE(test, dcp_tunnel_confirm_mode(dcp, &out->mode, color));
 
 	dcp->modes->hdr10_rgb.id++;
-	KUNIT_EXPECT_FALSE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_confirm_mode(dcp, &out->mode, color));
 	dcp->modes->hdr10_rgb = *color;
 	dcp->sink_hdr10 = false;
-	KUNIT_EXPECT_FALSE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_confirm_mode(dcp, &out->mode, color));
 	dcp->sink_hdr10 = true;
 	atomic_inc(&dcp->dcpavserv.generation);
-	KUNIT_EXPECT_FALSE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_confirm_mode(dcp, &out->mode, color));
+}
+
+static struct test_output *start_stream(struct kunit *test, bool hdr)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct apple_dcp *dcp = &out->dcp;
+	const struct dcp_color_mode *color;
+
+	if (hdr)
+		check_hdr_restore(test, true);
+	else
+		check_restore(test, true);
+
+	INIT_WORK(&out->connector.hotplug_wq, count_probes);
+	dcp->crtc_active = true;
+	dcp->valid_mode = true;
+	color = hdr ? &out->mode.hdr10_rgb : &out->mode.colors[0];
+	KUNIT_ASSERT_TRUE(test, dcp_tunnel_confirm_mode(dcp, &out->mode, color));
+	return out;
+}
+
+static void dcp_retrain_late_lanes(struct kunit *test)
+{
+	struct test_output *out = start_stream(test, true);
+	struct drm_pending_vblank_event *flip;
+
+	flip = kzalloc_obj(*flip);
+	KUNIT_ASSERT_NOT_NULL(test, flip);
+	flip->event.base.type = DRM_EVENT_FLIP_COMPLETE;
+	out->crtc.base.state->event = flip;
+	apple_crtc_atomic_begin(&out->crtc.base, NULL);
+
+	link_command(test, DPTX_APCALL_WILL_CHANGE_LINKG_CONFIG, 0);
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 0);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_2_7);
+	link_command(test, DPTX_APCALL_DID_CHANGE_LINK_CONFIG, 0);
+	KUNIT_EXPECT_TRUE(test, out->dcp.valid_mode);
+	KUNIT_EXPECT_NOT_NULL(test, out->crtc.event);
+
+	/* Two HBR lanes no longer carry RGB10. Report the loss once. */
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 2);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_FALSE(test, out->dcp.valid_mode);
+	KUNIT_EXPECT_TRUE(test, out->connector.connected);
+	KUNIT_EXPECT_NULL(test, out->crtc.event);
+	dcp_drm_crtc_vblank(&out->crtc);
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 2);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_EQ(test, out->probes, 1);
+}
+
+static void dcp_retrain_fallback(struct kunit *test)
+{
+	struct test_output *out = start_stream(test, true);
+	struct apple_dcp *dcp = &out->dcp;
+	__le64 data[4] = { [2] = cpu_to_le64(DP_LINK_BW_8_1) };
+	__le64 reply[4] = {};
+
+	dcp->tunnel_limit.lanes = 4;
+	dcp->tunnel_port->lane_count = 4;
+	link_command(test, DPTX_APCALL_WILL_CHANGE_LINKG_CONFIG, 0);
+	/* Reject HBR3 above the input limit, then train four lanes at HBR. */
+	KUNIT_ASSERT_EQ(test, dptxport_call(dcp->tunnel_service, 0, DPTX_APCALL_SET_LINK_RATE,
+					    data, sizeof(data), reply, sizeof(reply)), 0);
+	KUNIT_EXPECT_EQ(test, le64_to_cpu(reply[0]), 1);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_2_7);
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 2);
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 4);
+	link_command(test, DPTX_APCALL_DID_CHANGE_LINK_CONFIG, 0);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_TRUE(test, dcp->valid_mode);
+	KUNIT_EXPECT_EQ(test, out->probes, 0);
+}
+
+static void dcp_retrain_lane_loss(struct kunit *test)
+{
+	struct test_output *out = start_stream(test, true);
+
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 1);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_FALSE(test, out->dcp.valid_mode);
+	KUNIT_EXPECT_EQ(test, out->probes, 1);
+}
+
+static void dcp_retrain_sdr(struct kunit *test)
+{
+	struct test_output *out = start_stream(test, false);
+
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_2_7);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_TRUE(test, out->dcp.valid_mode);
+	KUNIT_EXPECT_EQ(test, out->probes, 0);
 }
 
 static void dcp_resume_hdr_idle(struct kunit *test)
@@ -1064,6 +1159,10 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_av_before_reprobe),
 	KUNIT_CASE(dcp_confirm_sdr),
 	KUNIT_CASE(dcp_confirm_hdr),
+	KUNIT_CASE(dcp_retrain_late_lanes),
+	KUNIT_CASE(dcp_retrain_fallback),
+	KUNIT_CASE(dcp_retrain_lane_loss),
+	KUNIT_CASE(dcp_retrain_sdr),
 	KUNIT_CASE(dcp_resume_hdr_idle),
 	KUNIT_CASE(dcp_resume_hdr_reduced),
 	KUNIT_CASE(dcp_resume_hdr_stale),
