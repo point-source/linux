@@ -382,6 +382,47 @@ A completed withdrawal or a disconnect suppressed the request on
 both revisions. These tests cover the decision to start a new swap.
 A swap already in flight has its own completion and lifetime rules.
 
+## A rejected frame request
+
+The controller can reject swap start before the frame has an ID.
+The flush continuation must inspect the result before associating
+the staged frame with the returned ID or sending swap submit.
+An invalid response length also produces an error through the parser.
+The existing skipped-flush path completes that flip and releases its
+staged references. A successful ID of zero remains valid.
+
+A temporary guest transport exercised seven controller profiles, direct
+flushes and continuations after a color matrix update. Four error cases
+per path submitted a frame despite rejection or an incomplete response
+before the fix. The corrected engine passed all 84 combinations of
+profile, path and reply. Another 84 cases included an older pending
+frame and checked framebuffer references, scanout and flip ownership.
+These tests simulate replies. They do not establish which replies
+occur during a physical wake.
+
+## Preserve the previous bandwidth grant
+
+A connection manager reserves capacity before a display has made its
+first bandwidth request. That reservation can exceed the grant the
+adapter reports to the graphics driver. Rewriting a 25,920 Mb/s
+reservation on a failed first request with 250 Mb/s units changed an
+initial zero grant to 25,750 Mb/s in the guest.
+
+Save the actual adapter grant separately from the capacity used for
+admission. Restore that grant directly on failure while the tunnel
+and allocation mode remain active. Using the successful-allocation
+path for restoration can clamp the grant to a new link maximum,
+change accounting mode and announce a tunnel change.
+
+A temporary guest adapter exercised both directions and 250 and
+500 Mb/s units. Forty of sixty cases made an unexpected decision
+before the correction. All sixty passed after it. The final 76-case
+fixture also covered a failed restore, a disappeared tunnel, disabled
+allocation mode and an unavailable device. It retained the original
+request error if restoring the grant also failed. The guest checks
+capacity sources and allocation decisions without configuring a
+physical link. It is independent of the first preparation failure.
+
 ## Failures before the first frame
 
 The display request, the HPD assertion and the controller's connected
@@ -428,6 +469,34 @@ seven cases failed. All seven passed after the change, including
 the retry. Separate runs exercised a native output and nonblocking
 commits. Neither physical wake above logged this power-on error.
 The earlier link preparation error is a separate condition.
+
+## Compare recorded handler replies
+
+Nineteen saved Linux restores matched the same 72 Hz RGB10 PQ mode on
+a retained source. All eight with a display-off interval below 84
+seconds linked. All eleven above 139 seconds failed first preparation.
+This interval includes host suspend time and starts at the power-off
+message. The four detailed controls above instead measure from a
+completed change to zero rate and lanes. No sample falls in the gap,
+so it cannot identify an inactivity threshold.
+
+A wider comparison found 23 complete 13-exchange runs at the same
+RGB10 PQ timing with a later explicit link result. Three failed.
+Two successful runs on an earlier private build had the same recorded
+requests and replies as the later failed wake. Eleven records were
+fully logged. Each of the other two recorded only 64 of 80 bytes.
+The matching bytes weaken a proposed explanation based on their
+ordering or recorded contents. They cannot establish identical AUX
+traffic, missing input bytes or sink state.
+
+The [USB4 specification and Connection Manager Guide][usb4]
+describe separate AUX and main-link power mechanisms. Section
+10.4.15.1 of the November 2025 specification requires protocol-adapter
+version 5 for the AUX-path sleep handshake. Record the negotiated
+adapter version before attributing the failure to that mechanism.
+The hardware label and an accepted HBR3 rate cannot supply that fact.
+
+[usb4]: https://www.usb.org/document-library/usb4r-specification-v20
 
 ## Next comparison
 

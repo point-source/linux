@@ -63,7 +63,7 @@ From the repository root as an ordinary user, run
 bash usb4-notes/gravity-546/test-guest.sh
 ```
 
-The script exports the tree at commit e49e6beb403c to a fresh directory
+The script exports the tree at commit 32386735526b to a fresh directory
 and keeps the directory for inspection. The command prints its location.
 `JOBS` controls parallelism and `TMPDIR` chooses scratch storage. The
 guest has no disks, network or device passthrough. It uses KASAN and
@@ -83,7 +83,13 @@ configuration untouched.
 | DCP color | 6 | Payload choice, link encodings and HDR metadata |
 | DCP resume | 60 | Restore, retraining, probing, swap start and teardown |
 
-All 158 cases passed in clean 4 KiB and 16 KiB builds. Two further
+All 158 cases passed in clean 4 KiB and 16 KiB builds. The frame
+rejection fix also passed a separate 84-case guest fixture covering
+seven controller profiles and both flush paths, with and without an
+older frame pending. The subsequent allocation failure fix passed
+76 additional synthetic adapter cases, the unchanged 158 cases on
+16 KiB pages, and a Gravity-configured driver build. These temporary
+fixtures are described in the [wake notes](wake.md). Two further
 4 KiB builds each passed 98 cases. One disabled system sleep and
 the other disabled USB4. Both kept runtime power management enabled.
 The 16 KiB configurations

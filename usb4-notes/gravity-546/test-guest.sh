@@ -6,7 +6,7 @@ umask 077
 export GIT_NO_LAZY_FETCH=1
 here=$(dirname "$(realpath "$0")")
 repo=$(git rev-parse --show-toplevel)
-tree=$(git -C "$repo" rev-parse --verify 'e49e6beb403c^{tree}')
+tree=$(git -C "$repo" rev-parse --verify '32386735526b^{tree}')
 jobs=${JOBS:-6}
 pages=${GUEST_PAGE_KB:-4}
 [[ $pages = 4 || $pages = 16 ]]
