@@ -16,6 +16,7 @@
 #include <linux/cleanup.h>
 #include <linux/completion.h>
 #include <linux/delay.h>
+#include <linux/io.h>
 #include <linux/iopoll.h>
 #include <linux/lockdep.h>
 #include <linux/module.h>
@@ -28,6 +29,8 @@
 #include <linux/pm_runtime.h>
 #include <linux/pm_wakeup.h>
 #include <linux/reset-controller.h>
+#include <linux/soc/apple/cio4.h>
+#include <linux/soc/apple/dp-graph.h>
 #include <linux/soc/apple/rtkit.h>
 #include <linux/soc/apple/tunable.h>
 #include <linux/suspend.h>
@@ -1880,6 +1883,162 @@ static struct platform_driver cio4_driver = {
 	.probe = cio4_probe,
 	.remove = cio4_remove,
 };
+
+#if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
+/* Use the granted rate and leave the USB4 lanes running. */
+static int cio4_tunnel_clock(void __iomem *core, void __iomem *power, bool hbr3)
+{
+	u32 div = hbr3 ? 0x10001 : 0x20001;
+	u32 val;
+	int i, ret;
+
+	writel(0x280001, core + CIO4_DP_TX_CTRL0);
+	mask32(core + 0xc, 0, BIT(2));
+	mask32(core + 0xc, 0, BIT(3));
+	mask32(core + 0xc, 0, BIT(0));
+	mask32(core + 0xc, 0, BIT(1));
+	mask32(core + 0xc, BIT(4), 0);
+	mask32(core + 0xc, 0, BIT(5));
+	mask32(core + 0xa00, 0, BIT(1));
+	mask32(core + 0x3234, BIT(0), 0);
+
+	writel(0x1e0e021c, core + 0x3080);
+	writel(0, core + 0x3084);
+	writel(0x644a00, core + 0x3088);
+	writel(div, core + 0x3208);
+	if (readl(core + 0x3080) != 0x1e0e021c || readl(core + 0x3084) ||
+	    readl(core + 0x3088) != 0x644a00 || readl(core + 0x3208) != div)
+		return -EIO;
+
+	mask32(core + 0x3218, 0, BIT(0));
+	mask32(core + 0x3200, 0, 0x808);
+	writel(0x10000001, core + 0x3000);
+	ret = readl_poll_timeout(core + 0x3000, val, val & BIT(1), 500, 100000);
+	if (ret)
+		return ret;
+	ret = readl_poll_timeout(core + 0x7034, val, val & BIT(3), 500, 100000);
+	if (ret)
+		return ret;
+	writel(0x10010002, core + 0x3000);
+	/* Release acknowledgment can trail the write by several bus cycles. */
+	ret = readl_poll_timeout(core + 0x3000, val, val == 0x10010000,
+				 100, 100000);
+	if (ret)
+		return ret;
+
+	for (i = 0; i < 4; i++)
+		writel(0x28000d, core + CIO4_DP_TX_CTRL0);
+	writel(0x29000d, core + CIO4_DP_TX_CTRL0);
+	/* T6041 tunnel handshake, distinct from Type-C alternate mode. */
+	for (i = 0; i < 3; i++)
+		writel(0x90, power + 0x14);
+	return readl_poll_timeout(power + 0x18, val, val & BIT(0), 500, 100000);
+}
+
+static int cio4_dp_in_prepare(void __iomem *in, void __iomem *core, void __iomem *power,
+			      enum apple_dp_step step, bool hbr3)
+{
+	if (step == APPLE_DP_ARM) {
+		if (readl(in + 8))
+			return -EBUSY;
+		writel(3, in + 8);
+		if (readl(in + 8) != 3)
+			return -EIO;
+		/* Leave pending input events untouched during setup. */
+		return 0;
+	}
+
+	if (step != APPLE_DP_CLOCK || readl(in + 8) != 3)
+		return -EINVAL;
+
+	writel(0, in + 12);
+	return cio4_tunnel_clock(core, power, hbr3);
+}
+
+/* ACIO to connector Thunderbolt, then connector SuperSpeed to the PHY. */
+static struct device_node *cio4_dp_route(struct device_node *acio, struct device_node **phy)
+{
+	struct device_node *connector __free(device_node) = apple_dp_graph_peer(acio, 1, 2);
+
+	if (!of_device_is_compatible(connector, "usb-c-connector"))
+		return NULL;
+	*phy = apple_dp_graph_peer(connector, 1, 0);
+	if (!*phy)
+		return NULL;
+
+	return no_free_ptr(connector);
+}
+
+/* Validate both links before waking a display engine for this connector. */
+struct device_node *apple_cio4_dp_get_connector(struct device_node *acio)
+{
+	struct device_node *phy __free(device_node) = NULL;
+
+	return cio4_dp_route(acio, &phy);
+}
+
+static struct device *cio4_dp_find_phy(struct device_node *acio)
+{
+	struct device_node *phy __free(device_node) = NULL;
+	struct device_node *connector __free(device_node) = cio4_dp_route(acio, &phy);
+
+	if (!connector)
+		return NULL;
+
+	return bus_find_device_by_of_node(&platform_bus_type, phy);
+}
+
+/*
+ * The connection manager holds the domain lock during preparation.
+ * Avoid waiting for Type-C teardown under that lock.
+ */
+int apple_cio4_dp_prepare(struct device_node *acio, void __iomem *input,
+			  enum apple_dp_step step, bool hbr3)
+{
+	struct device *dev __free(put_device) = cio4_dp_find_phy(acio);
+	struct dev_pm_domain_list *pds;
+	struct apple_cio4 *phy;
+	struct resource *power;
+	int i, ret;
+
+	if (!input || !dev)
+		return -ENODEV;
+	if (!device_trylock(dev))
+		return -EBUSY;
+	if (dev->driver != &cio4_driver.driver) {
+		ret = -ENODEV;
+		goto unlock;
+	}
+	phy = dev_get_drvdata(dev);
+	power = platform_get_resource_byname(to_platform_device(dev), IORESOURCE_MEM, "power");
+	if (!phy || phy->hw != &cio4_hw_t6040 || resource_size(phy->res.core) < 0x7038 ||
+	    !power || resource_size(power) < 0x1c) {
+		ret = -ENODEV;
+		goto unlock;
+	}
+	if (!mutex_trylock(&phy->lock)) {
+		ret = -EBUSY;
+		goto unlock;
+	}
+
+	ret = -EHOSTDOWN;
+	pds = phy->pd_list;
+	if (!phy->powered || phy->mode != APPLE_CIO4_MODE_USB4 ||
+	    !pds || pds->num_pds != 5)
+		goto out;
+	for (i = 0; i < pds->num_pds; i++)
+		if (!pds->pd_links[i] || !pm_runtime_active(pds->pd_devs[i]))
+			goto out;
+
+	ret = cio4_dp_in_prepare(input, phy->regs.core, phy->regs.power, step, hbr3);
+out:
+	mutex_unlock(&phy->lock);
+unlock:
+	device_unlock(dev);
+	return ret;
+}
+#endif
+
 module_platform_driver(cio4_driver);
 
 MODULE_DESCRIPTION("Apple Silicon CIO4 Type-C / HDMI PHY driver");
