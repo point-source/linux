@@ -17,6 +17,20 @@ struct config_group;
 struct fwnode_handle;
 struct device;
 
+/**
+ * struct tb_dp_source_route - Wiring and link limits of a prepared DP input
+ * @connector: Referenced Type-C connector of the host router
+ * @input: Local input index on that router
+ * @max_rate: Maximum signaling rate in Mb/s per DP lane
+ * @max_lanes: Maximum number of DP lanes
+ */
+struct tb_dp_source_route {
+	struct fwnode_handle *connector;
+	unsigned int input;
+	unsigned int max_rate;
+	unsigned int max_lanes;
+};
+
 #if IS_REACHABLE(CONFIG_USB4)
 
 #include <linux/device.h>
@@ -747,6 +761,12 @@ bool usb4_usb3_port_match(struct device *usb4_port_dev,
 int tb_configfs_register_group(struct config_group *group);
 void tb_configfs_unregister_group(struct config_group *group);
 #endif
+
+/* Optional preparation tied to a single software CM source activation. */
+int tb_dp_source_prepare(u64 id, struct work_struct *loss, struct tb_dp_source_route *route);
+int tb_dp_source_validate(u64 id, const struct work_struct *loss);
+bool tb_dp_source_is_current(u64 id, const struct work_struct *loss);
+void tb_dp_source_unwatch(u64 id, struct work_struct *loss);
 
 #else /* CONFIG_USB4 */
 static inline bool usb4_usb3_port_match(struct device *usb4_port_dev,
