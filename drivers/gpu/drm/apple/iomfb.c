@@ -781,6 +781,7 @@ static bool dcp_set_connected(struct apple_dcp *dcp, bool connected)
 	changed = connector && READ_ONCE(connector->connected) != connected;
 	if (!connected) {
 		WRITE_ONCE(dcp->sink_hdr10, false);
+		dcp->tunnel_probe = (struct dptx_probe){};
 		WRITE_ONCE(dcp->hdr10_active, false);
 	}
 	if (!connected || changed)
@@ -848,8 +849,11 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 			WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);
 		}
 		valid = dcp->valid_mode;
-		if (!modesetting)
+		if (!modesetting) {
 			notify = dcp_set_connected(dcp, connected);
+			if (connected && !notify)
+				dcp_tunnel_link_changed(dcp);
+		}
 	}
 	if (modesetting) {
 		dev_info(dcp->dev,
@@ -1110,6 +1114,8 @@ void dcp_host_set_mode_flags(void *dcp_ptr, s32 during_modeset, s32 valid_mode,
 			}
 			WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);
 		}
+		if (!during_modeset && !notify && valid_mode == 1)
+			dcp_tunnel_link_changed(dcp);
 	}
 	if (vrr_active >= 0)
 		dcp->vrr_active = !!vrr_active;
@@ -1346,6 +1352,10 @@ int dcp_get_modes(struct drm_connector *connector)
 	}
 
 	guard(mutex)(&dcp->modes_lock);
+	/* The following mode_valid calls describe this probe only. */
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+		dcp->tunnel_probe = (struct dptx_probe){};
+
 	if (edid && dcp->nr_modes && generation == atomic_read(&av->generation)) {
 		if (drm_edid_connector_update(connector, edid)) {
 			drm_edid_connector_update(connector, NULL);
@@ -1464,6 +1474,10 @@ static struct dptx_link dcp_tunnel_link(struct apple_dcp *dcp, const struct dptx
 	if (!port || port != READ_ONCE(dcp->tunnel_port))
 		return (struct dptx_link){};
 
+	/* A setting from this sequence can still be paired with an old value. */
+	if (port->changing_link)
+		return (struct dptx_link){};
+
 	link = port->active_link;
 	service = READ_ONCE(dcp->tunnel_service);
 	if (!service || service != port->service || READ_ONCE(dcp->tunnel_retiring) ||
@@ -1480,6 +1494,40 @@ static struct dptx_link dcp_tunnel_link(struct apple_dcp *dcp, const struct dptx
 	return link;
 }
 
+/*
+ * A retrain can complete after the modeset reply. The final lane count
+ * can also follow DID_CHANGE_LINK_CONFIG. Revisit a probe that ran
+ * before the link, HPD or the modeset was ready.
+ */
+void dcp_tunnel_link_changed(struct apple_dcp *dcp)
+{
+	struct dptx_port *port = READ_ONCE(dcp->tunnel_port);
+	struct dptx_link link;
+
+	lockdep_assert_held(&dcp->link_lock);
+	if (!port || dcp->during_modeset ||
+	    dcp->tunnel_hpd != DCP_TUNNEL_HPD_ASSERTED || READ_ONCE(dcp->unbinding) ||
+	    !dcp->connector || !READ_ONCE(dcp->connector->connected))
+		return;
+
+	/* An idle link can restore a mode to the list but cannot drive it. */
+	link = dcp_tunnel_link(dcp, port, true);
+	if (!dptx_link_valid(link))
+		return;
+
+	if (dcp->tunnel_stream.clock && dcp->crtc_active && dcp->valid_mode &&
+	    dptx_link_valid(port->active_link) && !dcp_stream_fits(link, dcp->tunnel_stream)) {
+		/* Keep the sink attached and request a bandwidth-compatible modeset. */
+		WRITE_ONCE(dcp->valid_mode, false);
+		dcp_drm_crtc_vblank_next(dcp->crtc);
+	} else if (!dcp_probe_ready(&dcp->tunnel_probe, link)) {
+		return;
+	}
+
+	dcp->tunnel_probe = (struct dptx_probe){};
+	schedule_work(&dcp->connector->hotplug_wq);
+}
+
 static struct dcp_color_mode *dcp_tunnel_color(struct apple_dcp *dcp,
 					       struct dcp_display_mode *mode, bool hdr)
 {
@@ -1489,6 +1537,39 @@ static struct dcp_color_mode *dcp_tunnel_color(struct apple_dcp *dcp,
 		link = dcp_tunnel_link(dcp, mode->tunnel_port, true);
 
 	return dcp_tunnel_link_color(mode, link, hdr);
+}
+
+static enum drm_mode_status dcp_tunnel_mode_valid(struct apple_dcp *dcp,
+						  struct dcp_display_mode *mode)
+{
+	struct dptx_probe probe = {};
+	struct dptx_link link;
+	unsigned int i;
+
+	if (dcp_tunnel_color(dcp, mode, false))
+		return MODE_OK;
+
+	/* Calculate the thresholds outside the transmitter callback lock. */
+	dcp_probe_add_mode(&probe, mode);
+
+	guard(spinlock_irqsave)(&dcp->link_lock);
+	if (!mode->tunnel_port || mode->tunnel_port != READ_ONCE(dcp->tunnel_port) ||
+	    READ_ONCE(dcp->tunnel_retiring) || !dcp->connector ||
+	    !READ_ONCE(dcp->connector->connected))
+		return MODE_CLOCK_HIGH;
+
+	/* The final lane count may have arrived while computing the thresholds. */
+	link = dcp_tunnel_link(dcp, mode->tunnel_port, true);
+	if (dcp_probe_ready(&probe, link))
+		return MODE_OK;
+
+	for (i = 0; i < ARRAY_SIZE(probe.min_kbytes); i++) {
+		u64 *needed = &dcp->tunnel_probe.min_kbytes[i];
+
+		*needed = min_not_zero(*needed, probe.min_kbytes[i]);
+	}
+
+	return MODE_CLOCK_HIGH;
 }
 
 enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
@@ -1505,7 +1586,7 @@ enum drm_mode_status dcp_mode_valid(struct drm_connector *connector,
 	if (!match)
 		return MODE_BAD;
 	if (match->tunnel_port || READ_ONCE(dcp->tunnel_port))
-		return dcp_tunnel_color(dcp, match, false) ? MODE_OK : MODE_CLOCK_HIGH;
+		return dcp_tunnel_mode_valid(dcp, match);
 
 	if (max_refresh && !dcp_has_panel(dcp) &&
 	    drm_mode_vrefresh(mode) > max_refresh)

@@ -13,6 +13,7 @@
 #include <drm/drm_kunit_helpers.h>
 #include <drm/drm_managed.h>
 #include <drm/drm_modeset_helper.h>
+#include <drm/drm_probe_helper.h>
 #include <drm/drm_vblank.h>
 
 #include "../afk.h"
@@ -62,6 +63,8 @@ static const struct drm_connector_funcs connector_funcs = {
 };
 
 static const struct drm_connector_helper_funcs connector_helpers = {
+	.get_modes = dcp_get_modes,
+	.mode_valid = dcp_mode_valid,
 	.atomic_check = dcp_hdr10_atomic_check,
 };
 
@@ -379,6 +382,87 @@ static void count_probes(struct work_struct *work)
 	struct test_output *out = container_of(conn, struct test_output, connector);
 
 	out->probes++;
+}
+
+static unsigned int probe_mode_count(struct test_output *out)
+{
+	struct drm_connector *conn = &out->connector.base;
+
+	guard(mutex)(&conn->dev->mode_config.mutex);
+	drm_helper_probe_single_connector_modes(conn, 8192, 8192);
+	return list_count_nodes(&conn->modes);
+}
+
+/* Probe a connected sink after the panel alone has been restored. */
+static struct test_output *probe_before_link(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+
+	check_restore(test, false);
+	INIT_WORK(&out->connector.hotplug_wq, count_probes);
+	out->connector.base.status = connector_status_connected;
+	KUNIT_ASSERT_EQ(test, probe_mode_count(out), 0);
+	return out;
+}
+
+static void dcp_probe_late_lanes(struct kunit *test)
+{
+	struct test_output *out;
+
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 0);
+	out = probe_before_link(test);
+
+	/* RBR on two lanes is still too small for the 1080p60 mode. */
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_1_62);
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 2);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_EQ(test, out->probes, 0);
+
+	/* A new rate paired with the previous lane count is provisional. */
+	link_command(test, DPTX_APCALL_WILL_CHANGE_LINKG_CONFIG, 0);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_2_7);
+	KUNIT_EXPECT_EQ(test, probe_mode_count(out), 0);
+	link_command(test, DPTX_APCALL_DID_CHANGE_LINK_CONFIG, 0);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_EQ(test, out->probes, 1);
+	KUNIT_EXPECT_EQ(test, probe_mode_count(out), 1);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_5_4);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_EQ(test, out->probes, 1);
+}
+
+static void dcp_probe_while_idle(struct kunit *test)
+{
+	struct test_output *out;
+
+	link_command(test, DPTX_APCALL_WILL_CHANGE_LINKG_CONFIG, 0);
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 0);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, 0);
+	out = probe_before_link(test);
+	link_command(test, DPTX_APCALL_DID_CHANGE_LINK_CONFIG, 0);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_EQ(test, out->probes, 1);
+	KUNIT_EXPECT_EQ(test, probe_mode_count(out), 1);
+}
+
+static void dcp_probe_during_resume(struct kunit *test)
+{
+	struct test_output *out;
+
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, 0);
+	out = probe_before_link(test);
+	out->dcp.tunnel_hpd = DCP_TUNNEL_HPD_RESUMING;
+	dcp_host_set_mode_flags(&out->dcp, 1, -1, -1, false, -1);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_5_4);
+	dcp_host_on_hotplug(&out->dcp, 1);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_EQ(test, out->probes, 0);
+
+	dcp_host_set_mode_flags(&out->dcp, 0, 1, 0, false, -1);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_EQ(test, out->probes, 1);
+	KUNIT_EXPECT_EQ(test, probe_mode_count(out), 1);
 }
 
 static void check_late_modes(struct kunit *test, bool lost)
@@ -1149,6 +1233,9 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_420_only),
 	KUNIT_CASE(dcp_resume_other_vic),
 	KUNIT_CASE(dcp_resume_earlier_edid),
+	KUNIT_CASE(dcp_probe_late_lanes),
+	KUNIT_CASE(dcp_probe_while_idle),
+	KUNIT_CASE(dcp_probe_during_resume),
 	KUNIT_CASE(dcp_late_modes),
 	KUNIT_CASE(dcp_late_modes_after_loss),
 	KUNIT_CASE(dcp_unbind_hotplug),

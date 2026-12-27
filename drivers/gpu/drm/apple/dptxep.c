@@ -398,32 +398,14 @@ static int dptxport_call_get_max_lane_count(struct apple_epic_service *service,
 	return 0;
 }
 
-/*
- * A retrain can complete after the modeset reply. Check only accepted
- * pairs outside a change sequence. The final lane count can arrive
- * after DID_CHANGE_LINK_CONFIG, with zero lanes reported in between.
- */
 static void dptx_check_stream(struct apple_epic_service *service)
 {
 	struct apple_dcp *dcp = service->ep->dcp;
-	struct dptx_port *port = service->cookie;
 
 	lockdep_assert_held(&dcp->link_lock);
-	if (port->changing_link || !dptx_link_valid(port->active_link) ||
-	    !dcp->tunnel_stream.clock || !dcp->crtc_active || !dcp->valid_mode ||
-	    dcp->tunnel_hpd != DCP_TUNNEL_HPD_ASSERTED || dcp->during_modeset ||
-	    READ_ONCE(dcp->tunnel_service) != service || READ_ONCE(dcp->tunnel_port) != port ||
-	    READ_ONCE(dcp->tunnel_retiring) || READ_ONCE(dcp->unbinding) ||
-	    !dcp->connector || !READ_ONCE(dcp->connector->connected))
-		return;
-
-	if (dcp_stream_fits(port->active_link, dcp->tunnel_stream))
-		return;
-
-	/* Keep the sink attached and request a bandwidth-compatible modeset. */
-	WRITE_ONCE(dcp->valid_mode, false);
-	dcp_drm_crtc_vblank_next(dcp->crtc);
-	schedule_work(&dcp->connector->hotplug_wq);
+	if (READ_ONCE(dcp->tunnel_service) == service &&
+	    READ_ONCE(dcp->tunnel_port) == service->cookie)
+		dcp_tunnel_link_changed(dcp);
 }
 
 static int dptxport_call_set_active_lane_count(struct apple_epic_service *service,

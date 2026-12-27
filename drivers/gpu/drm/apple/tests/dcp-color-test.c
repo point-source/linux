@@ -157,8 +157,35 @@ static void dcp_color_link_encoding(struct kunit *test)
 	}
 }
 
+static void dcp_color_probe_threshold(struct kunit *test)
+{
+	struct dcp_display_mode mode = {
+		.mode = { .hdisplay = 1366, .clock = 143110 },
+	};
+	struct dptx_link one = { .rate = LINK_RATE_HBR2, .lanes = 1 };
+	struct dptx_link two = { .rate = LINK_RATE_HBR, .lanes = 2 };
+	struct dptx_probe probe = {};
+
+	/* Same throughput, different line padding for 1366 RGB10 pixels. */
+	KUNIT_EXPECT_FALSE(test, dcp_probe_ready(&probe, one));
+	mode.tunnel_port = kunit_kzalloc(test, sizeof(*mode.tunnel_port), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, mode.tunnel_port);
+	add_sdr(&mode, DCP_COLOR_FORMAT_RGB, 10, 2);
+	dcp_probe_add_mode(&probe, &mode);
+	KUNIT_EXPECT_TRUE(test, dcp_probe_ready(&probe, one));
+	KUNIT_EXPECT_FALSE(test, dcp_probe_ready(&probe, two));
+
+	add_sdr(&mode, DCP_COLOR_FORMAT_RGB, 8, 1);
+	dcp_probe_add_mode(&probe, &mode);
+	KUNIT_EXPECT_TRUE(test, dcp_probe_ready(&probe, two));
+	mode.mode.clock *= 2;
+	dcp_probe_add_mode(&probe, &mode);
+	KUNIT_EXPECT_TRUE(test, dcp_probe_ready(&probe, two));
+}
+
 static struct kunit_case dcp_color_cases[] = {
 	KUNIT_CASE(dcp_color_link_encoding),
+	KUNIT_CASE(dcp_color_probe_threshold),
 	KUNIT_CASE(dcp_color_budget),
 	KUNIT_CASE(dcp_color_same_cost),
 	KUNIT_CASE(dcp_color_native),

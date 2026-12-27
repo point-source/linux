@@ -58,6 +58,11 @@ struct dptx_stream {
 	u8 bpp;
 };
 
+/* Least bandwidth needed by a filtered mode on one, two or four lanes. */
+struct dptx_probe {
+	u64 min_kbytes[3];
+};
+
 static inline bool dptx_8b10b_rate(u32 code)
 {
 	return code == LINK_RATE_RBR || code == LINK_RATE_HBR ||

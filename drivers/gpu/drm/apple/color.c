@@ -119,20 +119,59 @@ struct dptx_stream dcp_stream_requirements(const struct drm_display_mode *mode,
 }
 
 /* Uncompressed SST, 8b/10b. The USB4 connection manager owns path allocation. */
-bool dcp_stream_fits(struct dptx_link link, struct dptx_stream stream)
+static u32 dcp_link_kbytes(struct dptx_link link)
 {
-	int rate, capacity, overhead;
+	int rate = drm_dp_bw_code_to_link_rate(link.rate);
 
-	if (!dptx_link_valid(link) || !stream.bpp || stream.clock <= 0 || !stream.hdisplay)
-		return false;
+	return drm_dp_max_dprx_data_rate(rate, link.lanes);
+}
 
-	rate = drm_dp_bw_code_to_link_rate(link.rate);
-	capacity = drm_dp_max_dprx_data_rate(rate, link.lanes);
-	overhead = drm_dp_bw_overhead(link.lanes, stream.hdisplay, 0, stream.bpp * 16,
+static u64 dcp_stream_kbytes(struct dptx_stream stream, unsigned int lanes)
+{
+	int overhead;
+
+	if (!stream.bpp || stream.clock <= 0 || !stream.hdisplay)
+		return U64_MAX;
+
+	overhead = drm_dp_bw_overhead(lanes, stream.hdisplay, 0, stream.bpp * 16,
 				      DRM_DP_BW_OVERHEAD_SSC_REF_CLK);
 
-	/* Compare kbit/s with the per-line alignment and clock margin in ppm. */
-	return (u64)stream.clock * stream.bpp * overhead <= (u64)capacity * 8 * 1000000;
+	/* Round up to kB/s after applying line padding and clock margin in ppm. */
+	return DIV_ROUND_UP_ULL((u64)stream.clock * stream.bpp * overhead, 8000000);
+}
+
+bool dcp_stream_fits(struct dptx_link link, struct dptx_stream stream)
+{
+	if (!dptx_link_valid(link))
+		return false;
+	return dcp_stream_kbytes(stream, link.lanes) <= dcp_link_kbytes(link);
+}
+
+/* A rate change can make any one of the rejected SDR choices usable. */
+void dcp_probe_add_mode(struct dptx_probe *probe, const struct dcp_display_mode *mode)
+{
+	unsigned int i, j;
+
+	for (i = 0; i < mode->num_colors; i++) {
+		struct dptx_stream stream;
+
+		stream = dcp_stream_requirements(&mode->mode, &mode->colors[i]);
+		for (j = 0; j < ARRAY_SIZE(probe->min_kbytes); j++) {
+			u64 needed = dcp_stream_kbytes(stream, BIT(j));
+
+			probe->min_kbytes[j] = min_not_zero(probe->min_kbytes[j], needed);
+		}
+	}
+}
+
+bool dcp_probe_ready(const struct dptx_probe *probe, struct dptx_link link)
+{
+	u64 needed;
+
+	if (!dptx_link_valid(link))
+		return false;
+	needed = probe->min_kbytes[ilog2(link.lanes)];
+	return needed && needed <= dcp_link_kbytes(link);
 }
 
 bool dcp_link_fits(struct dptx_link link, const struct drm_display_mode *mode,

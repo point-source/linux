@@ -98,6 +98,7 @@ int apple_crtc_enable_vblank(struct drm_crtc *crtc);
 void apple_crtc_disable_vblank(struct drm_crtc *crtc);
 bool apple_crtc_get_vblank_timestamp(struct drm_crtc *crtc, int *max_error,
 				     ktime_t *vblank_time, bool in_vblank_irq);
+void dcp_tunnel_link_changed(struct apple_dcp *dcp);
 int dcp_get_modes(struct drm_connector *connector);
 int dcp_hdr10_atomic_check(struct drm_connector *connector,
 			   struct drm_atomic_commit *commit);

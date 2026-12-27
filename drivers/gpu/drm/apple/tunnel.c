@@ -43,9 +43,13 @@ static void dptx_set_tunnel_hpd(struct apple_dcp *dcp, bool on)
 	lockdep_assert_held(&dcp->hpd_mutex);
 
 	guard(spinlock_irqsave)(&dcp->link_lock);
-	if (!on)
+	if (!on) {
 		dcp->tunnel_stream = (struct dptx_stream){};
+		dcp->tunnel_probe = (struct dptx_probe){};
+	}
 	WRITE_ONCE(dcp->tunnel_hpd, on ? DCP_TUNNEL_HPD_ASSERTED : DCP_TUNNEL_HPD_OFF);
+	if (on)
+		dcp_tunnel_link_changed(dcp);
 }
 
 /*
