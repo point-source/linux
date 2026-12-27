@@ -164,6 +164,35 @@ responses. The saved-state and deferred cases substituted an owner
 for the USB4 source. The tests exercise Linux callback ordering.
 They cannot identify the cause of the physical link failure.
 
+## Failures before the first frame
+
+The display request, the HPD assertion and the controller's connected
+callback have separate outcomes. A connected callback can arrive before
+a command returns an error. If withdrawal succeeds without another
+callback, Linux still has to disconnect the output. Otherwise the old
+claim waits for a disconnect that may never come.
+
+Use the same completion path after source loss and after an activation
+error. Block late connected callbacks, clear the old mode table and
+advance the timing and EDID generations. A port may already have been
+cleared, or never assigned. Both cases still need to discard properties
+from the old request. The final chunk of a timing transfer from the
+previous generation cannot repopulate the list.
+
+A separate arm64 guest connected the Linux USB4 registry to the Apple
+display worker. It simulated the host, mux, GPIO and controller replies.
+Three error sequences left the old route occupied before the fix.
+Five variants retained stale modes when a transfer preceded withdrawal.
+After both fixes all 14 sequences passed. The tests covered a replacement
+before loss handling and another while the old scanout was still active.
+Pausing a nonblocking disable before hardware completion kept the route
+reserved. Completion allowed only the newest waiting offer to start.
+A failed withdrawal retained the old owner without a second attempt.
+
+These are software ordering tests. They do not show that a hardware
+wake encountered a command error. The in-tree test suite includes a
+case for withdrawing before HPD and rejecting a late timing transfer.
+
 ## Power-on errors during an atomic commit
 
 A synchronous commit may hold the DRM connection mutex when the

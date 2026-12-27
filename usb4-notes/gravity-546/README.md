@@ -6,9 +6,11 @@ its history match the maintainer's four WIP source trees. The ATC
 commits have different IDs and identical trees. The Thunderbolt
 sources match the 270 topic at bfaa5a2ac960.
 The display sources start with the 200 topic at b60601d094ba, including
-its vblank timer. The three independent topics on this fork are
-`usb4/path-reuse`, `usb4/dp-adapters` and `usb4/dcp-scanout`. Their
-changes are already included here.
+its vblank timer. The fork has separate topics for USB4 path lifetime
+(`usb4/path-reuse`), adapter discovery (`usb4/dp-adapters`), Apple DRM
+scanout (`usb4/dcp-scanout`) and power handling (`usb4/dcp-power`).
+The two display topics share the event fix in `usb4/dcp-vblank`.
+This integration includes those changes.
 
 ## How the pieces fit
 
@@ -39,6 +41,11 @@ changes are already included here.
    too soon gets another chance when a filtered mode fits. On resume,
    a retained output whose saved mode was dropped gets a fresh probe
    even if the hotplug level never changed.
+7. A display controller may report a connection before the activation
+   command fails. After a confirmed withdrawal, disconnect the old
+   display and discard its modes even if HPD was never asserted.
+   Keep the route until the old scanout stops. If withdrawal fails,
+   keep ownership to avoid driving the same hardware twice.
 
 ## Reproduce the guest run
 
@@ -54,7 +61,7 @@ From the repository root as an ordinary user, run
 bash usb4-notes/gravity-546/test-guest.sh
 ```
 
-The script exports the tree at commit 6588978275b2 to a fresh directory
+The script exports the tree at commit b51ccfd9218d to a fresh directory
 and keeps the directory for inspection. The command prints its location.
 `JOBS` controls parallelism and `TMPDIR` chooses scratch storage. The
 guest has no disks, network or device passthrough. It uses KASAN and
@@ -72,10 +79,10 @@ configuration untouched.
 | DCP vblank | 14 | Event ownership, late callbacks and skipped frames |
 | DCP Type-C | 2 | Lane assignment and shared engines |
 | DCP color | 6 | Payload choice, link encodings and HDR metadata |
-| DCP resume | 56 | Restore, retraining, probing, withdrawal and teardown |
+| DCP resume | 57 | Restore, retraining, probing, withdrawal and teardown |
 
-All 152 cases passed in clean 4 KiB and 16 KiB builds. Separate builds
-passed 96 cases with system sleep disabled and 94 with USB4 disabled.
+All 153 cases passed in clean 4 KiB and 16 KiB builds. Separate builds
+passed 96 cases with system sleep disabled and 95 with USB4 disabled.
 Runtime power management remained enabled. The 16 KiB configurations
 linked with Apple DRM built in and USB4 either built in or modular.
 GCC also compiled the changed drivers and board tree with a Gravity
