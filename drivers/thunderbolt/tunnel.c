@@ -1197,21 +1197,24 @@ static int tb_dp_activate(struct tb_tunnel *tunnel, bool active)
 	int ret;
 
 	if (active) {
-		struct tb_path **paths;
-		int last;
+		struct tb_path *video = tunnel->paths[TB_DP_VIDEO_PATH_OUT];
+		struct tb_path *aux_tx = tunnel->paths[TB_DP_AUX_PATH_OUT];
+		struct tb_path *aux_rx = tunnel->paths[TB_DP_AUX_PATH_IN];
+		int last = video->path_length - 1;
 
-		paths = tunnel->paths;
-		last = paths[TB_DP_VIDEO_PATH_OUT]->path_length - 1;
+		ret = tb_dp_port_set_hops(tunnel->src_port,
+					  video->hops[0].in_hop_index,
+					  aux_tx->hops[0].in_hop_index,
+					  aux_rx->hops[last].next_hop_index);
+		if (ret)
+			return ret;
 
-		tb_dp_port_set_hops(tunnel->src_port,
-			paths[TB_DP_VIDEO_PATH_OUT]->hops[0].in_hop_index,
-			paths[TB_DP_AUX_PATH_OUT]->hops[0].in_hop_index,
-			paths[TB_DP_AUX_PATH_IN]->hops[last].next_hop_index);
-
-		tb_dp_port_set_hops(tunnel->dst_port,
-			paths[TB_DP_VIDEO_PATH_OUT]->hops[last].next_hop_index,
-			paths[TB_DP_AUX_PATH_IN]->hops[0].in_hop_index,
-			paths[TB_DP_AUX_PATH_OUT]->hops[last].next_hop_index);
+		ret = tb_dp_port_set_hops(tunnel->dst_port,
+					  video->hops[last].next_hop_index,
+					  aux_rx->hops[0].in_hop_index,
+					  aux_tx->hops[last].next_hop_index);
+		if (ret)
+			return ret;
 	} else {
 		tb_dp_dprx_stop(tunnel);
 		tb_dp_port_hpd_clear(tunnel->src_port);
