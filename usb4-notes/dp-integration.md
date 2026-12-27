@@ -3586,3 +3586,41 @@ loss broke the disconnect case. Keeping it after the first refresh
 broke the repeated binding case. The local fixtures overlap this
 suite. These tests do not establish the order of events on hardware
 or predict a physical wake result.
+
+### For Humans — the display path disappeared after wake
+
+The same lab build that restored an external-only blanking interval
+also went through one system sleep with the direct display attached.
+The kernel reported a successful suspend. The external screen stayed
+dark on wake. The bounded observer saved its records and closed before
+the desktop could finish verification. There is no wake camera result.
+
+The desktop had disabled both outputs before suspend. After thaw its
+new request reached both CRTC enables. All three capacity checks
+accepted HBR3 on four lanes. The external driver selected 5120 by
+2160 at 72 Hz with 10-bit RGB and PQ. That establishes the mode
+request. It does not establish presentation.
+
+A negative display callback during the modeset was ignored. About
+192 ms after entry to the external modeset the connection manager
+lost the DP OUT adapter and stopped the source. The router stayed
+present. The watched source completed withdrawal successfully. No
+further display hotplug callback, DRM connector notification or route
+release appeared in the capture. A new source appeared 2.77 seconds
+after the stop. The experiment had limited automatic offers to the
+initial attachment, so there was no offer for this source.
+
+The external flip timed out. The first physical unplug was more than
+five minutes after the source loss. Even after the replug the desktop
+still assigned the external output and the old claim held the route.
+A temporary panel-only layout took about 31 seconds. The CRTC,
+connector and plane each logged a commit wait timeout. Once the
+external disable began, the route and source watch were released
+within 7 ms. The primary panel and saved layout survived.
+
+Test confirmed source withdrawal independently of the modeset
+callback. A transient callback alone cannot establish path loss.
+Also test an outstanding flip and a replacement offer while the old
+scanout drains. These observations do not identify why the remote
+adapter went away or show how an automatically offered replacement
+would have behaved.
