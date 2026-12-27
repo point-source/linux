@@ -62,6 +62,7 @@ enum tb_tunnel_state {
  * @allocated_down: Allocated downstream bandwidth (only for USB3)
  * @bw_mode: DP bandwidth allocation mode registers can be used to
  *	     determine consumed and allocated bandwidth
+ * @dp_source_id: Host DP activation cookie, zero if no source was notified
  * @dprx_started: DPRX negotiation was started (tb_dp_dprx_start() was called for it)
  * @dprx_canceled: Was DPRX capabilities read poll canceled
  * @dprx_timeout: Deadline for DPRX negotiation or, for indefinite waits,
@@ -100,6 +101,7 @@ struct tb_tunnel {
 	int allocated_up;
 	int allocated_down;
 	bool bw_mode;
+	u64 dp_source_id;
 	bool dprx_started;
 	bool dprx_canceled;
 	ktime_t dprx_timeout;
@@ -136,6 +138,8 @@ struct tb_tunnel *tb_tunnel_alloc_usb3(struct tb *tb, struct tb_port *up,
 				       struct tb_port *down, int max_up,
 				       int max_down);
 
+void tb_dp_source_start(struct tb_tunnel *tunnel);
+void tb_dp_source_stop(struct tb_tunnel *tunnel);
 void tb_tunnel_put(struct tb_tunnel *tunnel);
 int tb_tunnel_activate(struct tb_tunnel *tunnel);
 void tb_tunnel_deactivate(struct tb_tunnel *tunnel);

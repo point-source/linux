@@ -82,6 +82,11 @@ struct tb_nhi_ring_layout {
  * @is_present: Whether the device is currently present on the parent bus
  * @init_interrupts: NHI specific interrupt initialization hook
  * @reset_interface: Resets the host interface
+ * @dp_source: Notify a host DP source of a new activation before receiver
+ *             negotiation completes. Revoke the same cookie with active
+ *             set to false when the tunnel stops.
+ *             Called with the domain lock held. Do not wait for firmware
+ *             or for work which might acquire the domain lock.
  */
 struct tb_nhi_ops {
 	int (*init)(struct tb_nhi *nhi);
@@ -100,6 +105,7 @@ struct tb_nhi_ops {
 	bool (*is_present)(struct tb_nhi *nhi);
 	int (*init_interrupts)(struct tb_nhi *nhi);
 	void (*reset_interface)(struct tb_nhi *nhi);
+	void (*dp_source)(struct tb_nhi *nhi, u8 port, u64 cookie, bool active);
 };
 
 /*
