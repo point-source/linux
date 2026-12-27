@@ -929,6 +929,7 @@ static int fixed_dp_pm_notify(struct notifier_block *nb, unsigned long action, v
 			queue_work(system_dfl_wq, &port->work);
 		list_for_each_entry(fport, &floating_ports, node)
 			mod_delayed_work(system_dfl_wq, &fport->work, 0);
+		dptxep_resume_inputs();
 	}
 	dcp_lifecycle_unlock();
 	return NOTIFY_OK;

@@ -437,8 +437,10 @@ static const struct drm_crtc_funcs apple_crtc_funcs = {
 	.get_vblank_timestamp	= apple_crtc_get_vblank_timestamp,
 };
 
-static const struct drm_mode_config_funcs apple_mode_config_funcs = {
-	.atomic_check		= drm_atomic_helper_check,
+static int apple_atomic_check(struct drm_device *drm, struct drm_atomic_commit *state);
+
+const struct drm_mode_config_funcs apple_mode_config_funcs = {
+	.atomic_check		= apple_atomic_check,
 	.atomic_commit		= drm_atomic_helper_commit,
 	.fb_create		= drm_gem_fb_create,
 };
@@ -979,30 +981,11 @@ static const struct of_device_id of_match[] = {
 };
 MODULE_DEVICE_TABLE(of, of_match);
 
-#ifdef CONFIG_PM_SLEEP
-static int apple_platform_suspend(struct device *dev)
+static void apple_sanitize_resume_state(struct drm_atomic_commit *state)
 {
-	struct apple_drm_private *apple = dev_get_drvdata(dev);
-
-	if (apple)
-		return drm_mode_config_helper_suspend(&apple->drm);
-
-	return 0;
-}
-
-static void apple_sanitize_resume_state(struct drm_device *drm)
-{
-	struct drm_atomic_commit *state = drm->mode_config.suspend_state;
-	struct drm_modeset_acquire_ctx ctx;
 	struct drm_crtc *crtc;
 	struct drm_crtc_state *crtc_state;
-	int i, err;
-
-	if (!state)
-		return;
-
-	DRM_MODESET_LOCK_ALL_BEGIN(drm, ctx, 0, err);
-	state->acquire_ctx = &ctx;
+	int i;
 
 	for_each_new_crtc_in_state(state, crtc, crtc_state, i) {
 		struct apple_crtc *apple_crtc = to_apple_crtc(crtc);
@@ -1014,16 +997,23 @@ static void apple_sanitize_resume_state(struct drm_device *drm)
 
 		if (!crtc_state->enable && !crtc_state->active)
 			continue;
-		if (!dcp_is_unhealthy(apple_crtc->dcp))
+		if (dcp_is_unhealthy(apple_crtc->dcp))
+			dev_warn(state->dev->dev,
+				 "Disabling unhealthy CRTC %s in resume state\n",
+				 crtc->name);
+		else if (!dptxep_tunnel_lost(apple_crtc->dcp) &&
+			 dcp_crtc_can_restore(crtc_state, state))
 			continue;
 
-		dev_warn(drm->dev,
-			 "Disabling unhealthy CRTC %s in resume state\n",
-			 crtc->name);
-
 		for_each_new_connector_in_state(state, conn, conn_state, j) {
-			if (conn_state->crtc == crtc)
-				WARN_ON(drm_atomic_set_crtc_for_connector(conn_state, NULL));
+			if (conn_state->crtc != crtc)
+				continue;
+
+			WARN_ON(drm_atomic_set_crtc_for_connector(conn_state, NULL));
+			/* The reset CRTC will have no old encoder to detach. */
+			conn_state->best_encoder = NULL;
+			drm_property_replace_blob(&conn_state->hdr_output_metadata, NULL);
+			conn_state->colorspace = DRM_MODE_COLORIMETRY_DEFAULT;
 		}
 
 		for_each_new_plane_in_state(state, plane, plane_state, j) {
@@ -1033,23 +1023,41 @@ static void apple_sanitize_resume_state(struct drm_device *drm)
 			}
 		}
 
+		crtc_state->encoder_mask = 0;
+		crtc_state->vrr_enabled = false;
 		crtc_state->active = false;
 		crtc_state->enable = false;
 		WARN_ON(drm_atomic_set_mode_for_crtc(crtc_state, NULL));
 	}
+}
 
-	state->acquire_ctx = NULL;
-	DRM_MODESET_LOCK_ALL_END(drm, ctx, err);
+static int apple_atomic_check(struct drm_device *drm, struct drm_atomic_commit *state)
+{
+	/* DRM has now reset the CRTCs and holds all modeset locks. */
+	if (IS_ENABLED(CONFIG_PM_SLEEP) && state->duplicated &&
+	    state == drm->mode_config.suspend_state)
+		apple_sanitize_resume_state(state);
+
+	return drm_atomic_helper_check(drm, state);
+}
+
+#ifdef CONFIG_PM_SLEEP
+static int apple_platform_suspend(struct device *dev)
+{
+	struct apple_drm_private *apple = dev_get_drvdata(dev);
+
+	if (apple)
+		return drm_mode_config_helper_suspend(&apple->drm);
+
+	return 0;
 }
 
 static int apple_platform_resume(struct device *dev)
 {
 	struct apple_drm_private *apple = dev_get_drvdata(dev);
 
-	if (apple) {
-		apple_sanitize_resume_state(&apple->drm);
+	if (apple)
 		drm_mode_config_helper_resume(&apple->drm);
-	}
 
 	return 0;
 }

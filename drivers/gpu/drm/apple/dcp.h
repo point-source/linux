@@ -15,6 +15,8 @@
 #include "dcp-internal.h"
 #include "parser.h"
 
+extern const struct drm_mode_config_funcs apple_mode_config_funcs;
+
 #if IS_ENABLED(CONFIG_KUNIT)
 void apple_crtc_atomic_begin(struct drm_crtc *crtc, struct drm_atomic_commit *commit);
 void dcp_replace_modes(struct apple_dcp *dcp, struct dcp_display_mode *modes,

@@ -3199,7 +3199,8 @@ static int dcp_platform_suspend(struct device *dev)
 		return ret < 0 ? ret : 0;
 
 	if (dcp->avep) {
-		if (dcp->hdmi_hpd_irq)
+		/* A retained tunnel shares the HDMI IRQ but keeps its AV service. */
+		if (dcp->hdmi_hpd_irq && !dcp_tunnel_active(dcp) && !READ_ONCE(dcp->tunnel_service))
 			av_service_unplug(dcp);
 		else
 			av_service_disconnect(dcp);
@@ -3207,8 +3208,12 @@ static int dcp_platform_suspend(struct device *dev)
 
 	if (dcp->hdmi_hpd_irq) {
 		disable_irq(dcp->hdmi_hpd_irq);
-		disconnected_hpd_event(dcp);
-		dcp_dptx_disconnect(dcp, 0);
+		/* A blanked CRTC has no saved modeset to rediscover the sink. */
+		dcp->suspended_tunnel = dptxep_retained_claim(dcp);
+		if (!dcp->suspended_tunnel)
+			disconnected_hpd_event(dcp);
+		if (!dcp_tunnel_active(dcp))
+			dcp_dptx_disconnect(dcp, 0);
 	}
 	/*
 	 * Set the device as a wakeup device, which forces its power
@@ -3233,8 +3238,18 @@ static int dcp_platform_resume(struct device *dev)
 	if (ret)
 		return ret < 0 ? ret : 0;
 
-	if (dcp->hdmi_hpd_irq)
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		if (dcp_tunnel_active(dcp))
+			WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_RESUMING);
+	}
+	if (dcp->hdmi_hpd_irq) {
+		/* A new source cannot inherit the previous sink's presence. */
+		if (dcp->suspended_tunnel &&
+		    dcp->suspended_tunnel != dptxep_retained_claim(dcp))
+			disconnected_hpd_event(dcp);
+		dcp->suspended_tunnel = 0;
 		enable_irq(dcp->hdmi_hpd_irq);
+	}
 
 	if (dcp->avep)
 		av_service_connect(dcp);
@@ -3246,15 +3261,8 @@ static int dcp_platform_resume(struct device *dev)
 	 * re-check the HPD GPIO and reconnect (or retire if unplugged).
 	 */
 	if (dcp->hdmi_hpd_irq && dcp->hdmi_hpd) {
-		bool connected = gpiod_get_value_cansleep(dcp->hdmi_hpd);
-
 		dcp_lifecycle_lock();
-		if (connected) {
-			dcp_dptx_connect(dcp, 0);
-		} else {
-			dcp_retirement_unplug_locked(dcp);
-			dcp_typec_kick_waiters_locked();
-		}
+		dcp_hdmi_update_locked(dcp, gpiod_get_value_cansleep(dcp->hdmi_hpd), false);
 		dcp_lifecycle_unlock();
 	}
 
