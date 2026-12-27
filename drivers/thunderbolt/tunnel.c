@@ -1326,38 +1326,28 @@ static int tb_dp_allocated_bandwidth(struct tb_tunnel *tunnel, int *allocated_up
 				     int *allocated_down)
 {
 	struct tb_port *in = tunnel->src_port;
+	int allocated_bw;
+
+	if (!tunnel->bw_mode || !usb4_dp_port_bandwidth_mode_enabled(in))
+		return tunnel->consumed_bandwidth(tunnel, allocated_up,
+						  allocated_down);
 
 	/*
-	 * If we have already set the allocated bandwidth then use that.
-	 * Otherwise we read it from the DPRX.
+	 * Keep the exact allocation so it can be restored on failure.
+	 * Only consumption is limited to the unrounded link maximum.
 	 */
-	if (usb4_dp_port_bandwidth_mode_enabled(in) && tunnel->bw_mode) {
-		int ret, allocated_bw, max_bw_rounded;
+	allocated_bw = usb4_dp_port_allocated_bandwidth(in);
+	if (allocated_bw < 0)
+		return allocated_bw;
 
-		ret = usb4_dp_port_allocated_bandwidth(in);
-		if (ret < 0)
-			return ret;
-		allocated_bw = ret;
-
-		ret = tb_dp_bandwidth_mode_maximum_bandwidth(tunnel,
-							     &max_bw_rounded);
-		if (ret < 0)
-			return ret;
-		if (allocated_bw == max_bw_rounded)
-			allocated_bw = ret;
-
-		if (tb_tunnel_direction_downstream(tunnel)) {
-			*allocated_up = 0;
-			*allocated_down = allocated_bw;
-		} else {
-			*allocated_up = allocated_bw;
-			*allocated_down = 0;
-		}
-		return 0;
+	if (tb_tunnel_direction_downstream(tunnel)) {
+		*allocated_up = 0;
+		*allocated_down = allocated_bw;
+	} else {
+		*allocated_up = allocated_bw;
+		*allocated_down = 0;
 	}
-
-	return tunnel->consumed_bandwidth(tunnel, allocated_up,
-					  allocated_down);
+	return 0;
 }
 
 static int tb_dp_alloc_bandwidth(struct tb_tunnel *tunnel, int *alloc_up,
