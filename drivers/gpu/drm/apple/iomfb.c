@@ -814,6 +814,7 @@ static bool dcp_tunnel_resuming(struct apple_dcp *dcp)
 {
 	lockdep_assert_held(&dcp->link_lock);
 	return dcp->tunnel_hpd == DCP_TUNNEL_HPD_RESUMING ||
+	       dcp->tunnel_hpd == DCP_TUNNEL_HPD_AWAIT_MODE ||
 	       dcp->tunnel_hpd == DCP_TUNNEL_HPD_CONNECT_PENDING ||
 	       dcp->tunnel_hpd == DCP_TUNNEL_HPD_DISCONNECT_PENDING;
 }
@@ -846,7 +847,9 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 					   DCP_TUNNEL_HPD_DISCONNECT_PENDING);
 				return;
 			}
-			WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);
+			/* HPD can precede the first mode command on resume. */
+			WRITE_ONCE(dcp->tunnel_hpd, connected ?
+				   DCP_TUNNEL_HPD_AWAIT_MODE : DCP_TUNNEL_HPD_ASSERTED);
 		}
 		valid = dcp->valid_mode;
 		if (!modesetting) {
@@ -1505,8 +1508,10 @@ void dcp_tunnel_link_changed(struct apple_dcp *dcp)
 	struct dptx_link link;
 
 	lockdep_assert_held(&dcp->link_lock);
-	if (!port || dcp->during_modeset ||
-	    dcp->tunnel_hpd != DCP_TUNNEL_HPD_ASSERTED || READ_ONCE(dcp->unbinding) ||
+	if (dcp->tunnel_hpd != DCP_TUNNEL_HPD_ASSERTED &&
+	    dcp->tunnel_hpd != DCP_TUNNEL_HPD_AWAIT_MODE)
+		return;
+	if (!port || dcp->during_modeset || READ_ONCE(dcp->unbinding) ||
 	    !dcp->connector || !READ_ONCE(dcp->connector->connected))
 		return;
 

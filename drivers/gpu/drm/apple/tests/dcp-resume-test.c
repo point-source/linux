@@ -1018,7 +1018,7 @@ static void dcp_resume_hotplug_order(struct kunit *test)
 	}
 }
 
-static void dcp_resume_terminal_low(struct kunit *test)
+static void check_terminal_low(struct kunit *test, bool early_high)
 {
 	struct test_display *display = test->priv;
 	struct test_output *out = display->external;
@@ -1027,6 +1027,8 @@ static void dcp_resume_terminal_low(struct kunit *test)
 	check_restore(test, true);
 	INIT_WORK(&out->connector.hotplug_wq, count_probes);
 	dcp->tunnel_hpd = DCP_TUNNEL_HPD_RESUMING;
+	if (early_high)
+		dcp_host_on_hotplug(dcp, 1);
 	dcp_host_set_mode_flags(dcp, 1, -1, -1, false, -1);
 	dcp_host_on_hotplug(dcp, 0);
 	dcp_host_set_mode_flags(dcp, 0, 1, 0, true, -1);
@@ -1042,6 +1044,16 @@ static void dcp_resume_terminal_low(struct kunit *test)
 	dcp_host_set_mode_flags(dcp, 1, -1, -1, false, -1);
 	dcp_host_set_mode_flags(dcp, 0, 1, 0, true, -1);
 	KUNIT_EXPECT_TRUE(test, dcp->valid_mode);
+}
+
+static void dcp_resume_terminal_low(struct kunit *test)
+{
+	check_terminal_low(test, false);
+}
+
+static void dcp_resume_early_high(struct kunit *test)
+{
+	check_terminal_low(test, true);
 }
 
 static void dcp_resume_unplug(struct kunit *test)
@@ -1265,6 +1277,7 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_unplug),
 	KUNIT_CASE(dcp_resume_hotplug_order),
 	KUNIT_CASE(dcp_resume_terminal_low),
+	KUNIT_CASE(dcp_resume_early_high),
 	KUNIT_CASE(dcp_loss_after_masked_low),
 	KUNIT_CASE(dcp_loss_after_reported_low),
 	KUNIT_CASE(dcp_resume_reallocated),

@@ -127,6 +127,8 @@ enum dcp_tunnel_hpd {
 	DCP_TUNNEL_HPD_OFF,
 	DCP_TUNNEL_HPD_ASSERTED,
 	DCP_TUNNEL_HPD_RESUMING,
+	/* Probes can run, but the first mode command is still pending. */
+	DCP_TUNNEL_HPD_AWAIT_MODE,
 	DCP_TUNNEL_HPD_CONNECT_PENDING,
 	DCP_TUNNEL_HPD_DISCONNECT_PENDING,
 };
