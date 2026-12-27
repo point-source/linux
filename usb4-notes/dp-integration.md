@@ -3798,3 +3798,78 @@ disabled containers. The remaining cases model 30 controller positions
 from ten saved Linux device trees and 21 enabled variants of assigned
 routes. The variants are simulations. All 163 matched and the other
 113 guest tests passed.
+
+### For Humans — a replacement on system wake
+
+Build 54 went through one system suspend with the direct display
+active. As on build 53, the desktop disabled both outputs before
+sleep. The first restore selected the external 72 Hz mode but the
+controller logged a failed link preparation and a negative hotplug
+callback was ignored during the modeset. The connection manager
+then reported DP OUT unavailable. The USB4 router stayed present.
+
+This time, successful source withdrawal led to a connector event.
+The delayed vblank worker ran once. Entry alone cannot identify
+which completion delivered a flip. No flip or commit wait timed out.
+A new offer arrived while the old scanout was still assigned. The
+replacement waited until after the disabling commit reported hardware
+completion and the previous route had been released.
+
+| Linux function entry | Milliseconds since host thaw entry |
+| --- | ---: |
+| First external modeset | 941.482 |
+| DP OUT unavailable | 1079.736 |
+| Disconnect hotplug work | 1117.997 |
+| DP OUT available | 3855.492 |
+| Replacement offer at display | 3858.340 |
+| Old CRTC disable | 4490.326 |
+| Mux release | 4495.439 |
+| Replacement activation | 4495.460 |
+| HPD high request | 4501.865 |
+| Tunnel active | 5030.939 |
+| Connected hotplug work | 6698.794 |
+| Replacement modeset | 6743.473 |
+
+The loss and return handlers ran within 51 microseconds of the
+corresponding host event entries. The 2776 ms between them preceded
+the hotplug worker for the return. The desktop delay overlapped that
+gap. Disable started 22 ms after the deadline predicted by the earlier
+timer model. The replacement waited 637 ms from offer to mux release.
+Its 2242 ms from HPD high to mode entry falls between the two ordinary
+starts on this boot, 2213 and 2253 ms. These times exclude system
+sleep and do not measure time to the first visible frame.
+
+Both outputs were active after unlock. A new source and display
+claim drove the same native three-block EDID at 5120 by 2160 and
+71.998 Hz with uncompressed 10-bit RGB, PQ and BT.2020. All 18 link
+checks accepted HBR3 on four lanes. USB4 retained two 20 Gb/s lanes
+in each direction with PCIe unauthorized. A camera confirmed changing
+pixels. No replug, layout request or manual transmitter action was
+needed to recover the desktop.
+
+The original checker rejected the relative order of two independent
+platform callbacks. On build 53 the DRM state check preceded host
+thaw. This time it followed thaw by 88 ms. A separate review of the
+same capture checked both paths before input work resumed, the new
+owners and the release sequence. It rejected 41 inconsistent variants.
+The original verdict is preserved.
+
+The private kernel permitted offers for twelve seconds after wake
+and used an indefinite receiver timeout. Its driver and policy differ
+from the public pair. This is one recovery. The reason for the loss,
+repeatability and behavior under normal policy remain open.
+
+### For Humans — a finite receiver deadline during replacement
+
+Before the wake trial, the earlier loss and ten ordinary removals
+suggested the new offer might precede the old disable by roughly
+0.1 to 1 second. An isolated arm64 guest tested the receiver worker
+with its usual twelve-second deadline while the old route was busy.
+The fixture provided the hardware replies, a callback counter and
+a disabling commit. It exercised the real workqueue and timeout.
+
+Both short and long holds accepted the replacement after release.
+Cancellation and expiry before release prevented stale startup.
+Expiry after the new HPD high withdrew the untrained path, dropped
+the claim and left the panel active. The 113 regular and 20 local
+handoff cases passed. No guest device had access to physical displays.

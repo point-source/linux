@@ -1,9 +1,9 @@
 # For Humans — USB4 DisplayPort release criteria
 
 This is a development stack for Apple Silicon. The direct display works
-at full tested speed. System wake can still leave the desktop waiting
-on a display that disappeared. The evidence here covers the display
-path on one machine. It cannot qualify the rest of a distribution kernel.
+at full tested speed. One private build recovered automatically when
+the DP path disappeared on wake. The trigger is still unknown. The
+hardware evidence covers one machine and one recovered wake.
 
 ## What has worked
 
@@ -20,16 +20,21 @@ path on one machine. It cannot qualify the rest of a distribution kernel.
   the router still present. The old scanout remained assigned. A pending
   flip stalled and a later replug did not clear the stale route. The
   test policy had stopped offering sources after first attachment.
-  We need to distinguish why DP OUT vanished from how Linux should
-  recover when that happens.
+* A newer private build reported the same loss. Successful withdrawal
+  triggered a disconnect and the replacement waited for the old CRTC
+  to drain. Both outputs worked after wake with a new external claim.
+  The mode, color and changing pixels were verified after unlock.
+  This trial allowed new source offers through wake and had no finite
+  receiver deadline.
 
 See the [hardware and guest record](dp-integration.md). The public
 driver at 47da9112516d and host at 1cf543ad2385 pass the 113 cases
 in the [arm64 guest](tools/test-display-stack.sh). Both built-in
 drivers also link with KUnit off on 4 KiB and 16 KiB configurations.
 Keep Apple DRM built in for this comparison. The guest uses simulated
-devices. A private hardware kernel with a different set of display
-changes passed an ordinary unplug. Loss during wake is still open.
+devices. An additional local simulation covered cancellation and a
+finite receiver timeout on either side of the old route release.
+Physical testing with the proposed code and normal policy is pending.
 
 ## What must pass next
 
