@@ -849,3 +849,29 @@ disabled. A further 21 cases modeled enabling the assigned engine
 on an enabled route. Host selection, display mux lookup and listener
 registration each matched the expected results for all 163 cases.
 The test used dummy devices and never selected a physical mux.
+
+### For Humans — generic path and adapter checks
+
+Two small series on the maintainer's Thunderbolt base bfaa5a2ac960
+are available separately. Each also applied unchanged to Linux 7.3.9.
+The arm64 guest used KASAN, lockdep and simulated configuration
+responses. The extra cases are local fixtures. Neither series needs
+the Apple host driver or display driver.
+
+* usb4/path-reuse at ace32b368440 limits rollback to entries touched
+  by this attempt, waits for pending packets on a disabled hop and
+  avoids a second read on an idle hop. Both bases passed the 45
+  existing tests and 71 simulated checks. The respective baselines
+  passed 28 of the 71 additional checks.
+* usb4/dp-adapters at 45052a7797a4 checks setup failures, orders
+  shutdown and requires a successful high HPD sample on discovery.
+  Both bases passed 45 existing and 60 simulated tests with either
+  version of the path code. Sixteen cases previously accepted an
+  inherited tunnel after a failed status read. These cover two
+  failure types across four adapter pairs and two allocation modes.
+
+Host 4dad080f85ae with display e938fde78394 passed the paired guest's
+113 tests. A failed HPD read can now tear down an inherited tunnel
+during discovery. Neither discovery nor guest tests establish why
+a retained display route lost its output after wake. No physical
+machine ran these new revisions.
