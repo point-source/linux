@@ -1042,14 +1042,87 @@ static int apple_atomic_check(struct drm_device *drm, struct drm_atomic_commit *
 }
 
 #ifdef CONFIG_PM_SLEEP
+static u64 apple_tunnel_claim(struct apple_crtc *crtc)
+{
+	if (dcp_is_unhealthy(crtc->dcp))
+		return 0;
+
+	return dptxep_retained_claim(platform_get_drvdata(crtc->dcp));
+}
+
+static void apple_save_tunnels(struct drm_device *drm)
+{
+	struct drm_atomic_commit *saved = drm->mode_config.suspend_state;
+	struct drm_crtc_state *state;
+	struct drm_crtc *crtc;
+	int i;
+
+	/* A blanked output has no active mode to recover. */
+	for_each_new_crtc_in_state(saved, crtc, state, i) {
+		struct apple_crtc *ac = to_apple_crtc(crtc);
+
+		ac->resume_claim = state->active ? apple_tunnel_claim(ac) : 0;
+	}
+}
+
+/*
+ * If the saved mode was discarded, atomic_enable never ran and the
+ * desktop still believes the connected output has an active CRTC.
+ * Allow mode probes while waiting for the first real modeset.
+ */
+VISIBLE_IF_KUNIT void apple_resume_tunnel(struct apple_crtc *crtc, u64 claim)
+{
+	struct apple_dcp *dcp = platform_get_drvdata(crtc->dcp);
+
+	if (!claim || crtc->resume_claim != claim || crtc->base.state->enable)
+		return;
+
+	guard(spinlock_irqsave)(&dcp->link_lock);
+	if (!dcp_tunnel_active(dcp) || READ_ONCE(dcp->tunnel_retiring) ||
+	    !dcp->connector || !READ_ONCE(dcp->connector->connected) || dcp->during_modeset)
+		return;
+
+	WRITE_ONCE(dcp->valid_mode, false);
+	WRITE_ONCE(dcp->hdr10_active, false);
+	WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_AWAIT_MODE);
+	dcp->tunnel_probe = (struct dptx_probe){};
+	schedule_work(&dcp->connector->hotplug_wq);
+}
+
+static int apple_drm_resume(struct drm_device *drm)
+{
+	struct drm_crtc *crtc;
+	int ret;
+
+	ret = drm_mode_config_helper_resume(drm);
+	drm_for_each_crtc(crtc, drm) {
+		struct apple_crtc *ac = to_apple_crtc(crtc);
+
+		if (!ac->resume_claim)
+			continue;
+		if (!ret && !drm_modeset_lock(&crtc->mutex, NULL)) {
+			apple_resume_tunnel(ac, apple_tunnel_claim(ac));
+			drm_modeset_unlock(&crtc->mutex);
+		}
+		ac->resume_claim = 0;
+	}
+
+	return ret;
+}
+
 static int apple_platform_suspend(struct device *dev)
 {
 	struct apple_drm_private *apple = dev_get_drvdata(dev);
+	int ret;
 
-	if (apple)
-		return drm_mode_config_helper_suspend(&apple->drm);
+	if (!apple)
+		return 0;
 
-	return 0;
+	ret = drm_mode_config_helper_suspend(&apple->drm);
+	if (!ret)
+		apple_save_tunnels(&apple->drm);
+
+	return ret;
 }
 
 static int apple_platform_resume(struct device *dev)
@@ -1057,7 +1130,7 @@ static int apple_platform_resume(struct device *dev)
 	struct apple_drm_private *apple = dev_get_drvdata(dev);
 
 	if (apple)
-		drm_mode_config_helper_resume(&apple->drm);
+		apple_drm_resume(&apple->drm);
 
 	return 0;
 }

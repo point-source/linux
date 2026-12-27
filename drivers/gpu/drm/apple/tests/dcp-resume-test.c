@@ -446,6 +446,60 @@ static void dcp_probe_while_idle(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, probe_mode_count(out), 1);
 }
 
+static void dcp_resume_deferred(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct apple_dcp *dcp = &out->dcp;
+
+	/* Lose bandwidth without unplugging. Only the panel can resume. */
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_1_62);
+	dcp->tunnel_hpd = DCP_TUNNEL_HPD_RESUMING;
+	check_restore(test, false);
+	out->crtc.resume_claim = 1;
+	INIT_WORK(&out->connector.hotplug_wq, count_probes);
+	out->connector.base.status = connector_status_connected;
+	dcp->valid_mode = true;
+	dcp->hdr10_active = true;
+	apple_resume_tunnel(&out->crtc, 1);
+	KUNIT_EXPECT_FALSE(test, dcp->valid_mode);
+	KUNIT_EXPECT_FALSE(test, dcp->hdr10_active);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_EQ(test, out->probes, 1);
+	KUNIT_EXPECT_EQ(test, probe_mode_count(out), 0);
+
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_5_4);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_EQ(test, out->probes, 2);
+	KUNIT_EXPECT_EQ(test, probe_mode_count(out), 1);
+
+	/* Neither a probe nor a repeated high completes the first modeset. */
+	dcp_host_on_hotplug(dcp, 1);
+	dcp_host_set_mode_flags(dcp, 1, -1, -1, false, -1);
+	dcp_host_on_hotplug(dcp, 0);
+	dcp_host_set_mode_flags(dcp, 0, 1, 0, true, -1);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_FALSE(test, dcp->valid_mode);
+	KUNIT_EXPECT_TRUE(test, out->connector.connected);
+	KUNIT_EXPECT_EQ(test, out->probes, 2);
+}
+
+static void dcp_resume_replaced(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+
+	out->dcp.nr_modes = 0;
+	check_restore(test, false);
+	out->crtc.resume_claim = 1;
+	INIT_WORK(&out->connector.hotplug_wq, count_probes);
+	apple_resume_tunnel(&out->crtc, 0);
+	apple_resume_tunnel(&out->crtc, 2);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_EQ(test, out->probes, 0);
+	KUNIT_EXPECT_EQ(test, out->dcp.tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);
+}
+
 static void dcp_probe_during_resume(struct kunit *test)
 {
 	struct test_output *out;
@@ -1247,6 +1301,8 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_earlier_edid),
 	KUNIT_CASE(dcp_probe_late_lanes),
 	KUNIT_CASE(dcp_probe_while_idle),
+	KUNIT_CASE(dcp_resume_deferred),
+	KUNIT_CASE(dcp_resume_replaced),
 	KUNIT_CASE(dcp_probe_during_resume),
 	KUNIT_CASE(dcp_late_modes),
 	KUNIT_CASE(dcp_late_modes_after_loss),

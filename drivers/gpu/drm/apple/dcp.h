@@ -53,11 +53,18 @@ struct apple_crtc {
 	/* Last timestamp reported to drm_vblank, to guarantee monotonicity. */
 	ktime_t vblank_last_ts;
 
+	/* Active tunnel saved by the display master at system suspend. */
+	u64 resume_claim;
+
 	/* Reference to the DCP device owning this CRTC */
 	struct platform_device *dcp;
 };
 
 #define to_apple_crtc(x) container_of(x, struct apple_crtc, base)
+
+#if IS_ENABLED(CONFIG_KUNIT) && IS_ENABLED(CONFIG_PM_SLEEP)
+void apple_resume_tunnel(struct apple_crtc *crtc, u64 claim);
+#endif
 
 struct apple_encoder {
 	struct drm_encoder base;
