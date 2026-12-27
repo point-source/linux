@@ -65,6 +65,7 @@ enum {
 
 /* Temporary backing for a chunked transfer via setDCPAVPropStart/Chunk/End */
 struct dcp_chunks {
+	u64 tunnel_generation;
 	size_t length;
 	void *data;
 };
@@ -121,6 +122,21 @@ struct apple_dcp_hw_data {
 };
 
 /* TODO: move IOMFB members to its own struct */
+/* Hotplug authority for a tunneled display across a modeset or resume. */
+enum dcp_tunnel_hpd {
+	DCP_TUNNEL_HPD_OFF,
+	DCP_TUNNEL_HPD_ASSERTED,
+	DCP_TUNNEL_HPD_RESUMING,
+	DCP_TUNNEL_HPD_CONNECT_PENDING,
+};
+
+enum dcp_tunnel_phase {
+	DCP_TUNNEL_CLAIMED,
+	DCP_TUNNEL_REQUESTED,
+	DCP_TUNNEL_WITHDRAW,
+	DCP_TUNNEL_DRAINING,
+};
+
 struct apple_dcp {
 	struct device *dev;
 	struct platform_device *piodma;
@@ -195,6 +211,32 @@ struct apple_dcp {
 	/* Current display mode */
 	bool during_modeset;
 	bool valid_mode;
+	bool hdr10_active;
+	bool sink_hdr10;
+	/* Port carrying the uncompressed DP tunnel, if any. */
+	struct dptx_port *tunnel_port;
+	/* The service owns PHY callbacks from validation through CRTC disable. */
+	struct apple_epic_service *tunnel_service;
+	/* Prepared maximum, distinct from the link accepted by firmware. */
+	struct dptx_link tunnel_limit;
+	/* Per-output claim number assigned by tunnel_work under hpd_mutex. */
+	u64 tunnel_cookie;
+	/* Snapshot for the platform system sleep callbacks only. */
+	u64 suspended_tunnel;
+	struct dptx_loss_watch *tunnel_watch;
+	/* Subscription for the Type-C connector wired to this native path. */
+	struct tb_dp_source_listener *tunnel_input;
+	/* Newest offered USB4 source ID, protected by hpd_mutex. */
+	u64 tunnel_pending;
+	/* Deferred release may precede installation of a loss watch. */
+	u64 tunnel_retiring;
+	/* Fixed output registration, protected by the display lifecycle lock. */
+	struct list_head tunnel_node;
+	struct work_struct tunnel_work;
+	struct mux_control *tunnel_mux;
+	enum dcp_tunnel_phase tunnel_phase;
+	/* Changed under hpd_mutex and modes_lock on tunnel ownership changes. */
+	u64 tunnel_generation;
 	/*
 	 * Diagnostic 26.6 external-hotplug path: the link can disappear while
 	 * IOMFB remains powered.  Remember that atomic_disable deliberately
@@ -226,7 +268,8 @@ struct apple_dcp {
 	/* enable CRC calculation */
 	bool crc_enabled;
 
-	/* Modes valid for the connected display */
+	/* Protect the timing table and its entries. Never hold across DCP RPCs. */
+	struct mutex modes_lock;
 	struct dcp_display_mode *modes;
 	unsigned int nr_modes;
 
@@ -310,6 +353,7 @@ struct apple_dcp {
 	u32 xbar_mux_index;
 	bool xbar_selected;
 	bool hdmi_phy_active;
+	bool hdmi_release_failed;
 	/* Permanent or dynamic Type-C wiring, protected by the lifecycle mutex. */
 	struct apple_fixed_dp *fixed_dp;
 	struct apple_floating_dp *floating_port;
@@ -333,11 +377,25 @@ struct apple_dcp {
 	struct gpio_desc *dp2hdmi_pwren;
 
 	struct mutex hpd_mutex;
+	/* The threaded HDMI IRQ is waiting for a stable level. */
+	bool hdmi_hpd_debouncing;
+	/* Debounced HDMI presence while a tunnel owns the output. */
+	bool hdmi_hpd_deferred;
+
+	/* Serialize link updates and hotplug callbacks with modeset completion. */
+	spinlock_t link_lock;
+	bool crtc_active;
+	enum dcp_tunnel_hpd tunnel_hpd;
 
 	u32 dptx_phy;
 	u32 dptx_die;
 	int hdmi_hpd_irq;
 };
+
+static inline bool dcp_tunnel_active(const struct apple_dcp *dcp)
+{
+	return READ_ONCE(dcp->tunnel_hpd) != DCP_TUNNEL_HPD_OFF;
+}
 
 void dcp_drm_crtc_page_flip(struct apple_dcp *dcp, ktime_t present,
 			    bool from_hw_ts, u64 event_seq);
@@ -365,15 +423,20 @@ static inline bool dcp_is_floating_dp(const struct apple_dcp *dcp)
 	return of_property_present(dcp->dev->of_node, "apple,floating-dcpext");
 }
 
+static inline bool dcp_typec_assigned(const struct apple_dcp *dcp)
+{
+	return READ_ONCE(dcp->fixed_dp) || READ_ONCE(dcp->floating_port);
+}
+
 static inline bool dcp_typec_managed(const struct apple_dcp *dcp)
 {
-	return READ_ONCE(dcp->fixed_dp) ||
-	       READ_ONCE(dcp->floating_port) ||
+	return dcp_typec_assigned(dcp) ||
 	       dcp_is_floating_dp(dcp) ||
 	       of_property_present(dcp->dev->of_node, "apple,typec-connector") ||
 	       of_property_present(dcp->dev->of_node, "apple,dp-altmode");
 }
 
+void dcp_tunnel_released_locked(struct apple_dcp *dcp);
 void dcp_typec_set_ready(struct apple_dcp *dcp, bool ready);
 bool dcp_fixed_dp_hpd(struct apple_dcp *dcp);
 bool dcp_fixed_dp_settled(struct apple_dcp *dcp);
@@ -381,6 +444,7 @@ bool dcp_floating_dp_hpd(struct apple_dcp *dcp);
 bool dcp_floating_dp_settled(struct apple_dcp *dcp);
 void dcp_typec_engine_retired_locked(struct apple_dcp *dcp);
 void dcp_typec_kick_waiters_locked(void);
+bool dcp_typec_tunnel_available_locked(struct apple_dcp *dcp);
 
 #endif /* __APPLE_DCP_INTERNAL_H__ */
 

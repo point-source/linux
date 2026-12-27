@@ -2952,6 +2952,7 @@ static int dcp_platform_probe(struct platform_device *pdev)
 	dcp->chip_profile = chip_profile;
 	dcp->dev = dev;
 	dcp->hw = *(struct apple_dcp_hw_data *)of_device_get_match_data(dev);
+	spin_lock_init(&dcp->link_lock);
 
 	platform_set_drvdata(pdev, dcp);
 	{

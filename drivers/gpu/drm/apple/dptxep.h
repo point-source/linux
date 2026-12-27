@@ -46,7 +46,33 @@ enum dptx_link_rate {
 
 struct apple_epic_service;
 
+struct dptx_link {
+	u8 rate;
+	u8 lanes;
+};
+
+static inline bool dptx_8b10b_rate(u32 code)
+{
+	return code == LINK_RATE_RBR || code == LINK_RATE_HBR ||
+	       code == LINK_RATE_HBR2 || code == LINK_RATE_HBR3;
+}
+
+static inline bool dptx_lane_count_valid(u64 lanes)
+{
+	return lanes == 1 || lanes == 2 || lanes == 4;
+}
+
+static inline bool dptx_link_valid(struct dptx_link link)
+{
+	return dptx_8b10b_rate(link.rate) && dptx_lane_count_valid(link.lanes);
+}
+
 struct dptx_port {
+	/* Accepted SET callbacks, independent of GET_MAX replies. */
+	struct dptx_link active_link;
+	/* Only a completed power-down can supply a budget for the next enable. */
+	struct dptx_link idle_link;
+	bool idle_pending;
 	bool enabled, connected;
 	struct completion enable_completion;
 	struct completion linkcfg_completion;
@@ -56,12 +82,29 @@ struct dptx_port {
 	struct phy *atcphy;
 	struct mux_control *mux;
 	u32 lane_count;
-	u32 link_rate, pending_link_rate;
+	u32 link_rate;
 	u32 drive_settings[2];
 	u32 neo_drive[4][3];
 	bool neo_drive_valid;
 };
 
+/* Protected by the display controller's link_lock. */
+static inline void dptx_forget_idle_link(struct dptx_port *port)
+{
+	port->idle_link = (struct dptx_link){};
+	port->idle_pending = false;
+}
+
+#if IS_ENABLED(CONFIG_KUNIT)
+int dptxport_call(struct apple_epic_service *service, u16 group, u32 idx,
+		  const void *data, size_t data_size, void *reply, size_t reply_size);
+#endif
+
+bool dptxport_phy_bypassed(void);
+u32 dptxport_target(u8 core, u8 atc, u8 die);
+int dptxport_validate_target(struct apple_epic_service *service, u32 word, u32 target);
+int dptxport_connect_target(struct apple_epic_service *service, u32 word, u32 target);
+void dptxport_reset_link(struct apple_epic_service *service);
 int dptxport_validate_connection(struct apple_epic_service *service, u8 core,
 				 u8 atc, u8 die);
 int dptxport_connect(struct apple_epic_service *service, u8 core, u8 atc,

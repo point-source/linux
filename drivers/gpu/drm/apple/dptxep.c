@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 /* Copyright 2022 Sven Peter <sven@svenpeter.dev> */
 
+#include <kunit/visibility.h>
 #include <linux/bitfield.h>
 #include <linux/completion.h>
 #include <linux/phy/phy.h>
@@ -23,6 +24,18 @@
 static bool dptx_bypass_phy;
 module_param_named(dptx_bypass_phy, dptx_bypass_phy, bool, 0644);
 MODULE_PARM_DESC(dptx_bypass_phy, "Acknowledge DPTX PHY callbacks without MMIO");
+
+/* The global diagnostic remains available independently of the tunnel. */
+bool dptxport_phy_bypassed(void)
+{
+	return READ_ONCE(dptx_bypass_phy);
+}
+
+static bool dptx_skip_phy(struct apple_epic_service *service)
+{
+	return dptxport_phy_bypassed() ||
+	       READ_ONCE(service->ep->dcp->tunnel_service) == service;
+}
 
 static unsigned int neo_max_link_rate = LINK_RATE_HBR2;
 module_param(neo_max_link_rate, uint, 0644);
@@ -85,30 +98,59 @@ struct dptxport_apcall_drive_settings {
 	__le32 unk7;
 };
 
-int dptxport_validate_connection(struct apple_epic_service *service, u8 core,
-				 u8 atc, u8 die)
+u32 dptxport_target(u8 core, u8 atc, u8 die)
 {
-	struct dptx_port *dptx = service->cookie;
+	return FIELD_PREP(DCPDPTX_REMOTE_PORT_CORE, core) |
+	       FIELD_PREP(DCPDPTX_REMOTE_PORT_ATC, atc) |
+	       FIELD_PREP(DCPDPTX_REMOTE_PORT_DIE, die) |
+	       DCPDPTX_REMOTE_PORT_CONNECTED;
+}
+
+int dptxport_validate_target(struct apple_epic_service *service, u32 word, u32 target)
+{
 	struct dcpdptx_connection_cmd cmd, resp;
 	int ret;
-	u32 target = FIELD_PREP(DCPDPTX_REMOTE_PORT_CORE, core) |
-		     FIELD_PREP(DCPDPTX_REMOTE_PORT_ATC, atc) |
-		     FIELD_PREP(DCPDPTX_REMOTE_PORT_DIE, die) |
-		     DCPDPTX_REMOTE_PORT_CONNECTED;
-
-	trace_dptxport_validate_connection(dptx, core, atc, die);
 
 	cmd.target = cpu_to_le32(target);
-	cmd.unk = cpu_to_le32(0x100);
+	cmd.unk = cpu_to_le32(word);
 	ret = afk_service_call(service, 0, 12, &cmd, sizeof(cmd), 40, &resp,
 			       sizeof(resp), 40);
 	if (ret)
 		return ret;
+	if (resp.target != cmd.target || resp.unk != cmd.unk)
+		return -EINVAL;
 
-	if (le32_to_cpu(resp.target) != target)
+	return 0;
+}
+
+int dptxport_validate_connection(struct apple_epic_service *service, u8 core,
+				 u8 atc, u8 die)
+{
+	struct dptx_port *dptx = service->cookie;
+
+	trace_dptxport_validate_connection(dptx, core, atc, die);
+
+	return dptxport_validate_target(service, 0x100, dptxport_target(core, atc, die));
+}
+
+int dptxport_connect_target(struct apple_epic_service *service, u32 word, u32 target)
+{
+	struct dcpdptx_connection_cmd cmd, resp;
+	int ret;
+
+	cmd.target = cpu_to_le32(target);
+	cmd.unk = cpu_to_le32(word);
+	ret = afk_service_call(service, 0, 11, &cmd, sizeof(cmd), 24, &resp,
+			       sizeof(resp), 24);
+	if (ret)
+		return ret;
+	if (resp.target != cmd.target)
 		return -EINVAL;
-	if (le32_to_cpu(resp.unk) != 0x100)
-		return -EINVAL;
+
+	/* Unlike validation, connect can return 0x100 for a zero word. */
+	if (resp.unk != cmd.unk)
+		dev_notice(service->ep->dcp->dev, "unexpected unk field in reply: 0x%x (0x%x)\n",
+			   le32_to_cpu(resp.unk), word);
 
 	return 0;
 }
@@ -117,34 +159,24 @@ int dptxport_connect(struct apple_epic_service *service, u8 core, u8 atc,
 		     u8 die)
 {
 	struct dptx_port *dptx = service->cookie;
-	struct dcpdptx_connection_cmd cmd, resp;
-	u32 unk_field = 0x0; // seen as 0x100 under some conditions
-	int ret;
-	u32 target = FIELD_PREP(DCPDPTX_REMOTE_PORT_CORE, core) |
-		     FIELD_PREP(DCPDPTX_REMOTE_PORT_ATC, atc) |
-		     FIELD_PREP(DCPDPTX_REMOTE_PORT_DIE, die) |
-		     DCPDPTX_REMOTE_PORT_CONNECTED;
 
 	trace_dptxport_connect(dptx, core, atc, die);
 
-	cmd.target = cpu_to_le32(target);
-	cmd.unk = cpu_to_le32(unk_field);
-	ret = afk_service_call(service, 0, 11, &cmd, sizeof(cmd), 24, &resp,
-			       sizeof(resp), 24);
-	if (ret)
-		return ret;
+	return dptxport_connect_target(service, 0, dptxport_target(core, atc, die));
+}
 
-	if (le32_to_cpu(resp.target) != target)
-		return -EINVAL;
-	if (le32_to_cpu(resp.unk) != unk_field)
-		dev_notice(service->ep->dcp->dev, "unexpected unk field in reply: 0x%x (0x%x)\n",
-			  le32_to_cpu(resp.unk), unk_field);
+void dptxport_reset_link(struct apple_epic_service *service)
+{
+	struct dptx_port *dptx = service->cookie;
 
-	return 0;
+	guard(spinlock_irqsave)(&service->ep->dcp->link_lock);
+	dptx->active_link = (struct dptx_link){};
+	dptx_forget_idle_link(dptx);
 }
 
 int dptxport_request_display(struct apple_epic_service *service)
 {
+	dptxport_reset_link(service);
 	return afk_service_call(service, 0, 6, NULL, 0, 16, NULL, 0, 16);
 }
 
@@ -152,6 +184,7 @@ int dptxport_release_display(struct apple_epic_service *service)
 {
 	u16 group = dcp_rs_dptx_release_group(service->ep->dcp->chip_profile);
 
+	dptxport_reset_link(service);
 	return afk_service_call(service, group, 7, NULL, 0, 16, NULL, 0, 16);
 }
 
@@ -259,16 +292,36 @@ dptxport_call_set_drive_settings(struct apple_epic_service *service,
 	return 0;
 }
 
+/* A claimed transmitter has no bandwidth until its input is ready. */
+static bool dptx_tunnel_limit(struct apple_epic_service *service, struct dptx_link *limit)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+
+	guard(spinlock_irqsave)(&dcp->link_lock);
+	if (READ_ONCE(dcp->tunnel_service) != service)
+		return false;
+
+	*limit = dcp->tunnel_limit;
+	return true;
+}
+
 static int dptxport_call_get_max_link_rate(struct apple_epic_service *service,
 					   void *reply_, size_t reply_size)
 {
 	struct dptxport_apcall_link_rate *reply = reply_;
 	struct apple_dcp *dcp = service->ep->dcp;
 	union phy_configure_opts limits = { .dp = { .set_rate = 1 } };
+	struct dptx_link limit;
 	int ret;
 
 	if (reply_size < sizeof(*reply))
 		return -EINVAL;
+
+	if (dptx_tunnel_limit(service, &limit)) {
+		reply->retcode = cpu_to_le32(!limit.rate);
+		reply->link_rate = cpu_to_le32(limit.rate);
+		return 0;
+	}
 
 	reply->retcode = cpu_to_le32(0);
 	if (service->ep->dcp->fw_compat == DCP_FIRMWARE_V_26_6_T8140) {
@@ -298,13 +351,21 @@ static int dptxport_call_get_max_lane_count(struct apple_epic_service *service,
 	struct dptx_port *dptx = service->cookie;
 	struct apple_dcp *dcp = service->ep->dcp;
 	union phy_configure_opts phy_ops = {};
+	struct dptx_link limit;
 	int ret;
 
 	if (reply_size < sizeof(*reply))
 		return -EINVAL;
 
+	if (dptx_tunnel_limit(service, &limit)) {
+		dptx->lane_count = limit.lanes;
+		reply->retcode = cpu_to_le32(!limit.lanes);
+		reply->lane_count = cpu_to_le64(limit.lanes);
+		return 0;
+	}
+
 	/* A Type-C engine's DPTX port has no PHY until its first HPD. */
-	if (dptx_bypass_phy || (!dptx->atcphy && dcp_typec_managed(dcp))) {
+	if (dptx_skip_phy(service) || (!dptx->atcphy && dcp_typec_managed(dcp))) {
 		dptx->lane_count = 4;
 		reply->retcode = cpu_to_le32(0);
 		reply->lane_count = cpu_to_le64(dptx->lane_count);
@@ -337,13 +398,14 @@ static int dptxport_call_set_active_lane_count(struct apple_epic_service *servic
 	struct apple_dcp *dcp = service->ep->dcp;
 	const struct dptxport_apcall_set_active_lane_count *request = data;
 	struct dptxport_apcall_set_active_lane_count *reply = reply_;
+	struct dptx_link limit;
 	int ret = 0;
 	int retcode = 0;
 
-	if (reply_size < sizeof(*reply))
+	if (reply_size < sizeof(*reply) || data_size < sizeof(*request)) {
+		dptxport_reset_link(service);
 		return -1;
-	if (data_size < sizeof(*request))
-		return -1;
+	}
 
 	u64 lane_count = le64_to_cpu(request->lane_count);
 
@@ -351,8 +413,9 @@ static int dptxport_call_set_active_lane_count(struct apple_epic_service *servic
 		dev_err(dcp->dev, "set_active_lane_count: unexpected lane "
 			"count:%llu phy: %d\n", lane_count, dptx->lane_count);
 
-	/* A two-lane DP assignment cannot accept a cached four-lane request. */
-	if (dcp->fixed_dp && lane_count > dptx->lane_count) {
+	/* Check the current path even if the cached lane count is higher. */
+	if ((dcp_typec_assigned(dcp) && lane_count > dptx->lane_count) ||
+	    (dptx_tunnel_limit(service, &limit) && lane_count > limit.lanes)) {
 		retcode = 1;
 		lane_count = 0;
 		goto reply;
@@ -374,7 +437,7 @@ static int dptxport_call_set_active_lane_count(struct apple_epic_service *servic
 	}
 
 	if (dptx->phy_ops.dp.set_lanes) {
-		if (dptx->atcphy && !dptx_bypass_phy) {
+		if (dptx->atcphy && !dptx_skip_phy(service)) {
 			ret = phy_configure(dptx->atcphy, &dptx->phy_ops);
 			if (ret) {
 				dev_warn(service->ep->dcp->dev,
@@ -392,6 +455,12 @@ static int dptxport_call_set_active_lane_count(struct apple_epic_service *servic
 	}
 
 reply:
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		if (retcode || lane_count || !dptx->idle_pending)
+			dptx_forget_idle_link(dptx);
+		dptx->active_link.lanes = lane_count;
+	}
+
 	reply->retcode = cpu_to_le32(retcode);
 	reply->lane_count = cpu_to_le64(lane_count);
 
@@ -420,6 +489,24 @@ static int
 dptxport_call_will_change_link_config(struct apple_epic_service *service)
 {
 	struct dptx_port *dptx = service->cookie;
+	struct apple_dcp *dcp = service->ep->dcp;
+
+	/*
+	 * An idle DPTX can switch off both the lanes and the link clock
+	 * while the tunnel and sink remain present. Save the accepted
+	 * pair only across a single change to zero lanes and zero rate.
+	 */
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		if (READ_ONCE(dcp->tunnel_service) == service && dcp_tunnel_active(dcp) &&
+		    READ_ONCE(dcp->tunnel_port) == dptx && !dcp->crtc_active &&
+		    dcp->connector && READ_ONCE(dcp->connector->connected) &&
+		    dptx->active_link.rate && dptx->active_link.lanes && !dptx->idle_pending) {
+			dptx->idle_link = dptx->active_link;
+			dptx->idle_pending = true;
+		} else {
+			dptx_forget_idle_link(dptx);
+		}
+	}
 
 	dptx->phy_ops.dp.set_lanes = 0;
 	dptx->phy_ops.dp.set_rate = 0;
@@ -432,8 +519,17 @@ dptxport_call_will_change_link_config(struct apple_epic_service *service)
 static int
 dptxport_call_did_change_link_config(struct apple_epic_service *service)
 {
-	/* assume the link config did change and wait a little bit */
-	mdelay(10);
+	struct dptx_port *dptx = service->cookie;
+
+	scoped_guard(spinlock_irqsave, &service->ep->dcp->link_lock) {
+		if (dptx->idle_pending && !dptx->active_link.lanes && !dptx->active_link.rate)
+			dptx->idle_pending = false;
+		else
+			dptx_forget_idle_link(dptx);
+	}
+
+	/* Let the link settle without occupying the AFK worker CPU. */
+	usleep_range(10000, 10100);
 
 	return 0;
 }
@@ -445,75 +541,64 @@ static int dptxport_call_set_link_rate(struct apple_epic_service *service,
 	struct dptx_port *dptx = service->cookie;
 	const struct dptxport_apcall_link_rate *request = data;
 	struct dptxport_apcall_link_rate *reply = reply_;
-	u32 link_rate, phy_link_rate;
-	bool phy_set_rate = false;
+	union phy_configure_opts opts = dptx->phy_ops;
+	struct dptx_link limit;
+	u32 link_rate;
 	int ret;
 
-	if (reply_size < sizeof(*reply))
+	if (reply_size < sizeof(*reply) || data_size < sizeof(*request)) {
+		dptxport_reset_link(service);
 		return -EINVAL;
-	if (data_size < sizeof(*request))
-		return -EINVAL;
+	}
 
 	link_rate = le32_to_cpu(request->link_rate);
 	trace_dptxport_call_set_link_rate(dptx, link_rate);
 
-	switch (link_rate) {
-	case LINK_RATE_RBR:
-		phy_link_rate = 1620;
-		phy_set_rate = true;
-		break;
-	case LINK_RATE_HBR:
-		phy_link_rate = 2700;
-		phy_set_rate = true;
-		break;
-	case LINK_RATE_HBR2:
-		phy_link_rate = 5400;
-		phy_set_rate = true;
-		break;
-	case LINK_RATE_HBR3:
-		phy_link_rate = 8100;
-		phy_set_rate = true;
-		break;
-	case 0:
-		phy_link_rate = 0;
-		phy_set_rate = true;
-		break;
-	default:
+	if (link_rate && !dptx_8b10b_rate(link_rate)) {
 		dev_err(service->ep->dcp->dev,
 			"DPTXPort: Unsupported link rate 0x%x requested\n",
 			link_rate);
-		link_rate = 0;
-		phy_set_rate = false;
-		break;
+		goto reject;
 	}
+	if (dptx_tunnel_limit(service, &limit) && link_rate > limit.rate)
+		goto reject;
 
-	if (phy_set_rate) {
-		dptx->phy_ops.dp.link_rate = phy_link_rate;
-		dptx->phy_ops.dp.set_rate = 1;
-
-		if (dptx->atcphy && !dptx_bypass_phy) {
-			ret = phy_configure(dptx->atcphy, &dptx->phy_ops);
-			if (ret) {
-				dev_warn(service->ep->dcp->dev,
-					 "DPTXPort: PHY link rate %u failed: %d\n",
-					 phy_link_rate, ret);
-				reply->retcode = cpu_to_le32(link_rate ? 1 : 0);
-				reply->link_rate = cpu_to_le32(0);
-				if (!link_rate)
-					dptx->link_rate = dptx->pending_link_rate = 0;
-				return 0;
-			}
+	/* Legacy DP link rate codes are in units of 270 Mb/s. */
+	opts.dp.link_rate = link_rate * 270;
+	opts.dp.set_rate = 1;
+	if (dptx->atcphy && !dptx_skip_phy(service)) {
+		ret = phy_configure(dptx->atcphy, &opts);
+		if (ret) {
+			dev_warn(service->ep->dcp->dev,
+				 "DPTXPort: PHY link rate %u failed: %d\n",
+				 opts.dp.link_rate, ret);
+			goto reject;
 		}
-
-		//if (dptx->phy_ops.dp.set_rate)
-		dptx->link_rate = dptx->pending_link_rate = link_rate;
-
 	}
 
-	//dptx->pending_link_rate = link_rate;
+	/* A later lane change must not repeat the rate request. */
+	dptx->phy_ops.dp.link_rate = opts.dp.link_rate;
+	dptx->link_rate = link_rate;
+	scoped_guard(spinlock_irqsave, &service->ep->dcp->link_lock) {
+		if (link_rate || !dptx->idle_pending)
+			dptx_forget_idle_link(dptx);
+		dptx->active_link.rate = link_rate;
+	}
+
 	reply->retcode = cpu_to_le32(0);
 	reply->link_rate = cpu_to_le32(link_rate);
 
+	return 0;
+
+reject:
+	dptxport_reset_link(service);
+	/* Keep a zero-rate disconnect idempotent even if the PHY is off. */
+	if (!link_rate) {
+		dptx->phy_ops.dp.link_rate = 0;
+		dptx->link_rate = 0;
+	}
+	reply->retcode = cpu_to_le32(link_rate ? 1 : 0);
+	reply->link_rate = cpu_to_le32(0);
 	return 0;
 }
 
@@ -556,7 +641,7 @@ dptxport_call_activate(struct apple_epic_service *service,
 	// TODO: hack, use phy_set_mode to select the correct DCP(EXT) input
 	// for standalone phy (i.e. not atc phy).
 	dev_info(dcp->dev, "DPTXPort: activating PHY\n");
-	if (!dcp->typec_mux && !dptx_bypass_phy) {
+	if (!dcp->typec_mux && !dptx_skip_phy(service)) {
 		ret = phy_set_mode_ext(dptx->atcphy, PHY_MODE_DP,
 				       dcp->dptx_phy > 3 ?
 				       dcp->index : 0);
@@ -580,8 +665,10 @@ dptxport_call_deactivate(struct apple_epic_service *service,
 {
 	struct dptx_port *dptx = service->cookie;
 
+	dptxport_reset_link(service);
+
 	/* deactivate phy */
-	if (!dptx_bypass_phy && !dcp_typec_managed(service->ep->dcp))
+	if (!dptx_skip_phy(service) && !dcp_typec_managed(service->ep->dcp))
 		phy_set_mode_ext(dptx->atcphy, PHY_MODE_INVALID, 0);
 
 	memcpy(reply, data, min(reply_size, data_size));
@@ -674,9 +761,9 @@ static int dptxport_call_group1(u32 idx, const void *data, size_t data_size,
 	return 0;
 }
 
-static int dptxport_call(struct apple_epic_service *service, u16 group, u32 idx,
-			 const void *data, size_t data_size, void *reply,
-			 size_t reply_size)
+VISIBLE_IF_KUNIT int dptxport_call(struct apple_epic_service *service, u16 group, u32 idx,
+				   const void *data, size_t data_size, void *reply,
+				   size_t reply_size)
 {
 	struct dptx_port *dptx = service->cookie;
 
