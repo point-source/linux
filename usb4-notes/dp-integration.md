@@ -1,5 +1,8 @@
 # For Humans — USB4 timing and external display integration
 
+For the current hardware limits, test results and work remaining before
+enabling the driver by default, see the [release criteria](dp-readiness.md).
+
 Two independent review branches carry the reusable changes.
 
 * **usb4/tmu-start** is based on Gravity WIP_270-thunderbolt at
