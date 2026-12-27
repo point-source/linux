@@ -1207,6 +1207,12 @@ void dcp_flush(struct drm_crtc *crtc, struct drm_atomic_commit *commit)
 	struct dcp_rs_flush_snapshot *snap;
 	int plane_idx;
 
+	/* A failed power-on leaves no swap to complete this flip. */
+	if (to_apple_crtc(crtc)->power_failed) {
+		dcp_drm_crtc_vblank_next(dcp->crtc);
+		return;
+	}
+
 	if (dcp_rs_iomfb_cmd_busy(dcp->iomfb_rs)) {
 		if (!dcp->warned_cmd_busy) {
 			dev_err(dcp->dev, "unexpected busy command channel\n");
@@ -1307,23 +1313,16 @@ bool iomfb_channels_idle(struct apple_dcp *dcp)
 	return dcp_rs_iomfb_is_idle(dcp->iomfb_rs);
 }
 
-void iomfb_poweron(struct apple_dcp *dcp)
+int iomfb_poweron(struct apple_dcp *dcp)
 {
 	int ret;
 
 	dev_info(dcp->dev, "dcp_poweron() starting\n");
 	ret = dcp_rs_iomfb_poweron(dcp->iomfb_rs);
-	if (ret < 0) {
-		if (ret == -ETIMEDOUT)
-			dev_warn(dcp->dev,
-				 "wait for power timed out, connector will be broken\n");
-		else
-			dev_warn(dcp->dev, "dcp_poweron failed: %d\n", ret);
-		if (dcp->connector)
-			drm_connector_set_link_status_property(
-				&dcp->connector->base,
-				DRM_MODE_LINK_STATUS_BAD);
-	}
+	if (ret < 0)
+		dev_warn(dcp->dev, "dcp_poweron failed: %d\n", ret);
+
+	return ret;
 }
 
 void iomfb_poweroff(struct apple_dcp *dcp)

@@ -296,20 +296,19 @@ static void apple_connector_oob_hotplug(struct drm_connector *connector,
 static void apple_crtc_atomic_enable(struct drm_crtc *crtc,
 				     struct drm_atomic_commit *commit)
 {
-	struct drm_crtc_state *crtc_state;
-	crtc_state = drm_atomic_get_new_crtc_state(commit, crtc);
+	struct apple_crtc *apple_crtc = to_apple_crtc(crtc);
+	struct drm_crtc_state *crtc_state = drm_atomic_get_new_crtc_state(commit, crtc);
 
-	if (crtc_state->active_changed && crtc_state->active) {
-		struct apple_crtc *apple_crtc = to_apple_crtc(crtc);
-		dcp_poweron(apple_crtc->dcp);
+	if (crtc_state->active && (crtc_state->active_changed || apple_crtc->power_failed)) {
+		apple_crtc->power_failed = dcp_poweron(apple_crtc->dcp) < 0;
 		/* Force the CTM to be set on first swap */
 		crtc_state->color_mgmt_changed = true;
 	}
 
-	if (crtc_state->active)
+	if (crtc_state->active && !apple_crtc->power_failed)
 		dcp_crtc_atomic_modeset(crtc, commit);
 
-	apple_crtc_vblank_reset(to_apple_crtc(crtc));
+	apple_crtc_vblank_reset(apple_crtc);
 	drm_crtc_vblank_on(crtc);
 }
 

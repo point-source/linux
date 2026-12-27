@@ -21,6 +21,8 @@ struct apple_crtc {
 	/* Whether @event holds a vblank reference. */
 	bool event_vblank_ref;
 	bool vsync_disabled;
+	/* A link-status retry can leave the CRTC logically active. */
+	bool power_failed;
 
 	/* Vblank timing, modelled from swap completions (vblank.c). */
 	spinlock_t vblank_lock;
@@ -58,7 +60,7 @@ int neo_diag_resume_unused_host(struct apple_dcp *dcp);
 int neo_diag_pmgr_order_init(struct apple_dcp *dcp);
 int neo_diag_pmgr_order_status(struct apple_dcp *dcp);
 void dcp_poweroff(struct platform_device *pdev);
-void dcp_poweron(struct platform_device *pdev);
+int dcp_poweron(struct platform_device *pdev);
 int dcp_prepare_unbind(struct platform_device *pdev);
 int dcp_set_crc(struct drm_crtc *crtc, bool enabled);
 int dcp_crtc_atomic_check(struct drm_crtc *crtc, struct drm_atomic_commit *commit);
@@ -106,7 +108,7 @@ int dcp_dptx_release_oob(struct platform_device *pdev, u32 port);
 int iomfb_start_rtkit(struct apple_dcp *dcp);
 void iomfb_shutdown(struct apple_dcp *dcp);
 void iomfb_destroy(struct apple_dcp *dcp);
-void iomfb_poweron(struct apple_dcp *dcp);
+int iomfb_poweron(struct apple_dcp *dcp);
 void iomfb_poweroff(struct apple_dcp *dcp);
 void iomfb_sleep(struct apple_dcp *dcp);
 int iomfb_retained_display_off(struct apple_dcp *dcp, bool prepare_display);

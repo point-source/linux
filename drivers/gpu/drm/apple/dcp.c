@@ -2005,17 +2005,18 @@ static void __maybe_unused dcp_sleep(struct apple_dcp *dcp)
 	iomfb_sleep(dcp);
 }
 
-void dcp_poweron(struct platform_device *pdev)
+int dcp_poweron(struct platform_device *pdev)
 {
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
-	if (dcp->diag_idle_done) {
-		int ret = neo_diag_resume_one(dcp);
+	int ret;
 
+	if (dcp->diag_idle_done) {
+		ret = neo_diag_resume_one(dcp);
 		if (ret) {
 			dev_err(dcp->dev,
 				"private retained resume failed: %d; reboot required\n",
 				ret);
-			return;
+			goto failed;
 		}
 	}
 
@@ -2026,7 +2027,7 @@ void dcp_poweron(struct platform_device *pdev)
 			 "reusing live IOMFB state after external hotplug\n");
 		dcp->hotplug_keepalive = false;
 		dcp->valid_mode = false;
-		return;
+		return 0;
 	}
 
 	if (dcp->hdmi_hpd) {
@@ -2037,10 +2038,22 @@ void dcp_poweron(struct platform_device *pdev)
 			dcp_dptx_connect(dcp, 0);
 	}
 
-	iomfb_poweron(dcp);
+	ret = iomfb_poweron(dcp);
+	if (ret < 0)
+		goto failed;
 
 	if (dcp->avep)
 		av_service_connect(dcp);
+
+	return 0;
+
+failed:
+	WRITE_ONCE(dcp->valid_mode, false);
+	/* A synchronous commit can already hold the connection mutex. */
+	if (dcp->connector)
+		schedule_work(&dcp->connector->hotplug_wq);
+
+	return ret;
 }
 
 void dcp_poweroff(struct platform_device *pdev)
