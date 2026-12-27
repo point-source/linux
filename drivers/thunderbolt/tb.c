@@ -14,6 +14,7 @@
 #include <linux/errno.h>
 #include <linux/delay.h>
 #include <linux/pm_runtime.h>
+#include <linux/property.h>
 #include <linux/platform_data/x86/apple.h>
 
 #include "tb.h"
@@ -592,6 +593,176 @@ static struct tb_tunnel *tb_dp_source_find(u64 id)
 	return NULL;
 }
 
+struct tb_dp_source_listener {
+	struct list_head node;
+	struct fwnode_handle *connector;
+	unsigned int input;
+	void (*start)(void *data, u64 id);
+	void *data;
+	struct work_struct work;
+	u64 pending;
+};
+
+static LIST_HEAD(tb_dp_source_listeners);
+
+static struct tb_dp_source_listener *tb_dp_source_lookup(struct fwnode_handle *connector,
+							unsigned int input)
+{
+	struct tb_dp_source_listener *listener;
+
+	lockdep_assert_held(&tb_dp_sources_lock);
+	list_for_each_entry(listener, &tb_dp_source_listeners, node) {
+		if (listener->connector == connector && listener->input == input)
+			return listener;
+	}
+	return NULL;
+}
+
+static bool tb_dp_source_accept(struct tb *tb, struct tb_dp_source_listener *listener, u64 id);
+
+static void tb_dp_source_dispatch(struct work_struct *work)
+{
+	struct tb_dp_source_listener *listener = container_of(work, typeof(*listener), work);
+	struct tb *tb = NULL;
+	u64 id;
+
+	scoped_guard(mutex, &tb_dp_sources_lock) {
+		struct tb_tunnel *tunnel;
+
+		id = listener->pending;
+		listener->pending = 0;
+		tunnel = tb_dp_source_find(id);
+		if (!tunnel)
+			return;
+
+		/* Drop the registry lock before rechecking the domain. */
+		if (tunnel->dp_wait_connector)
+			tb = tb_domain_get(tunnel->tb);
+	}
+
+	if (tb) {
+		bool accepted = tb_dp_source_accept(tb, listener, id);
+
+		tb_domain_put(tb);
+		if (!accepted)
+			return;
+	}
+
+	/* Preparation rechecks the ID after taking the domain lock. */
+	listener->start(listener->data, id);
+}
+
+/**
+ * tb_dp_source_listen() - Listen for new host DP inputs on one connector
+ * @connector: Firmware node of the host Type-C connector
+ * @input: Local DP input on that router
+ * @start: Called in process context with no connection manager locks held
+ * @data: Consumer context, valid through tb_dp_source_unlisten()
+ *
+ * This includes a new input offered before registration if it is still
+ * waiting for the receiver. An ID may already be stale when @start runs.
+ * Use tb_dp_source_prepare() before driving the input. Loss of a prepared
+ * source uses its own subscription.
+ *
+ * Return: Listener handle or an error pointer.
+ */
+struct tb_dp_source_listener *
+tb_dp_source_listen(struct fwnode_handle *connector, unsigned int input,
+		    void (*start)(void *data, u64 id), void *data)
+{
+	struct tb_dp_source_listener *listener __free(kfree) = NULL;
+	struct tb_tunnel *tunnel;
+
+	if (!connector || !start)
+		return ERR_PTR(-EINVAL);
+	listener = kzalloc_obj(*listener);
+	if (!listener)
+		return ERR_PTR(-ENOMEM);
+	INIT_WORK(&listener->work, tb_dp_source_dispatch);
+	listener->start = start;
+	listener->data = data;
+	listener->input = input;
+
+	guard(mutex)(&tb_dp_sources_lock);
+	if (tb_dp_source_lookup(connector, input))
+		return ERR_PTR(-EBUSY);
+	listener->connector = fwnode_handle_get(connector);
+	if (!listener->connector)
+		return ERR_PTR(-ENODEV);
+	list_add_tail(&listener->node, &tb_dp_source_listeners);
+
+	/* Host and display drivers can probe in either order. */
+	list_for_each_entry_reverse(tunnel, &tb_dp_sources, dp_source_node) {
+		if (tunnel->dp_wait_connector != connector || tunnel->dp_wait_input != input)
+			continue;
+		listener->pending = tunnel->dp_source_id;
+		queue_work(system_freezable_wq, &listener->work);
+		break;
+	}
+	return no_free_ptr(listener);
+}
+EXPORT_SYMBOL_GPL(tb_dp_source_listen);
+
+/**
+ * tb_dp_source_unlisten() - Stop new offers and drain the start callback
+ * @listener: Handle from tb_dp_source_listen() or NULL
+ *
+ * Call without any locks needed by the callback. This leaves an already
+ * prepared source and its loss subscription alone.
+ */
+void tb_dp_source_unlisten(struct tb_dp_source_listener *listener)
+{
+	if (!listener)
+		return;
+
+	scoped_guard(mutex, &tb_dp_sources_lock) {
+		list_del_init(&listener->node);
+		listener->pending = 0;
+	}
+	cancel_work_sync(&listener->work);
+	fwnode_handle_put(listener->connector);
+	kfree(listener);
+}
+EXPORT_SYMBOL_GPL(tb_dp_source_unlisten);
+
+static void tb_dp_source_forget_offer(struct tb_tunnel *tunnel)
+{
+	lockdep_assert_held(&tb_dp_sources_lock);
+	fwnode_handle_put(tunnel->dp_wait_connector);
+	tunnel->dp_wait_connector = NULL;
+}
+
+/* Called once by the host while publishing a new activation under tb->lock. */
+bool tb_dp_source_offer(struct fwnode_handle *connector, unsigned int input, u64 id)
+{
+	struct tb_dp_source_listener *listener;
+	struct tb_tunnel *tunnel;
+
+	guard(mutex)(&tb_dp_sources_lock);
+	if (!connector || !id)
+		return false;
+	tunnel = tb_dp_source_find(id);
+	if (!tunnel)
+		return false;
+
+	lockdep_assert_held(&tunnel->tb->lock);
+	if (tunnel->dp_source_offered || tunnel->dp_prepare_started)
+		return false;
+	tb_dp_source_forget_offer(tunnel);
+	listener = tb_dp_source_lookup(connector, input);
+	if (!listener) {
+		tunnel->dp_wait_connector = fwnode_handle_get(connector);
+		tunnel->dp_wait_input = input;
+		return false;
+	}
+	tunnel->dp_source_offered = true;
+
+	/* A replacement on this same input supersedes a pending offer. */
+	listener->pending = id;
+	queue_work(system_freezable_wq, &listener->work);
+	return true;
+}
+
 /* Pin only the domain while dropping the source lock to take its mutex. */
 static struct tb *tb_dp_source_get_domain(u64 id)
 {
@@ -627,6 +798,27 @@ static struct tb_tunnel *tb_dp_source_pending(struct tb *tb, u64 id,
 	    tunnel->dprx_canceled || tb_dp_tunnel_output(tb, tunnel->src_port) != tunnel->dst_port)
 		return ERR_PTR(-ENOLINK);
 	return tunnel;
+}
+
+/* An early offer may have been consumed, retired or completed by now. */
+static bool tb_dp_source_accept(struct tb *tb, struct tb_dp_source_listener *listener, u64 id)
+{
+	struct tb_tunnel *tunnel;
+
+	guard(mutex)(&tb->lock);
+	tunnel = tb_dp_source_pending(tb, id, NULL);
+	if (IS_ERR(tunnel))
+		return false;
+
+	guard(mutex)(&tb_dp_sources_lock);
+	if (list_empty(&listener->node) || listener->pending ||
+	    tunnel->dp_wait_connector != listener->connector ||
+	    tunnel->dp_wait_input != listener->input)
+		return false;
+
+	tb_dp_source_forget_offer(tunnel);
+	tunnel->dp_source_offered = true;
+	return true;
 }
 
 static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct *loss,
@@ -789,7 +981,8 @@ void tb_dp_source_start(struct tb_tunnel *tunnel)
 	nhi->ops->dp_source(nhi, in->port, tunnel->dp_source_id, true);
 }
 
-void tb_dp_source_stop(struct tb_tunnel *tunnel, bool unplug)
+/* Suspend and shutdown retire the ID without reporting a failed path. */
+void tb_dp_source_stop(struct tb_tunnel *tunnel, const struct tb_port *lost)
 {
 	struct tb *tb = tunnel->tb;
 	struct tb_nhi *nhi = tb->nhi;
@@ -800,13 +993,15 @@ void tb_dp_source_stop(struct tb_tunnel *tunnel, bool unplug)
 		return;
 
 	scoped_guard(mutex, &tb_dp_sources_lock) {
+		tb_dp_source_forget_offer(tunnel);
 		list_del_init(&tunnel->dp_source_node);
-		if (unplug && tunnel->dp_loss)
+		if (lost && tunnel->dp_loss && tb_tunnel_port_on_path(tunnel, lost))
 			queue_work(system_freezable_wq, tunnel->dp_loss);
 		tunnel->dp_loss = NULL;
 	}
 	nhi->ops->dp_source(nhi, tunnel->src_port->port, tunnel->dp_source_id, false);
 	tunnel->dp_source_id = 0;
+	tunnel->dp_source_offered = false;
 }
 
 static struct tb_tunnel *tb_find_first_usb3_tunnel(struct tb *tb,
@@ -2027,7 +2222,7 @@ static void tb_discover_tunnels(struct tb *tb)
 	}
 }
 
-static void tb_deactivate_and_free_tunnel(struct tb_tunnel *tunnel, struct tb_port *unplug)
+static void tb_deactivate_and_free_tunnel(struct tb_tunnel *tunnel, const struct tb_port *lost)
 {
 	struct tb_port *src_port, *dst_port;
 	struct tb *tb;
@@ -2035,8 +2230,7 @@ static void tb_deactivate_and_free_tunnel(struct tb_tunnel *tunnel, struct tb_po
 	if (!tunnel)
 		return;
 
-	tb_dp_source_stop(tunnel, unplug && tunnel->dp_source_id &&
-			  tb_tunnel_port_on_path(tunnel, unplug));
+	tb_dp_source_stop(tunnel, lost);
 	tb_tunnel_deactivate(tunnel);
 	list_del(&tunnel->list);
 
@@ -2243,7 +2437,7 @@ static void tb_dp_tunnel_active(struct tb_tunnel *tunnel)
 		if (ret) {
 			tb_tunnel_warn(tunnel,
 				       "failed to read consumed bandwidth, tearing down\n");
-			tb_deactivate_and_free_tunnel(tunnel, NULL);
+			tb_deactivate_and_free_tunnel(tunnel, in);
 		} else {
 			tb_reclaim_usb3_bandwidth(tb, in, out);
 			/*
@@ -2514,7 +2708,7 @@ static void tb_dp_resource_unavailable(struct tb *tb, struct tb_port *port,
 
 	tunnel = tb_find_tunnel(tb, TB_TUNNEL_DP, in, out);
 	if (tunnel)
-		tb_deactivate_and_free_tunnel(tunnel, NULL);
+		tb_deactivate_and_free_tunnel(tunnel, port);
 	else
 		tb_enter_redrive(port);
 	list_del_init(&port->list);
@@ -3275,7 +3469,7 @@ static void tb_stop(struct tb *tb)
 		 * the driver to be functional so we tear them down.
 		 * Other protocol tunnels can be left intact.
 		 */
-		tb_dp_source_stop(tunnel, false);
+		tb_dp_source_stop(tunnel, NULL);
 		if (tb_tunnel_is_dma(tunnel) ||
 		    (tb_tunnel_is_dp(tunnel) && !tb_tunnel_is_active(tunnel)))
 			tb_tunnel_deactivate(tunnel);

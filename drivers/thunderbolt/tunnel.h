@@ -64,12 +64,14 @@ enum tb_tunnel_state {
  *	     determine consumed and allocated bandwidth
  * @dp_source_id: Host DP activation cookie, zero if no source was notified
  * @dp_source_node: Active sources protected by the source list mutex
- * @dp_loss: Optional consumer work queued only for a live unplug
+ * @dp_loss: Optional consumer work queued on loss of a prepared path
+ * @dp_wait_connector: Referenced connector of an offer waiting for a driver
+ * @dp_wait_input: Local input on that connector
  * @dp_prepare_started: A preparation attempt consumed this activation
+ * @dp_source_offered: A driver on the host was offered this DP input
  * @dprx_started: DPRX negotiation was started (tb_dp_dprx_start() was called for it)
  * @dprx_canceled: Was DPRX capabilities read poll canceled
- * @dprx_timeout: Deadline for DPRX negotiation or, for indefinite waits,
- *		when to switch to one read per retry
+ * @dprx_timeout: Negotiation deadline or start of slow indefinite polling
  * @dprx_work: Worker that is scheduled to poll completion of DPRX capabilities read
  * @callback: Callback called when DP tunnel is fully activated
  * @paths: All paths required by the tunnel
@@ -107,7 +109,10 @@ struct tb_tunnel {
 	u64 dp_source_id;
 	struct list_head dp_source_node;
 	struct work_struct *dp_loss;
+	struct fwnode_handle *dp_wait_connector;
+	unsigned int dp_wait_input;
 	bool dp_prepare_started;
+	bool dp_source_offered;
 	bool dprx_started;
 	bool dprx_canceled;
 	ktime_t dprx_timeout;
@@ -145,7 +150,7 @@ struct tb_tunnel *tb_tunnel_alloc_usb3(struct tb *tb, struct tb_port *up,
 				       int max_down);
 
 void tb_dp_source_start(struct tb_tunnel *tunnel);
-void tb_dp_source_stop(struct tb_tunnel *tunnel, bool unplug);
+void tb_dp_source_stop(struct tb_tunnel *tunnel, const struct tb_port *lost);
 void tb_tunnel_put(struct tb_tunnel *tunnel);
 int tb_tunnel_activate(struct tb_tunnel *tunnel);
 void tb_tunnel_deactivate(struct tb_tunnel *tunnel);

@@ -765,6 +765,7 @@ static inline int tb_port_write(struct tb_port *port, const void *buffer,
 struct tb *icm_probe(struct tb_nhi *nhi);
 struct tb *tb_probe(struct tb_nhi *nhi);
 struct tb_port *tb_dp_tunnel_output(struct tb *tb, struct tb_port *in);
+bool tb_dp_source_offer(struct fwnode_handle *connector, unsigned int input, u64 id);
 
 #if IS_ENABLED(CONFIG_USB4_KUNIT_TEST)
 struct kunit;

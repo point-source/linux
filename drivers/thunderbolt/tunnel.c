@@ -1126,6 +1126,7 @@ static void tb_dp_dprx_work(struct work_struct *work)
 	 */
 	mutex_lock(&tb->lock);
 	if (!tunnel->dprx_canceled) {
+		int delay = TB_DPRX_POLL_DELAY;
 		int wait = TB_DPRX_WAIT_TIMEOUT;
 
 		/*
@@ -1134,13 +1135,22 @@ static void tb_dp_dprx_work(struct work_struct *work)
 		 * per work item instead of holding the domain lock for
 		 * another 25 ms on every retry.
 		 */
-		if (dprx_timeout < 0 && !ktime_before(ktime_get(), tunnel->dprx_timeout))
+		if (dprx_timeout < 0 && !ktime_before(ktime_get(), tunnel->dprx_timeout)) {
 			wait = 0;
+		} else if (tunnel->dp_source_offered && dprx_timeout) {
+			/*
+			 * Host preparation and validation also need tb->lock.
+			 * Space single reads by the usual polling window so
+			 * the display driver can run between them.
+			 */
+			delay = TB_DPRX_WAIT_TIMEOUT;
+			wait = 0;
+		}
 
 		if (tb_dp_is_usb4(tunnel->src_port->sw) && tb_dp_wait_dprx(tunnel, wait)) {
 			if (dprx_timeout < 0 || ktime_before(ktime_get(), tunnel->dprx_timeout)) {
 				queue_delayed_work(tb->wq, &tunnel->dprx_work,
-						   msecs_to_jiffies(TB_DPRX_POLL_DELAY));
+						   msecs_to_jiffies(delay));
 				mutex_unlock(&tb->lock);
 				return;
 			}
