@@ -1238,11 +1238,11 @@ static void dptx_unwatch_source(struct dptx_loss_watch *watch)
 }
 
 /*
- * Claim the fixed output before validation. Keep callbacks assigned
- * until the old scanout has stopped.
+ * A nonzero source claims the fixed output before validation. Zero
+ * releases the matching claim once the old scanout has stopped.
  * Caller holds the CRTC, lifecycle and HPD locks, in that order.
  */
-static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim, u64 source)
+static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, u64 source)
 {
 	struct apple_epic_service *service = dcp->dptxport[0].service;
 	struct drm_crtc_state *state = dcp->crtc->base.state;
@@ -1266,10 +1266,10 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim, u64 
 	 */
 	if (state->enable || state->active ||
 	    (state->commit && !completion_done(&state->commit->hw_done)) ||
-	    READ_ONCE(dcp->connector->connected) || (claim && dcp->dptxport[0].connected))
+	    READ_ONCE(dcp->connector->connected) || (source && dcp->dptxport[0].connected))
 		return source && !retired && !dcp->tunnel_service ? -EAGAIN : -EBUSY;
 
-	if (!claim) {
+	if (!source) {
 		if (dcp->tunnel_service != service || cookie != dcp->tunnel_cookie)
 			return -ESTALE;
 		if (dcp->tunnel_phase != DCP_TUNNEL_CLAIMED &&
@@ -1291,17 +1291,17 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim, u64 
 		return -EBUSY;
 	/* The final HDMI sample will kick an unprepared offer. */
 	if (READ_ONCE(dcp->hdmi_hpd_debouncing))
-		return source && !retired ? -EAGAIN : -EBUSY;
+		return retired ? -EBUSY : -EAGAIN;
 	if (gpiod_get_value_cansleep(dcp->hdmi_hpd) != 0)
 		return -EBUSY;
 	for (int i = 0; i < ARRAY_SIZE(dcp->dptxport); i++)
 		if (dcp->dptxport[i].connected)
 			return -EBUSY;
 
-	if (cookie <= dcp->tunnel_cookie || (source && dcp->tunnel_pending != source))
+	if (cookie <= dcp->tunnel_cookie || dcp->tunnel_pending != source)
 		return -ESTALE;
 	if (!dcp_typec_tunnel_available_locked(dcp))
-		return source ? -EAGAIN : -EBUSY;
+		return -EAGAIN;
 	if (retired)
 		return -EHOSTDOWN;
 	dcp->tunnel_cookie = cookie;
@@ -1313,7 +1313,7 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, bool claim, u64 
 	return 0;
 }
 
-static int dptx_tunnel_change_owner(struct apple_dcp *dcp, u64 cookie, bool claim, u64 source)
+static int dptx_tunnel_change_owner(struct apple_dcp *dcp, u64 cookie, u64 source)
 {
 	struct dptx_loss_watch *watch = NULL;
 	int ret;
@@ -1326,7 +1326,7 @@ static int dptx_tunnel_change_owner(struct apple_dcp *dcp, u64 cookie, bool clai
 		return ret;
 	dcp_lifecycle_lock();
 	mutex_lock(&dcp->hpd_mutex);
-	ret = dptx_tunnel_claim(dcp, cookie, claim, source);
+	ret = dptx_tunnel_claim(dcp, cookie, source);
 #ifdef TB_DP_SOURCE_CAN_PREPARE
 	if (ret == -EHOSTDOWN && source) {
 		struct apple_epic_service *service = dcp->dptxport[0].service;
@@ -1346,17 +1346,17 @@ static int dptx_tunnel_change_owner(struct apple_dcp *dcp, u64 cookie, bool clai
 		if (!ret && service != dcp->dptxport[0].service)
 			ret = -ESTALE;
 		if (!ret)
-			ret = dptx_tunnel_claim(dcp, cookie, claim, source);
+			ret = dptx_tunnel_claim(dcp, cookie, source);
 	}
 #endif
-	if (!ret && !claim) {
+	if (!ret && !source) {
 		watch = dcp->tunnel_watch;
 		dcp->tunnel_watch = NULL;
 	}
 	mutex_unlock(&dcp->hpd_mutex);
 	drm_modeset_unlock(&dcp->crtc->base.mutex);
 	/* Native connection can wait for link configuration. */
-	if (!ret && !claim)
+	if (!ret && !source)
 		dcp_tunnel_released_locked(dcp);
 	dcp_lifecycle_unlock();
 	dptx_unwatch_source(watch);
@@ -1381,7 +1381,7 @@ static void dptx_tunnel_work(struct work_struct *work)
 
 	if (cookie) {
 		/* Revalidate the old claim and completion under the CRTC lock. */
-		ret = dptx_tunnel_change_owner(dcp, cookie, false, 0);
+		ret = dptx_tunnel_change_owner(dcp, cookie, 0);
 		if (ret && ret != -EBUSY && ret != -ESTALE && ret != -EAGAIN)
 			dev_warn(dcp->dev, "failed to release lost DP source: %d\n", ret);
 		if (ret)
@@ -1523,10 +1523,12 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 			WRITE_ONCE(dcp->tunnel_pending, 0);
 			return;
 		}
+
+		/* Sleep can defer the same source across two distinct claims. */
+		cookie = dcp->tunnel_cookie + 1;
 	}
 
-	cookie = ktime_get_ns();
-	ret = dptx_tunnel_change_owner(dcp, cookie, true, id);
+	ret = dptx_tunnel_change_owner(dcp, cookie, id);
 	if (ret) {
 		/* Sleep, native disable and display limits can defer an offer. */
 		if (ret != -EAGAIN) {
@@ -1566,7 +1568,7 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 	if (ret) {
 		dev_dbg(dcp->dev, "DP source activation failed: %d\n", ret);
 		/* Also covers failure before a loss watch could be installed. */
-		ret = dptx_tunnel_change_owner(dcp, cookie, false, 0);
+		ret = dptx_tunnel_change_owner(dcp, cookie, 0);
 		if (ret && ret != -EBUSY && ret != -ESTALE && ret != -EAGAIN)
 			dev_warn(dcp->dev, "failed to drop unused DP source: %d\n", ret);
 	}

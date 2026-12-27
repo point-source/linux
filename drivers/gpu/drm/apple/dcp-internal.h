@@ -214,12 +214,13 @@ struct apple_dcp {
 	bool valid_mode;
 	bool hdr10_active;
 	bool sink_hdr10;
-	/* Port carrying the uncompressed test tunnel, if any. */
+	/* Port carrying the uncompressed DP tunnel, if any. */
 	struct dptx_port *tunnel_port;
 	/* The service owns PHY callbacks from validation through CRTC disable. */
 	struct apple_epic_service *tunnel_service;
 	/* Prepared maximum, distinct from the link accepted by firmware. */
 	struct dptx_link tunnel_limit;
+	/* Per-output claim number assigned by tunnel_work under hpd_mutex. */
 	u64 tunnel_cookie;
 	/* Snapshot for the platform system sleep callbacks only. */
 	u64 suspended_tunnel;
