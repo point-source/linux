@@ -45,6 +45,7 @@
 #include <drm/drm_of.h>
 #include <drm/drm_print.h>
 #include <drm/drm_probe_helper.h>
+#include <drm/drm_property.h>
 #include <drm/drm_vblank.h>
 #include <drm/drm_fixed.h>
 
@@ -483,7 +484,12 @@ static const struct drm_connector_funcs apple_connector_funcs = {
 	.oob_hotplug_event	= apple_connector_oob_hotplug,
 };
 
+static bool hdr10_test;
+module_param(hdr10_test, bool, 0444);
+MODULE_PARM_DESC(hdr10_test, "Test firmware HDR10 modes on external displays (default off)");
+
 static const struct drm_connector_helper_funcs apple_connector_helper_funcs = {
+	.atomic_check		= dcp_hdr10_atomic_check,
 	.get_modes		= dcp_get_modes,
 	.mode_valid		= dcp_mode_valid,
 };
@@ -616,6 +622,20 @@ static int apple_probe_per_dcp(struct device *dev,
 	ret = drm_connector_attach_vrr_capable_property(&connector->base);
 	if (ret)
 		return ret;
+
+	if (hdr10_test &&
+	    (connector->base.connector_type == DRM_MODE_CONNECTOR_DisplayPort ||
+	     connector->base.connector_type == DRM_MODE_CONNECTOR_USB ||
+	     connector->base.connector_type == DRM_MODE_CONNECTOR_HDMIA)) {
+		ret = drm_mode_create_dp_colorspace_property(&connector->base,
+					BIT(DRM_MODE_COLORIMETRY_BT2020_RGB));
+		if (ret)
+			return ret;
+		ret = drm_connector_attach_colorspace_property(&connector->base);
+		if (ret)
+			return ret;
+		drm_connector_attach_hdr_output_metadata_property(&connector->base);
+	}
 
 	connector->base.polled = DRM_CONNECTOR_POLL_HPD;
 	connector->connected = false;
