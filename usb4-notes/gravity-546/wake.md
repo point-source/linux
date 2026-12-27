@@ -82,6 +82,25 @@ system PM. Accepted transmitter commands alone do not establish
 physical training. This test does not identify a universal inactivity
 threshold or the component responsible.
 
+A second awake control added three reads through the private kernel's
+guarded input-status interface. The checks succeeded on the active
+route, after accepted zero rate and lanes, and after 150 seconds
+immediately before restore. They covered live adapters, power domains,
+the expected divider, clock-ready bit and released clock state. The
+same pending-event value was returned throughout, without rearm or
+acknowledgment. These checks cannot establish all physical clock
+properties or AUX delivery.
+
+Preparation still failed at 563.382 ms after re-enable, following
+150.391 seconds at accepted zero. The remote output disappeared for
+2.766 seconds. A brief source-offer window opened after the first source
+loss let the next normal activation acquire a new source and claim.
+The recovered mode was selected 6.580 seconds after first power-on.
+A camera then confirmed changing pixels. This control used no relay
+or cable action. All 7,234 graph entries were accounted for. A separate
+router CLx-disable test is unwarranted while this Apple HiFi route
+already bypasses the Linux CLx-enable path.
+
 ## Check the link again on a modeset retry
 
 After the first failure on resume, the tunnel is already marked
