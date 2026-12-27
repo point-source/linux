@@ -480,21 +480,13 @@ static void apple_nhi_ring_configure(struct tb_ring *ring, u32 flags, u32 e2e_fl
 }
 
 #if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
-static bool dp_lab;
-module_param(dp_lab, bool, 0444);
-MODULE_PARM_DESC(dp_lab, "Enable the j614c front-left DP tunnel clock experiment");
-
-static bool dp_auto_clock;
-module_param(dp_auto_clock, bool, 0444);
-MODULE_PARM_DESC(dp_auto_clock, "Program the lab clock after initial source preparation");
-
-static bool dp_auto_start;
-module_param(dp_auto_start, bool, 0644);
-MODULE_PARM_DESC(dp_auto_start, "Offer new lab DP inputs to their display driver");
+static bool dp_tunnel;
+module_param(dp_tunnel, bool, 0444);
+MODULE_PARM_DESC(dp_tunnel, "Enable experimental USB4 DP tunneling on the j614c front-left port");
 
 static bool apple_dp_host(struct device *dev)
 {
-	return dp_lab && of_machine_is_compatible("apple,j614c") &&
+	return dp_tunnel && of_machine_is_compatible("apple,j614c") &&
 	       !strcmp(dev_name(dev), "389f00000.nhi") && dev->parent &&
 	       !strcmp(dev_name(dev->parent), "389ac0000.cio");
 }
@@ -505,7 +497,7 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 
 static unsigned int apple_dp_preferred_min_rate(struct tb_nhi *nhi, u8 port)
 {
-	if (!dp_auto_clock || port != 5 || !apple_dp_host(nhi->dev))
+	if (port != 5 || !apple_dp_host(nhi->dev))
 		return 0;
 
 	return 5400;
@@ -516,12 +508,12 @@ static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool
 	struct device_node *connector __free(device_node) = NULL;
 	struct apple_nhi *anhi = nhi_to_anhi(nhi);
 
-	/* The lab clock is wired only to the first DP input. */
+	/* Only the first DP input has a validated clock sequence. */
 	if (port != 5 || !apple_dp_host(nhi->dev))
 		return;
 
 	apple_dp_source_change(&anhi->dp_source, cookie, active);
-	if (!active || !dp_auto_clock || !READ_ONCE(dp_auto_start))
+	if (!active)
 		return;
 
 	connector = apple_cio4_dp_get_connector(anhi->acio->np);
@@ -810,7 +802,7 @@ static int apple_dp_read_link(struct apple_nhi *anhi, struct apple_dp_limits *li
 	ret = tb_port_read(in, caps, TB_CFG_PORT, in->cap_adap + DP_LOCAL_CAP, ARRAY_SIZE(caps));
 	if (ret)
 		return ret;
-	ret = apple_dp_decode_limits(caps[0], caps[1], dp_auto_clock, limits);
+	ret = apple_dp_decode_limits(caps[0], caps[1], limits);
 	if (ret)
 		return ret;
 	return tb_port_read(in, common, TB_CFG_PORT, in->cap_adap + DP_COMMON_CAP, 1);
@@ -875,7 +867,7 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 	int ret;
 
 	lockdep_assert_held(&anhi->tb->lock);
-	if (!dp_auto_clock || port != 5)
+	if (port != 5 || !apple_dp_host(nhi->dev))
 		return -EOPNOTSUPP;
 	if (anhi->dp_source.cookie != cookie)
 		return -ESTALE;

@@ -20,8 +20,7 @@ struct apple_dp_source {
 	bool consumed;
 };
 
-static inline int apple_dp_decode_limits(u32 local, u32 remote, bool automatic,
-					 struct apple_dp_limits *limits)
+static inline int apple_dp_decode_limits(u32 local, u32 remote, struct apple_dp_limits *limits)
 {
 	u32 lanes = min(tb_dp_cap_get_lanes(local), tb_dp_cap_get_lanes(remote));
 	u32 rate = min(tb_dp_cap_get_rate(local), tb_dp_cap_get_rate(remote));
@@ -33,11 +32,6 @@ static inline int apple_dp_decode_limits(u32 local, u32 remote, bool automatic,
 	/* UHBR10 is mandatory for adapters supporting 128b/132b. */
 	if ((remote & (DP_COMMON_CAP_UHBR13_5 | DP_COMMON_CAP_UHBR20)) &&
 	    !(remote & DP_COMMON_CAP_UHBR10))
-		return -ERANGE;
-
-	/* Only automatic preparation passes the legacy limits to DPTX. */
-	if (!automatic && (lanes != 4 || rate != tb_dp_cap_get_rate(remote) ||
-			   (remote & DP_COMMON_CAP_UHBR10)))
 		return -ERANGE;
 
 	limits->rate = rate;

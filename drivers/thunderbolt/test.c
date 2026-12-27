@@ -2321,17 +2321,16 @@ static void tb_test_dp_adapter_limits(struct kunit *test)
 	struct apple_dp_limits limits;
 
 	/* The rate and lane count can come from opposite ends. */
-	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(in, out, true, &limits), 0);
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(in, out, &limits), 0);
 	KUNIT_EXPECT_EQ(test, limits.rate, 5400);
 	KUNIT_EXPECT_EQ(test, limits.lanes, 2);
-	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(out, in, true, &limits), 0);
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(out, in, &limits), 0);
 	KUNIT_EXPECT_EQ(test, limits.rate, 5400);
 	KUNIT_EXPECT_EQ(test, limits.lanes, 2);
-	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(out, in, false, &limits), -ERANGE);
 
 	/* An invalid local field cannot be hidden by a valid remote field. */
-	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(DP_COMMON_CAP_RATE_MASK, out,
-						    true, &limits), -ERANGE);
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(DP_COMMON_CAP_RATE_MASK, out, &limits),
+			-ERANGE);
 }
 
 static void tb_test_dp_source_limits(struct kunit *test)
@@ -2371,32 +2370,32 @@ static void tb_test_dp_source_caps(struct kunit *test)
 	for (lanes = 0; lanes <= DP_COMMON_CAP_4_LANES; lanes++) {
 		cap = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR2) |
 		      FIELD_PREP(DP_COMMON_CAP_LANES_MASK, lanes);
-		KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), 0);
+		KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, &limits), 0);
 		KUNIT_EXPECT_EQ(test, limits.rate, 5400);
 		KUNIT_EXPECT_EQ(test, limits.lanes, 1U << lanes);
-		KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, false, &limits),
-				lanes == DP_COMMON_CAP_4_LANES ? 0 : -ERANGE);
 	}
 
 	cap = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR3);
-	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), 0);
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, &limits), 0);
 	KUNIT_EXPECT_EQ(test, limits.rate, 8100);
 	KUNIT_EXPECT_EQ(test, limits.lanes, 1);
 
 	/* Optional higher rates do not select a different line coding. */
 	cap |= DP_COMMON_CAP_UHBR20;
-	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), -ERANGE);
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, &limits), -ERANGE);
 	cap |= DP_COMMON_CAP_UHBR10;
-	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), 0);
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, &limits), 0);
 	KUNIT_EXPECT_EQ(test, limits.rate, 8100);
 	KUNIT_EXPECT_EQ(test, limits.lanes, 1);
 	cap |= FIELD_PREP(DP_COMMON_CAP_LANES_MASK, DP_COMMON_CAP_4_LANES);
-	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, false, &limits), -ERANGE);
+	KUNIT_ASSERT_EQ(test, apple_dp_decode_limits(cap, cap, &limits), 0);
+	KUNIT_EXPECT_EQ(test, limits.rate, 8100);
+	KUNIT_EXPECT_EQ(test, limits.lanes, 4);
 	cap &= ~(DP_COMMON_CAP_UHBR10 | DP_COMMON_CAP_UHBR20);
 	cap |= DP_COMMON_CAP_LANES_MASK;
-	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), -ERANGE);
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, &limits), -ERANGE);
 	cap = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR);
-	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, true, &limits), -ERANGE);
+	KUNIT_EXPECT_EQ(test, apple_dp_decode_limits(cap, cap, &limits), -ERANGE);
 }
 
 static void tb_test_dp_tunnel_isolation(struct kunit *test)
