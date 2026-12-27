@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 /* Copyright 2022 Sven Peter <sven@svenpeter.dev> */
 
+#include <dt-bindings/phy/phy.h>
 #include <kunit/visibility.h>
 #include <linux/bitfield.h>
 #include <linux/completion.h>
@@ -1065,6 +1066,37 @@ static struct device_node *dptx_tunnel_peer(struct device_node *connector, u32 i
 	return of_graph_get_port_parent(remote);
 }
 
+/* Use the same named PHY as native DP, without requiring a bound provider. */
+static struct device_node *dptx_tunnel_phy(struct device_node *np)
+{
+	struct of_phandle_args phy;
+	const struct property *prop;
+	const char *name;
+	int count, i = 0, index = -1;
+
+	count = of_property_count_strings(np, "phy-names");
+	if (count <= 0 || count != of_count_phandle_with_args(np, "phys", "#phy-cells"))
+		return NULL;
+
+	of_property_for_each_string(np, "phy-names", prop, name) {
+		if (!strcmp(name, "dp-phy")) {
+			if (index >= 0)
+				return NULL;
+			index = i;
+		}
+		i++;
+	}
+	if (index < 0 || of_parse_phandle_with_args(np, "phys", "#phy-cells", index, &phy))
+		return NULL;
+
+	/* The same CIO4 provider also exposes USB2 and USB3. */
+	if (phy.args_count == 1 && phy.args[0] == PHY_TYPE_DP)
+		return phy.np;
+
+	of_node_put(phy.np);
+	return NULL;
+}
+
 /* Resolve the connector's native display path without binding to its driver. */
 static struct device *dptx_tunnel_direct(struct device_node *connector)
 {
@@ -1081,8 +1113,10 @@ static struct device *dptx_tunnel_direct(struct device_node *connector)
 	direct = dptx_tunnel_peer(connector, 3);
 	if (!of_device_is_available(direct) || !of_device_is_compatible(direct, "apple,dcpext"))
 		return NULL;
+	if (of_property_count_u32_elems(direct, "apple,typec-connector") != 1)
+		return NULL;
 	port = of_parse_phandle(direct, "apple,typec-connector", 0);
-	phy = of_parse_phandle(direct, "phys", 0);
+	phy = dptx_tunnel_phy(direct);
 	lanes = dptx_tunnel_peer(connector, 1);
 	if (port != connector || !of_device_is_available(lanes) || phy != lanes)
 		return NULL;
