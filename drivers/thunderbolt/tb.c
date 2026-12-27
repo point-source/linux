@@ -2605,6 +2605,19 @@ err_rpm_put:
 	pm_runtime_put_autosuspend(&in->sw->dev);
 }
 
+/* Host wiring does not restrict DP inputs on a device router. */
+bool tb_dp_in_supported(struct tb *tb, const struct tb_port *port)
+{
+	struct tb_nhi *nhi = tb->nhi;
+
+	if (!tb_port_is_dpin(port))
+		return false;
+	if (port->sw != tb->root_switch || !nhi->ops || !nhi->ops->dp_in_supported)
+		return true;
+
+	return nhi->ops->dp_in_supported(nhi, port->port);
+}
+
 static void tb_tunnel_dp(struct tb *tb)
 {
 	struct tb_cm *tcm = tb_priv(tb);
@@ -2624,7 +2637,7 @@ static void tb_tunnel_dp(struct tb *tb)
 	in = NULL;
 	out = NULL;
 	list_for_each_entry(port, &tcm->dp_resources, list) {
-		if (!tb_port_is_dpin(port))
+		if (!tb_dp_in_supported(tb, port))
 			continue;
 
 		if (tb_port_is_enabled(port)) {
