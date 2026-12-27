@@ -27,9 +27,10 @@ See the [hardware and guest record](dp-integration.md). The public
 driver at 9cb32a626961 and host at eb41f98ad7ae pass the 113 cases
 in the [arm64 guest](tools/test-display-stack.sh). They also link
 with modules enabled and Apple DRM built in, without KUnit. The
-display directory passes a W=1 rebuild. The withdrawal fix still
-needs physical validation. The guest uses simulated devices and the
-private hardware kernel carries a different set of changes.
+display directory passes a W=1 rebuild. The withdrawal fix has
+passed an ordinary unplug. Loss during wake is still open. The guest
+uses simulated devices. The private test kernel carries a different
+set of display changes.
 
 ## What must pass next
 

@@ -3663,3 +3663,40 @@ was prepared. A failed mux release prevented reuse. This checks the
 driver handoff in isolation. The fixture supplies the disabling
 commit and does not predict a compositor's response or confirm
 physical link training after wake.
+
+### For Humans — live removal and same-boot reconnect on build 54
+
+A private build with the withdrawal fix and the per-flip fallback
+used the same direct route as build 53. The first connection and
+the reconnect each permitted one kernel source offer. Automatic
+offers were then turned off. Neither connection needed a transmitter
+command from userspace, an EDID override or a desktop layout request.
+
+| From source start to function entry | First connection | Reconnect |
+| --- | ---: | ---: |
+| HPD assertion | 5.975 ms | 2.840 ms |
+| Tunnel active | 529.879 ms | 507.013 ms |
+| External modeset | 2219.026 ms | 2256.042 ms |
+
+Both runs read the native EDID before selecting a single uncompressed
+5120 by 2160 mode at 71.998 Hz, 10-bit RGB over HBR3 on four lanes.
+The desktop initially chose SDR. A temporary color request
+selected PQ at the same timing. On reconnect the first mode was
+already PQ. New source and claim IDs, a new EDID read and optical
+pattern transitions were verified. The primary panel stayed at
+120 Hz. No flip or commit timeouts or PCIe or DART errors were seen.
+
+The display was powered down while showing PQ. The hotplug worker
+started 71.171 ms after the driver requested HPD low. The confirmed
+withdrawal path ran at 84.609 ms. There was only one hotplug worker
+invocation. The external CRTC disable began 2844.989 ms after that
+worker started. The mux was released 8.676 ms after disable began,
+following the hardware completion notification. The interval before
+disable needs separate attribution.
+
+This was an ordinary removal. The display callback arrived before
+withdrawal completed and the delayed flip worker did not run. The
+test checks that a delivered low still works and does not produce
+two notifications. The missing callback and stalled flip seen on
+system wake remain to be tested on hardware. A full router removal
+also differs from losing only DP OUT behind a live router.
