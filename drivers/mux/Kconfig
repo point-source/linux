@@ -55,6 +55,16 @@ config MUX_APPLE_DPXBAR
 	  To compile this driver as a module, chose M here: the module will be
 	  called mux-apple-display-crossbar.
 
+config MUX_APPLE_DPXBAR_KUNIT_TEST
+	bool "KUnit tests for Apple display stream ownership" if !KUNIT_ALL_TESTS
+	depends on KUNIT=y && MUX_APPLE_DPXBAR=y
+	default KUNIT_ALL_TESTS
+	help
+	  Exercise stream conflicts, rollback and teardown through the mux
+	  core using simulated display crossbars. Cover both physical and
+	  tunneled outputs, including a second request made while the first
+	  is still being programmed. No display hardware is required.
+
 config MUX_GPIO
 	tristate "GPIO-controlled Multiplexer"
 	depends on GPIOLIB || COMPILE_TEST
