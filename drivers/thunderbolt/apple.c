@@ -91,6 +91,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/pm_wakeup.h>
 #include <linux/reset.h>
+#include <linux/soc/apple/cio4.h>
 #include <linux/soc/apple/rtkit.h>
 #include <linux/soc/apple/tunable.h>
 #include <linux/spinlock.h>
@@ -100,6 +101,7 @@
 #include <linux/usb/typec_mux.h>
 #include <linux/usb/typec_tbt.h>
 
+#include "apple-dp-source.h"
 #include "nhi.h"
 #include "tb.h"
 
@@ -143,25 +145,6 @@
 #define TB_VSE_CAP_APPLE_CABLE_INFO_LEGACY_ADAPTER BIT(9)
 #define TB_VSE_CAP_APPLE_CABLE_INFO_TBT2_3 BIT(10)
 
-/**
- * struct apple_cio - Apple Converged I/O host router complex
- * @dev: ACIO device
- * @np: ACIO device tree node
- * @rtk: RTKit instance for the ACIO co-processor
- * @rc_base: ACIO root controller registers
- * @rc_res: ACIO root controller MMIO resource
- * @rc_tunable: Tunable sequence for the ACIO root controller
- * @sram_res: ACIO co-processor SRAM resource
- * @sram_base: ACIO co-processor SRAM
- * @reset: ACIO reset controller
- * @pd_list: Power domains used by the ACIO complex
- * @lock: Serializes cable transitions and ACIO power changes
- * @current_cable_info: Cable information currently programmed into ACIO
- * @target_cable_info: Cable information requested by the Type-C PD driver
- * @nhi_boot_completion: Signals completion of the NHI bringup
- * @nhi_boot_status: Status returned by the NHI bringup
- * @tbt_switch: USB4/Thunderbolt switch triggered by the Type-C PD driver
- */
 struct apple_cio_hw {
 	bool m3_start_after_rtkit;
 	bool early_crashlog;
@@ -171,6 +154,27 @@ struct apple_nhi_hw {
 	bool no_pdf;
 };
 
+/**
+ * struct apple_cio - Apple Converged I/O host router complex
+ * @dev: ACIO device
+ * @hw: SoC-specific ACIO capabilities
+ * @np: ACIO device tree node
+ * @rtk: RTKit instance for the ACIO co-processor
+ * @rc_base: ACIO root controller registers
+ * @rc_res: ACIO root controller MMIO resource
+ * @rc_tunable: Tunable sequence for the ACIO root controller
+ * @sram_res: ACIO co-processor SRAM resource
+ * @sram_base: ACIO co-processor SRAM
+ * @dp_in0: Optional DP IN 0 clock control window
+ * @reset: ACIO reset controller
+ * @pd_list: Power domains used by the ACIO complex
+ * @lock: Serializes cable transitions and ACIO power changes
+ * @current_cable_info: Cable information currently programmed into ACIO
+ * @target_cable_info: Cable information requested by the Type-C PD driver
+ * @nhi_boot_completion: Signals completion of the NHI bringup
+ * @nhi_boot_status: Status returned by the NHI bringup
+ * @tbt_switch: USB4/Thunderbolt switch triggered by the Type-C PD driver
+ */
 struct apple_cio {
 	struct device *dev;
 	const struct apple_cio_hw *hw;
@@ -183,6 +187,7 @@ struct apple_cio {
 
 	struct resource *sram_res;
 	void __iomem *sram_base;
+	void __iomem *dp_in0;
 
 	struct reset_control *reset;
 
@@ -206,6 +211,7 @@ struct apple_cio {
  * @acio: Parent ACIO complex
  * @tb: USB4 domain and software connection manager
  * @nhi: NHI struct
+ * @dp_source: Preparation state of the experimental host DP input
  * @nhi_base: NHI registers
  * @pdf_base: PDF (Protocol Defined Field) configuration registers
  * @tx_irqs: Transmit ring interrupts indexed by HopID
@@ -223,6 +229,7 @@ struct apple_nhi {
 
 	struct tb *tb;
 	struct tb_nhi nhi;
+	struct apple_dp_source dp_source;
 
 	void __iomem *nhi_base;
 	void __iomem *pdf_base;
@@ -474,7 +481,79 @@ static void apple_nhi_ring_configure(struct tb_ring *ring, u32 flags, u32 e2e_fl
 	writel(flags | e2e_flags, options);
 }
 
+#if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
+static bool dp_tunnel;
+module_param(dp_tunnel, bool, 0444);
+MODULE_PARM_DESC(dp_tunnel, "Enable experimental USB4 DP tunneling on the j614c front-left port");
+
+static void apple_dp_input_init(struct platform_device *pdev, struct apple_cio *acio)
+{
+	struct resource *res;
+	void __iomem *input;
+
+	/* Only this machine has a tested clock sequence. */
+	if (!dp_tunnel || !of_machine_is_compatible("apple,j614c") ||
+	    !of_device_is_compatible(acio->np, "apple,t6041-usb4-acio"))
+		return;
+
+	/* Older trees lack this resource. Keep USB4 usable in either case. */
+	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "dp-in0");
+	if (!res)
+		return;
+	if (resource_size(res) != 16 || !IS_ALIGNED(res->start, sizeof(u32))) {
+		dev_warn(acio->dev, "Invalid DP input resource\n");
+		return;
+	}
+
+	input = devm_ioremap_resource(acio->dev, res);
+	if (!IS_ERR(input))
+		acio->dp_in0 = input;
+}
+
+static bool apple_dp_host(const struct apple_nhi *anhi)
+{
+	return anhi->acio->dp_in0 &&
+	       of_device_is_compatible(anhi->np, "apple,t6041-usb4-nhi");
+}
+
+static int apple_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie);
+static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
+				   struct tb_dp_source_route *route);
+
+static unsigned int apple_dp_preferred_min_rate(struct tb_nhi *nhi, u8 port)
+{
+	if (port != 5 || !apple_dp_host(nhi_to_anhi(nhi)))
+		return 0;
+
+	return 5400;
+}
+
+static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool active)
+{
+	struct device_node *connector __free(device_node) = NULL;
+	struct apple_nhi *anhi = nhi_to_anhi(nhi);
+
+	/* Only the first DP input has a validated clock sequence. */
+	if (port != 5 || !apple_dp_host(anhi))
+		return;
+
+	apple_dp_source_change(&anhi->dp_source, cookie, active);
+	if (!active)
+		return;
+
+	connector = apple_cio4_dp_get_connector(anhi->acio->np);
+	if (connector)
+		tb_dp_source_offer(of_fwnode_handle(connector), 0, cookie);
+}
+#endif
+
 static const struct tb_nhi_ops apple_nhi_ops = {
+#if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
+	.dp_preferred_min_rate = apple_dp_preferred_min_rate,
+	.dp_source = apple_dp_source_notify,
+	.dp_prepare = apple_dp_source_prepare,
+	.dp_validate = apple_dp_source_validate,
+#endif
 	.request_ring_irq = apple_nhi_request_irq,
 	.release_ring_irq = apple_nhi_release_irq,
 	.ring_interrupt_active = apple_nhi_ring_interrupt_active,
@@ -694,6 +773,152 @@ static const struct of_device_id apple_nhi_match[] = {
 	{},
 };
 MODULE_DEVICE_TABLE(of, apple_nhi_match);
+
+#if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
+static int apple_dp_port(struct tb_port *port)
+{
+	u32 val, mask = ADP_DP_CS_0_AE | ADP_DP_CS_0_VE;
+	int ret;
+
+	if (port->cap_adap <= 0)
+		return -ENODEV;
+	ret = tb_port_read(port, &val, TB_CFG_PORT, port->cap_adap + ADP_DP_CS_0, 1);
+	if (ret)
+		return ret;
+	if ((val & mask) != mask || FIELD_GET(ADP_DP_CS_0_VIDEO_HOPID_MASK, val) != 9)
+		return -ENOLINK;
+	return 0;
+}
+
+/* Both initial preparation and the pre-HPD check need live adapters. */
+static int apple_dp_read_link(struct apple_nhi *anhi, struct apple_dp_limits *limits,
+			      u32 *common)
+{
+	struct dev_pm_domain_list *pds = anhi->acio->pd_list;
+	struct tb_switch *root = anhi->tb->root_switch;
+	struct tb_port *in, *out;
+	u32 caps[2];
+	int ret, i;
+
+	lockdep_assert_held(&anhi->tb->lock);
+	/* Port 5 is physically wired to DP IN 0 on this controller. */
+	if (!apple_dp_host(anhi) || !root ||
+	    root->is_unplugged || root->config.max_port_number < 5)
+		return -ENODEV;
+
+	if (!pds || pds->num_pds != 4)
+		return -EHOSTDOWN;
+	for (i = 0; i < pds->num_pds; i++)
+		if (!pds->pd_links[i] || !pm_runtime_active(pds->pd_devs[i]))
+			return -EHOSTDOWN;
+
+	in = &root->ports[5];
+	out = tb_dp_tunnel_output(anhi->tb, in);
+	if (!out)
+		return -ENODEV;
+	ret = apple_dp_port(out);
+	if (ret)
+		return ret;
+	ret = apple_dp_port(in);
+	if (ret)
+		return ret;
+
+	/* Read the adjacent local and remote capabilities in one request. */
+	ret = tb_port_read(in, caps, TB_CFG_PORT, in->cap_adap + DP_LOCAL_CAP, ARRAY_SIZE(caps));
+	if (ret)
+		return ret;
+	ret = apple_dp_decode_limits(caps[0], caps[1], limits);
+	if (ret)
+		return ret;
+	return tb_port_read(in, common, TB_CFG_PORT, in->cap_adap + DP_COMMON_CAP, 1);
+}
+
+static int apple_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie)
+{
+	struct apple_nhi *anhi = nhi_to_anhi(nhi);
+	struct apple_dp_source *source = &anhi->dp_source;
+	struct apple_dp_limits limits;
+	u32 common;
+	int ret;
+
+	if (port != 5 || !cookie || source->cookie != cookie)
+		return -ESTALE;
+	if (!source->armed || !source->consumed)
+		return -EAGAIN;
+
+	ret = apple_dp_read_link(anhi, &limits, &common);
+	if (ret)
+		return ret;
+	if (common & DP_COMMON_CAP_DPRX_DONE)
+		return -EALREADY;
+
+	/* The receiver may still reduce these limits after HPD. */
+	return apple_dp_source_matches(source, limits) ? 0 : -ENOLINK;
+}
+
+static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step, u64 cookie)
+{
+	struct apple_dp_source *source = &anhi->dp_source;
+	struct apple_dp_limits limits;
+	u32 common;
+	int ret;
+
+	ret = apple_dp_read_link(anhi, &limits, &common);
+	if (ret)
+		return ret;
+	if (common & DP_COMMON_CAP_DPRX_DONE)
+		return -EALREADY;
+
+	if (step == APPLE_DP_ARM)
+		ret = apple_dp_source_begin(source, cookie, limits);
+	else if (step == APPLE_DP_CLOCK)
+		ret = apple_dp_source_clock(source, cookie, limits);
+	else
+		return -EINVAL;
+	if (ret)
+		return ret;
+
+	ret = apple_cio4_dp_prepare(anhi->acio->np, anhi->acio->dp_in0, step,
+				    limits.rate == 8100);
+	if (ret && step == APPLE_DP_ARM)
+		source->consumed = true;
+	return ret;
+}
+
+static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
+				   struct tb_dp_source_route *route)
+{
+	struct apple_nhi *anhi = nhi_to_anhi(nhi);
+	struct device_node *connector __free(device_node) = NULL;
+	int ret;
+
+	lockdep_assert_held(&anhi->tb->lock);
+	if (port != 5 || !apple_dp_host(anhi))
+		return -EOPNOTSUPP;
+	if (anhi->dp_source.cookie != cookie)
+		return -ESTALE;
+
+	connector = apple_cio4_dp_get_connector(anhi->acio->np);
+	if (!connector)
+		return -ENODEV;
+
+	ret = apple_dp_link(anhi, APPLE_DP_ARM, cookie);
+	if (ret)
+		return ret;
+
+	/* Recheck the route, power, both adapters and limits before clocking. */
+	ret = apple_dp_link(anhi, APPLE_DP_CLOCK, cookie);
+	if (ret)
+		return ret;
+
+	/* Only the first input (adapter 5) is supported by this PHY path. */
+	route->connector = of_fwnode_handle(no_free_ptr(connector));
+	route->input = 0;
+	route->max_rate = anhi->dp_source.limits.rate;
+	route->max_lanes = anhi->dp_source.limits.lanes;
+	return 0;
+}
+#endif
 
 static struct platform_driver apple_nhi_driver = {
 	.driver = {
@@ -1024,6 +1249,10 @@ static int apple_cio_probe(struct platform_device *pdev)
 		devm_apple_tunable_parse(dev, acio->np, "apple,tunable-rc", acio->rc_res);
 	if (IS_ERR(acio->rc_tunable))
 		return dev_err_probe(dev, PTR_ERR(acio->rc_tunable), "Unable to load rc tunable\n");
+
+#if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
+	apple_dp_input_init(pdev, acio);
+#endif
 
 	acio->reset = devm_reset_control_get_exclusive(dev, NULL);
 	if (IS_ERR(acio->reset))
