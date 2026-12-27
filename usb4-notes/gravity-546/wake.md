@@ -28,12 +28,29 @@ DP OUT resource for 2.71–2.78 s. There was no corresponding DP OUT
 loss after any of the shorter sleeps. A retained transport alone
 does not guarantee that the desktop restored a working display.
 
-The durations are estimates of time excluded from Linux monotonic time.
-The other intervals use differences between kernel message source
-timestamps. The comparison uses one display, different builds and
-several recovery policies. It cannot identify a timeout, the component
-responsible, or a universal sleep threshold. Do not add a delay or a
-display quirk based on these observations.
+The first logged interface close followed power-on by 2.75–3.50 ms
+in all eleven system wakes. The shorter wakes reported a plug
+80.03–80.31 ms after that close. The longer wakes reported a
+preparation failure 561.73–570.54 ms after it. In every failure the
+pipeline then reported a power-down **3.77–4.69 ms before Linux chose
+the old timing**. Changing that choice cannot prevent this earlier
+failure. The last two function traces include rate and lane requests
+during preparation. Request entry alone does not show which settings
+the transmitter accepted.
+
+In one long wake the replacement source appeared before the old
+display claim was released. It waited about 637 ms for the old claim
+to be released. The new HPD request preceded the last mode entry by 2.24 s.
+These intervals use function trace timestamps. The total from router
+thaw to the last mode entry was 6.74 s. No measurement here dates
+the first visible frame.
+
+System sleep duration is estimated from time excluded by the monotonic
+clock. The table and the preparation intervals use kernel message
+source timestamps. The comparison uses one display, different builds
+and several recovery policies. It cannot identify a timeout, the
+component responsible, or a universal sleep threshold. Do not infer
+a delay or a display quirk from these observations.
 
 ## What the driver can do
 
@@ -78,9 +95,45 @@ separate from the published test count. They establish a software
 failure mode. We have no evidence of these replacements during the
 physical wake failures.
 
+## Retraining, probing and the first modeset
+
+A connection can stay up while its capacity changes. A link with
+fewer lanes or a lower rate can stop carrying the current stream.
+Use the completed rate and lane pair. Treat a pair being changed as
+provisional. If the active stream no longer fits, invalidate it and
+ask DRM to recover. Leave selection of a new mode to userspace.
+
+Conversely, probing while capacity is missing can leave the connector
+with an empty mode list. Record the lowest requirement of the filtered
+modes for each lane count. Notify the desktop when a mode becomes
+possible. The test at 1366 pixels and 143.110 MHz illustrates why
+lane count matters. RGB10 fits one HBR2 lane. With the same payload
+on two HBR lanes the extra line padding takes it over the limit.
+An RGB8 choice fits both.
+
+When DRM drops a saved active mode to keep the panel available, no
+external mode command runs. After resume, compare the saved claim to
+the current watched source and check that the output is still connected
+and unassigned. Request a probe under those conditions. A blanked
+output, a different owner or an already restored mode needs no such
+notification. A probe or an early HPD high can precede the first
+actual command. Keep the last-HPD check through that command.
+
+Additional guest tests reproduced lost notifications after dropping
+a saved mode and frame submission after a final low. The corrected
+driver passed 16 saved-state cases, nine deferred modesets and seven
+early-high cases. The latter two groups used simulated controller
+responses. The saved-state and deferred cases substituted an owner
+for the USB4 source. The tests exercise Linux callback ordering.
+They cannot identify the cause of the physical link failure.
+
 ## Next comparison
 
 The longest matching display-only control lasted under 11 seconds.
+Only one captured a completed change to zero rate and zero lanes.
+It did so about 10.09 s after disable, leaving roughly half a second
+before re-enable. Measure inactivity from the completed change.
+
 A long display-only blank with the host awake would help distinguish
 display inactivity from a system sleep effect. Preserve the mode,
 monitor, cable and USB4 route. Correlate display power, transmitter

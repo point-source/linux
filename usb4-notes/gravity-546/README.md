@@ -34,11 +34,16 @@ changes are already included here.
    It can drop an unusable external mode from a saved atomic state
    while restoring the panel. After a modeset it checks that the
    requested timing and color still exist and fit the accepted link.
+6. A completed link change can invalidate a running stream. DRM marks
+   the assigned link bad and requests a new mode. A probe that ran
+   too soon gets another chance when a filtered mode fits. On resume,
+   a retained output whose saved mode was dropped gets a fresh probe
+   even if the hotplug level never changed.
 
 ## Reproduce the guest run
 
 Use a native arm64 Linux build host with a full local copy of this
-branch. The script uses Bash, Git, GNU Make and binutils, Clang, the
+branch. The script uses Bash, awk, Git, GNU Make and binutils, Clang, the
 kernel Rust and bindgen prerequisites, GNU tar, GNU coreutils and QEMU
 for AArch64. Tested with Clang 22, Rust 1.100 and QEMU 10.2. Reserve
 about 5 GiB of scratch space for the source, objects and logs.
@@ -49,14 +54,14 @@ From the repository root as an ordinary user, run
 bash usb4-notes/gravity-546/test-guest.sh
 ```
 
-The script exports the tree at commit 614cd11cf8b2 to a fresh directory
+The script exports the tree at commit f4e7994f5a8b to a fresh directory
 and keeps the directory for inspection. The command prints its location.
 `JOBS` controls parallelism and `TMPDIR` chooses scratch storage. The
 guest has no disks, network or device passthrough. It uses KASAN and
 lockdep. The default page size is 4 KiB. Set `GUEST_PAGE_KB=16` to
-repeat the test with 16 KiB pages. The tool checks all eight suites and
-a clean guest exit. It never installs a kernel or changes the host boot
-configuration.
+repeat the test with 16 KiB pages. The tool checks individual cases,
+all eight suite summaries and a clean guest exit. It leaves the host boot
+configuration untouched.
 
 | Suite | Cases | Main coverage |
 | --- | ---: | --- |
@@ -66,11 +71,11 @@ configuration.
 | DCP scanout | 9 | Layer replacement and buffer retirement |
 | DCP vblank | 14 | Event ownership, late callbacks and skipped frames |
 | DCP Type-C | 2 | Lane assignment and shared engines |
-| DCP color | 5 | Payload choice, link encodings and HDR metadata |
-| DCP resume | 45 | Restore, table changes, withdrawal and teardown |
+| DCP color | 6 | Payload choice, link encodings and HDR metadata |
+| DCP resume | 55 | Restore, retraining, probing, withdrawal and teardown |
 
-All 140 cases passed in clean 4 KiB and 16 KiB builds. Separate builds
-passed 95 cases with system sleep disabled and 82 with USB4 disabled.
+All 151 cases passed in clean 4 KiB and 16 KiB builds. Separate builds
+passed 96 cases with system sleep disabled and 93 with USB4 disabled.
 Runtime power management remained enabled. The 16 KiB configurations
 linked with Apple DRM built in and USB4 either built in or modular.
 GCC also compiled the changed drivers and board tree with a Gravity
