@@ -17,7 +17,7 @@ cannot answer this question.
 | --- | ---: | ---: | --- |
 | Display-only blank, 0.46–10.68 s | 4 | 9.5–82.4 ms | Up |
 | System sleep, 8.67–81.52 s | 4 | 83.9–84.8 ms | Up |
-| System sleep, 136.67 s or longer | 7 | 574.1–582.0 ms | Down |
+| System sleep, 136.67 s or longer | 8 | 574.1–582.0 ms | Down |
 
 Three software revisions appear on both sides of the sleep split.
 Every longer sleep in this sample had a link preparation failure
@@ -29,12 +29,12 @@ loss after any of the shorter sleeps. A retained transport alone
 does not guarantee that the desktop restored a working display.
 
 The first logged interface close followed power-on by 2.75–3.50 ms
-in all eleven system wakes. The shorter wakes reported a plug
+in all twelve system wakes. The shorter wakes reported a plug
 80.03–80.31 ms after that close. The longer wakes reported a
 preparation failure 561.73–570.54 ms after it. In every failure the
-pipeline then reported a power-down **3.77–4.69 ms before Linux chose
+pipeline then reported a power-down **3.77–4.71 ms before Linux chose
 the old timing**. Changing that choice cannot prevent this earlier
-failure. The last two function traces include rate and lane requests
+failure. Two earlier function traces include rate and lane requests
 during preparation. Request entry alone does not show which settings
 the transmitter accepted.
 
@@ -51,6 +51,43 @@ source timestamps. The comparison uses one display, different builds
 and several recovery policies. It cannot identify a timeout, the
 component responsible, or a universal sleep threshold. Do not infer
 a delay or a display quirk from these observations.
+
+## When a replacement needs a new offer
+
+Two long sleeps on one private build show why it helps to separate
+the first link failure from the recovery path. Both used the same
+direct connection. These times are in milliseconds after Linux logged
+the end of suspend. They use a different origin from the router trace.
+
+| Event | First wake | Later wake |
+| --- | ---: | ---: |
+| Display power-on entry | 175.2 | 85.1 |
+| Link preparation error | 740.5 | 650.9 |
+| Selection of the previous mode | 749.3 | 661.8 |
+| DP OUT lost | 887.5 | 787.3 |
+| DP OUT available | 3663.3 | 3556.7 |
+| New display request completed | 4308.6 | — |
+| HPD high request completed | 4310.6 | — |
+| Receiver capabilities | 4838.7 | — |
+| Next mode selection | 6551.2 | — |
+
+During the first wake a temporary policy allowed the host to offer a
+new input to the display driver. The later wake occurred outside that
+window. No corresponding request appeared in the Linux log. The host
+had recorded a new source but the display controller had no claim.
+The panel was active and the external output unassigned. The private
+receiver worker can switch to a single check per invocation without
+logging each timeout. Silence cannot establish receiver readiness.
+
+This series offers each new activation on the supported route when
+explicitly enabled. A separate guest test used a simulated host and
+the Linux source registry. Three successive activations prepared
+three sources, including when the consumer registered late each time.
+Withholding the last offer left two prepared sources. A failed or
+omitted middle attempt still allowed the next activation. Each
+prepared source saw a single loss and stale IDs were rejected. These
+tests cover delivery and ownership. They do not exercise the physical
+clock or the receiver.
 
 ## What the driver can do
 
@@ -127,12 +164,35 @@ responses. The saved-state and deferred cases substituted an owner
 for the USB4 source. The tests exercise Linux callback ordering.
 They cannot identify the cause of the physical link failure.
 
+## Power-on errors during an atomic commit
+
+A synchronous commit may hold the DRM connection mutex when the
+controller returns a power-on error. Calling the link status setter
+there tries to take that mutex again. Pass the failure up to the CRTC,
+skip mode and frame commands, and finish the pending flip through the
+vblank fallback. Let the hotplug worker report the broken link.
+A later modeset needs to retry power even if the CRTC stayed active.
+
+Guest tests substituted controller responses at the transport
+boundary. A test hook counted the direct setter with the mutex held
+and intercepted it before lock acquisition. Continuing the old path
+then exposed mode and frame commands after a power error. Five of
+seven cases failed. All seven passed after the change, including
+the retry. Separate runs exercised a native output and nonblocking
+commits. Neither physical wake above logged this power-on error.
+The earlier link preparation error is a separate condition.
+
 ## Next comparison
 
 The longest matching display-only control lasted under 11 seconds.
 Only one captured a completed change to zero rate and zero lanes.
-It did so about 10.09 s after disable, leaving roughly half a second
-before re-enable. Measure inactivity from the completed change.
+That happened 10.090 s after disable, leaving only 0.592 s before
+re-enable. The Linux handler accepted the HBR3 rate 8.90 ms after
+re-enable. Change completion followed at 19.35 ms, the final four-lane
+response at 21.53 ms and timing selection at 82.36 ms. The completion
+callback alone would have missed the last lane update. Measure idle
+time from the completed zero pair and check both responses on return.
+A successful host handler cannot prove what reached the display.
 
 A long display-only blank with the host awake would help distinguish
 display inactivity from a system sleep effect. Preserve the mode,

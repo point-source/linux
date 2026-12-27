@@ -54,7 +54,7 @@ From the repository root as an ordinary user, run
 bash usb4-notes/gravity-546/test-guest.sh
 ```
 
-The script exports the tree at commit f4e7994f5a8b to a fresh directory
+The script exports the tree at commit 6588978275b2 to a fresh directory
 and keeps the directory for inspection. The command prints its location.
 `JOBS` controls parallelism and `TMPDIR` chooses scratch storage. The
 guest has no disks, network or device passthrough. It uses KASAN and
@@ -72,10 +72,10 @@ configuration untouched.
 | DCP vblank | 14 | Event ownership, late callbacks and skipped frames |
 | DCP Type-C | 2 | Lane assignment and shared engines |
 | DCP color | 6 | Payload choice, link encodings and HDR metadata |
-| DCP resume | 55 | Restore, retraining, probing, withdrawal and teardown |
+| DCP resume | 56 | Restore, retraining, probing, withdrawal and teardown |
 
-All 151 cases passed in clean 4 KiB and 16 KiB builds. Separate builds
-passed 96 cases with system sleep disabled and 93 with USB4 disabled.
+All 152 cases passed in clean 4 KiB and 16 KiB builds. Separate builds
+passed 96 cases with system sleep disabled and 94 with USB4 disabled.
 Runtime power management remained enabled. The 16 KiB configurations
 linked with Apple DRM built in and USB4 either built in or modular.
 GCC also compiled the changed drivers and board tree with a Gravity
@@ -95,9 +95,11 @@ A previous, private Linux build drove a direct 5120 × 2160 display at
 71.998 Hz with a native three-block EDID, four HBR3 lanes and uncompressed
 10-bit RGB PQ. One observed system wake lost the remote DP output and
 recovered the desktop by replacing the source and display claim on the
-same router. The final modeset was about 6.74 s after router thaw. The
-reason for the original path loss remains unknown. That build used a
-different offer policy and receiver timeout. See the [wake comparison](wake.md)
+same router. The final mode request came about 6.74 s after router
+thaw. On a later wake outside the temporary offer window, a new source
+appeared without a display claim. That build used a different offer
+policy and receiver timeout. The cause of the initial link failure
+remains unknown. See the [wake comparison](wake.md)
 for the initial link failure, the recovery path and remaining tests.
 
 This tree has only run in virtual machines. Physical validation still
