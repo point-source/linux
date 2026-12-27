@@ -80,12 +80,6 @@ struct dcp_mem_descriptor {
 	u64 reg;
 };
 
-struct dcp_fb_reference {
-	struct list_head head;
-	struct drm_framebuffer *fb;
-	u32 swap_id;
-};
-
 #define MAX_NOTCH_HEIGHT 160
 
 struct dcp_brightness {
@@ -188,8 +182,6 @@ struct apple_dcp {
 	/* Active chunked transfer. There can only be one at a time. */
 	struct dcp_chunks chunks;
 
-	/* swap id of the last completed swap */
-	u32 last_swap_id;
 
 	/* Neo mode changes wait for the clear-frame callback to be ACKed. */
 	wait_queue_head_t swap_ack_wait;
@@ -244,10 +236,13 @@ struct apple_dcp {
 
 	unsigned notch_height;
 
-	/* List of referenced drm_framebuffers which can be unreferenced
-	 * on the next successfully completed swap.
-	 */
-	struct list_head swapped_out_fbs;
+	/* Scanout is per surface. A flush may update just one overlay. */
+	spinlock_t fb_lock;
+	struct drm_framebuffer *scanout[DCP_MAX_PLANES];
+	struct dcp_swap *staged;
+	struct dcp_swap *submitting;
+	struct list_head pending_swaps;
+	struct list_head retired_swaps;
 
 	struct dcp_brightness brightness;
 	/* Workqueue for updating the initial brightness */
@@ -339,7 +334,7 @@ struct apple_dcp {
 };
 
 void dcp_drm_crtc_page_flip(struct apple_dcp *dcp, ktime_t present,
-			    bool from_hw_ts);
+			    bool from_hw_ts, u64 event_seq);
 
 int dcp_backlight_register(struct apple_dcp *dcp);
 int dcp_backlight_update(struct apple_dcp *dcp);

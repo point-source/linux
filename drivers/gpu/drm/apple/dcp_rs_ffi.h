@@ -242,8 +242,7 @@ void dcp_host_on_swap_complete(void *dcp, u32 swap_id, bool is_v26_6,
 			       u8 opaque0, u64 opaque_ts, const u64 *timestamps,
 			       bool check_neo_blank);
 void dcp_host_on_swap_submitted(void *dcp, u32 ret_status, bool is_clear);
-void dcp_host_schedule_vblank(void *dcp);
-void dcp_host_crtc_vblank(void *dcp);
+void dcp_host_skip_swap(void *dcp, bool defer);
 void dcp_host_set_crashed(void *dcp);
 void dcp_host_set_mode_flags(void *dcp, s32 during_modeset, s32 valid_mode,
 			     s32 vrr_active, bool clear_present_ticks,
@@ -252,7 +251,7 @@ void dcp_host_set_modeset_blank(void *dcp, u32 swap_id, bool valid);
 void dcp_host_trace_push(void *dcp, const char *tag, const char *name, u32 ctx,
 			 u16 offset, u8 depth);
 void dcp_host_trace_cb(void *dcp, int tag, const char *name);
-void dcp_host_trace_swap_submit(void *dcp, u32 swap_id);
+void dcp_host_on_swap_start(void *dcp, u32 swap_id);
 void dcp_host_trace_swap_intent(void *dcp, u32 swap_id, u32 w, u32 h);
 void dcp_host_trace_abort_swap(void *dcp, u32 swap_id);
 void dcp_host_log_rpc_err(void *dcp, u32 kind, u32 ctx, s32 tag, u32 a, u32 b);

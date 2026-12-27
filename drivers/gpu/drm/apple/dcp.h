@@ -15,9 +15,15 @@
 #include "dcp-internal.h"
 #include "parser.h"
 
+#if IS_ENABLED(CONFIG_KUNIT)
+void apple_crtc_atomic_begin(struct drm_crtc *crtc, struct drm_atomic_commit *commit);
+#endif
+
 struct apple_crtc {
 	struct drm_crtc base;
+	/* The event, its reference and its sequence are protected by event_lock. */
 	struct drm_pending_vblank_event *event;
+	u64 event_seq;
 	/* Whether @event holds a vblank reference. */
 	bool event_vblank_ref;
 	bool vsync_disabled;
@@ -73,6 +79,8 @@ void dcp_flush(struct drm_crtc *crtc, struct drm_atomic_commit *commit);
 bool dcp_is_initialized(struct platform_device *pdev);
 bool dcp_is_unhealthy(struct platform_device *pdev);
 void apple_crtc_vblank(struct apple_crtc *apple);
+void dcp_send_event_locked(struct apple_crtc *crtc, bool defer);
+void dcp_complete_swap(struct apple_crtc *crtc, u64 event_seq, bool defer);
 void dcp_drm_crtc_vblank(struct apple_crtc *crtc);
 void dcp_drm_crtc_vblank_next(struct apple_crtc *crtc);
 

@@ -93,50 +93,58 @@ module_param(unstable_edid, bool, 0644);
 MODULE_PARM_DESC(unstable_edid, "Enable unstable EDID retrival support");
 
 /* Send the pending event now, with the last vblank's count and time. */
-void dcp_drm_crtc_vblank(struct apple_crtc *crtc)
+/* Keep event selection and transfer in one critical section. */
+void dcp_send_event_locked(struct apple_crtc *crtc, bool defer)
 {
-	unsigned long flags;
-	bool put = false;
+	lockdep_assert_held(&crtc->base.dev->event_lock);
 
-	if (!crtc)
+	if (!crtc->event)
 		return;
 
-	spin_lock_irqsave(&crtc->base.dev->event_lock, flags);
-	if (crtc->event) {
+	if (defer && crtc->event_vblank_ref) {
+		/* The armed event takes over our vblank reference. */
+		drm_crtc_arm_vblank_event(&crtc->base, crtc->event);
+	} else {
 		drm_crtc_send_vblank_event(&crtc->base, crtc->event);
-		crtc->event = NULL;
-		put = crtc->event_vblank_ref;
-		crtc->event_vblank_ref = false;
+		if (crtc->event_vblank_ref)
+			drm_crtc_vblank_put(&crtc->base);
 	}
-	spin_unlock_irqrestore(&crtc->base.dev->event_lock, flags);
-
-	if (put)
-		drm_crtc_vblank_put(&crtc->base);
+	crtc->event = NULL;
+	crtc->event_vblank_ref = false;
 }
 
-/* Send the pending event at the next vblank, for a commit without a swap. */
-void dcp_drm_crtc_vblank_next(struct apple_crtc *crtc)
+void dcp_drm_crtc_vblank(struct apple_crtc *crtc)
 {
-	unsigned long flags;
-
 	if (!crtc)
 		return;
 
-	spin_lock_irqsave(&crtc->base.dev->event_lock, flags);
-	if (crtc->event) {
-		if (crtc->event_vblank_ref)
-			drm_crtc_arm_vblank_event(&crtc->base, crtc->event);
-		else
-			drm_crtc_send_vblank_event(&crtc->base, crtc->event);
-		crtc->event = NULL;
-		crtc->event_vblank_ref = false;
-	}
-	spin_unlock_irqrestore(&crtc->base.dev->event_lock, flags);
+	guard(spinlock_irqsave)(&crtc->base.dev->event_lock);
+	dcp_send_event_locked(crtc, false);
+}
+
+void dcp_drm_crtc_vblank_next(struct apple_crtc *crtc)
+{
+	if (!crtc)
+		return;
+
+	guard(spinlock_irqsave)(&crtc->base.dev->event_lock);
+	dcp_send_event_locked(crtc, true);
+}
+
+/* A late callback must not retire an event queued after a disconnect. */
+void dcp_complete_swap(struct apple_crtc *crtc, u64 event_seq, bool defer)
+{
+	if (!crtc || !event_seq)
+		return;
+
+	guard(spinlock_irqsave)(&crtc->base.dev->event_lock);
+	if (crtc->event_seq == event_seq)
+		dcp_send_event_locked(crtc, defer);
 }
 
 /* A swap completed: update the vblank grid and retire the flip event. */
 void dcp_drm_crtc_page_flip(struct apple_dcp *dcp, ktime_t present,
-			    bool from_hw_ts)
+			    bool from_hw_ts, u64 event_seq)
 {
 	struct apple_crtc *crtc = dcp->crtc;
 
@@ -145,7 +153,7 @@ void dcp_drm_crtc_page_flip(struct apple_dcp *dcp, ktime_t present,
 
 	apple_crtc_vblank_completion(crtc, present, from_hw_ts);
 	drm_crtc_handle_vblank(&crtc->base);
-	dcp_drm_crtc_vblank(crtc);
+	dcp_complete_swap(crtc, event_seq, false);
 }
 
 void dcp_set_dimensions(struct apple_dcp *dcp)
@@ -2484,8 +2492,9 @@ static int dcp_comp_bind(struct device *dev, struct device *main, void *data)
 	// TDOD: mem_desc IDs start at 1, for simplicity just skip '0' entry
 	set_bit(0, dcp->memdesc_map);
 
-	dcp->swapped_out_fbs =
-		(struct list_head)LIST_HEAD_INIT(dcp->swapped_out_fbs);
+	spin_lock_init(&dcp->fb_lock);
+	INIT_LIST_HEAD(&dcp->pending_swaps);
+	INIT_LIST_HEAD(&dcp->retired_swaps);
 
 	cpu_ctrl =
 		readl_relaxed(dcp->coproc_reg + APPLE_DCP_COPROC_CPU_CONTROL);

@@ -7,6 +7,8 @@
  * Copyright (C) 2014 Endless Mobile
  */
 
+#include <kunit/visibility.h>
+
 #include <linux/aperture.h>
 #include <linux/component.h>
 #include <linux/delay.h>
@@ -336,25 +338,27 @@ static void apple_crtc_atomic_disable(struct drm_crtc *crtc,
 	}
 }
 
-static void apple_crtc_atomic_begin(struct drm_crtc *crtc,
-				    struct drm_atomic_commit *commit)
+VISIBLE_IF_KUNIT void apple_crtc_atomic_begin(struct drm_crtc *crtc,
+					     struct drm_atomic_commit *commit)
 {
 	struct apple_crtc *apple_crtc = to_apple_crtc(crtc);
-	unsigned long flags;
+	bool vblank_ref;
 
-	if (crtc->state->event) {
-		if (WARN_ON(apple_crtc->event))
-			dcp_drm_crtc_vblank(apple_crtc);
+	if (!crtc->state->event)
+		return;
 
-		/* Keep vblanks counting until the event is sent. */
-		bool vblank_ref = drm_crtc_vblank_get(crtc) == 0;
+	vblank_ref = drm_crtc_vblank_get(crtc) == 0;
+	guard(spinlock_irqsave)(&crtc->dev->event_lock);
+	if (WARN_ON(apple_crtc->event))
+		dcp_send_event_locked(apple_crtc, false);
 
-		spin_lock_irqsave(&crtc->dev->event_lock, flags);
-		apple_crtc->event = crtc->state->event;
-		apple_crtc->event_vblank_ref = vblank_ref;
-		spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
-		crtc->state->event = NULL;
-	}
+	/* Zero denotes a callback without a matching atomic flush. */
+	apple_crtc->event_seq++;
+	if (!apple_crtc->event_seq)
+		apple_crtc->event_seq++;
+	apple_crtc->event = crtc->state->event;
+	apple_crtc->event_vblank_ref = vblank_ref;
+	crtc->state->event = NULL;
 }
 
 static void apple_crtc_cleanup(struct drm_crtc *crtc)
