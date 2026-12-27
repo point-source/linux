@@ -512,7 +512,7 @@ u8 dcp_host_prop_start(void *dcp_ptr, u32 len)
 		dev_warn(dcp->dev, "ignoring spurious transfer start\n");
 		return 0;
 	}
-	/* Pair with dptx_set_tunnel_port() before parsing any modes. */
+	/* Pair with dcp_tunnel_reset_modes() before parsing any modes. */
 	dcp->chunks.tunnel_generation = smp_load_acquire(&dcp->tunnel_generation);
 	dcp->chunks.length = len;
 	dcp->chunks.data = devm_kzalloc(dcp->dev, len, GFP_KERNEL);
@@ -793,6 +793,29 @@ static bool dcp_set_connected(struct apple_dcp *dcp, bool connected)
 }
 
 /*
+ * A port can be reused by a different sink. Retire the whole table,
+ * including any transfer that started under the previous owner.
+ * Even a request withdrawn before HPD can have delivered properties
+ * while the port was still NULL.
+ */
+void dcp_tunnel_reset_modes(struct apple_dcp *dcp, struct dptx_port *port)
+{
+	lockdep_assert_held(&dcp->hpd_mutex);
+
+	guard(mutex)(&dcp->modes_lock);
+	WRITE_ONCE(dcp->nr_modes, 0);
+	kfree(dcp->modes);
+	dcp->modes = NULL;
+	WRITE_ONCE(dcp->sink_hdr10, false);
+	dcpavserv_disconnect(&dcp->dcpavserv);
+	WRITE_ONCE(dcp->width_mm, 0);
+	WRITE_ONCE(dcp->height_mm, 0);
+	WRITE_ONCE(dcp->tunnel_port, port);
+	/* Publish the port before dcp_host_prop_start() snapshots its generation. */
+	smp_store_release(&dcp->tunnel_generation, dcp->tunnel_generation + 1);
+}
+
+/*
  * A modeset can mask the only low callback. Once the watched source
  * has gone and withdrawal succeeded, no swap completion is guaranteed.
  * Leave the route to the normal worker after scanout stops.
@@ -802,6 +825,7 @@ void dcp_tunnel_disconnected(struct apple_dcp *dcp)
 	bool notify;
 
 	lockdep_assert_held(&dcp->hpd_mutex);
+	dcp_tunnel_reset_modes(dcp, NULL);
 	scoped_guard(spinlock_irqsave, &dcp->link_lock)
 		notify = dcp_set_connected(dcp, false);
 

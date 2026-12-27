@@ -52,30 +52,6 @@ static void dptx_set_tunnel_hpd(struct apple_dcp *dcp, bool on)
 		dcp_tunnel_link_changed(dcp);
 }
 
-/*
- * A port can be reused by a different sink. Retire the whole table,
- * including any transfer that started under the previous owner.
- */
-static void dptx_set_tunnel_port(struct apple_dcp *dcp, struct dptx_port *port)
-{
-	lockdep_assert_held(&dcp->hpd_mutex);
-
-	if (dcp->tunnel_port == port)
-		return;
-
-	guard(mutex)(&dcp->modes_lock);
-	WRITE_ONCE(dcp->nr_modes, 0);
-	kfree(dcp->modes);
-	dcp->modes = NULL;
-	WRITE_ONCE(dcp->sink_hdr10, false);
-	dcpavserv_disconnect(&dcp->dcpavserv);
-	WRITE_ONCE(dcp->width_mm, 0);
-	WRITE_ONCE(dcp->height_mm, 0);
-	WRITE_ONCE(dcp->tunnel_port, port);
-	/* Publish the port before dcp_host_prop_start() snapshots its generation. */
-	smp_store_release(&dcp->tunnel_generation, dcp->tunnel_generation + 1);
-}
-
 struct dptx_loss_watch {
 	struct work_struct work;
 	struct apple_dcp *dcp;
@@ -87,7 +63,6 @@ struct dptx_loss_watch {
 
 static int dptx_tunnel_hpd(struct apple_dcp *dcp, struct apple_epic_service *service, bool on)
 {
-	struct dptx_port *old = READ_ONCE(dcp->tunnel_port);
 	int ret;
 
 	lockdep_assert_held(&dcp->hpd_mutex);
@@ -98,12 +73,12 @@ static int dptx_tunnel_hpd(struct apple_dcp *dcp, struct apple_epic_service *ser
 
 	/* TimingElements may arrive before the HPD call returns. */
 	if (on)
-		dptx_set_tunnel_port(dcp, service->cookie);
+		dcp_tunnel_reset_modes(dcp, service->cookie);
 	ret = dptxport_set_hpd(service, on);
-	if (ret || !on) {
+	if (ret || !on)
 		dptxport_reset_link(service);
-		dptx_set_tunnel_port(dcp, ret ? old : NULL);
-	}
+	if (ret && on)
+		dcp_tunnel_reset_modes(dcp, NULL);
 	/* Even a failed assertion needs a confirmed low before reuse. */
 	dcp->tunnel_phase = on || ret ? DCP_TUNNEL_WITHDRAW : DCP_TUNNEL_DRAINING;
 	if (!ret && on)

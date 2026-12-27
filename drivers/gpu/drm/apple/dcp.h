@@ -151,6 +151,7 @@ void dptxep_resume_inputs(void);
 void dptxep_retry_pending_locked(void);
 void dptxep_unregister_inputs(struct drm_device *drm);
 void dptxep_tunnel_idle(struct apple_dcp *dcp);
+void dcp_tunnel_reset_modes(struct apple_dcp *dcp, struct dptx_port *port);
 void dcp_tunnel_disconnected(struct apple_dcp *dcp);
 void dptxep_fini_tunnel(struct apple_dcp *dcp);
 int dptxep_release_route(struct apple_dcp *dcp);

@@ -1173,9 +1173,11 @@ static void check_source_loss(struct kunit *test, bool during_modeset)
 	out->crtc.base.state->event = flip;
 	apple_crtc_atomic_begin(&out->crtc.base, NULL);
 
+	/* Replace the embedded fixture before the route frees its modes. */
+	dcp->modes = kmemdup(&out->mode, sizeof(out->mode), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, dcp->modes);
 	scoped_guard(mutex, &dcp->hpd_mutex) {
 		dcp->tunnel_hpd = DCP_TUNNEL_HPD_OFF;
-		dcp->tunnel_port = NULL;
 		dcp->tunnel_retiring = 1;
 		dcp_tunnel_disconnected(dcp);
 	}
@@ -1184,6 +1186,8 @@ static void check_source_loss(struct kunit *test, bool during_modeset)
 	KUNIT_EXPECT_FALSE(test, dcp->valid_mode);
 	KUNIT_EXPECT_FALSE(test, dcp->hdr10_active);
 	KUNIT_EXPECT_FALSE(test, dcp->sink_hdr10);
+	KUNIT_EXPECT_NULL(test, dcp->tunnel_port);
+	KUNIT_EXPECT_NULL(test, dcp->modes);
 	KUNIT_EXPECT_NULL(test, out->crtc.event);
 	dcp_drm_crtc_vblank(&out->crtc);
 	KUNIT_EXPECT_EQ(test, out->probes, 1);
@@ -1195,6 +1199,49 @@ static void check_source_loss(struct kunit *test, bool during_modeset)
 	KUNIT_EXPECT_EQ(test, out->probes, 1);
 	KUNIT_EXPECT_TRUE(test, out->crtc.base.state->active);
 	KUNIT_EXPECT_TRUE(test, display->panel->crtc.base.state->active);
+}
+
+static void dcp_withdraw_before_hpd(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct apple_dcp *dcp = &out->dcp;
+	struct dcp_display_mode *late;
+	u32 edid;
+
+	dcp->nr_modes = 0;
+	check_restore(test, false);
+	INIT_WORK(&out->connector.hotplug_wq, count_probes);
+
+	/* A callback can arrive before a display request returns an error. */
+	dcp->tunnel_port = NULL;
+	dcp->tunnel_hpd = DCP_TUNNEL_HPD_OFF;
+	dcp->modes = kmemdup(&out->mode, sizeof(out->mode), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, dcp->modes);
+	dcp->nr_modes = 1;
+	dcp->width_mm = 600;
+	dcp->height_mm = 400;
+	dcp->chunks.tunnel_generation = dcp->tunnel_generation;
+	edid = atomic_read(&dcp->dcpavserv.generation);
+
+	scoped_guard(mutex, &dcp->hpd_mutex) {
+		dcp->tunnel_retiring = 1;
+		dcp_tunnel_disconnected(dcp);
+	}
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_FALSE(test, out->connector.connected);
+	KUNIT_EXPECT_NE(test, edid, atomic_read(&dcp->dcpavserv.generation));
+	KUNIT_EXPECT_EQ(test, dcp->width_mm, 0);
+	KUNIT_EXPECT_EQ(test, dcp->height_mm, 0);
+	KUNIT_EXPECT_EQ(test, dcp->nr_modes, 0);
+	KUNIT_EXPECT_NULL(test, dcp->modes);
+
+	/* The final chunk of the old transfer cannot restore the table. */
+	late = kmemdup(&out->mode, sizeof(out->mode), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, late);
+	dcp_replace_modes(dcp, late, 1);
+	KUNIT_EXPECT_EQ(test, dcp->nr_modes, 0);
+	KUNIT_EXPECT_NULL(test, dcp->modes);
 }
 
 static void dcp_loss_after_masked_low(struct kunit *test)
@@ -1359,6 +1406,7 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_hotplug_order),
 	KUNIT_CASE(dcp_resume_terminal_low),
 	KUNIT_CASE(dcp_resume_early_high),
+	KUNIT_CASE(dcp_withdraw_before_hpd),
 	KUNIT_CASE(dcp_loss_after_masked_low),
 	KUNIT_CASE(dcp_loss_after_reported_low),
 	KUNIT_CASE(dcp_resume_reallocated),
