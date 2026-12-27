@@ -2393,6 +2393,29 @@ out:
 	return tb_find_unused_port(sw, TB_TYPE_PCIE_DOWN);
 }
 
+/*
+ * The resource list contains both inputs and outputs. A timed-out
+ * host input rejoins the tail immediately before a new DP OUT. Start
+ * there so an older output cannot consume the new opportunity.
+ */
+struct tb_port *tb_dp_next_out(struct list_head *resources, struct tb_port *in,
+			       struct tb_port *prev)
+{
+	if (!prev && in->dp_source_timeout) {
+		if (list_empty(&in->list))
+			return NULL;
+		prev = in;
+	}
+
+	prev = list_prepare_entry(prev, resources, list);
+	list_for_each_entry_continue(prev, resources, list) {
+		if (tb_port_is_dpout(prev))
+			return prev;
+	}
+
+	return NULL;
+}
+
 static struct tb_port *tb_find_dp_out(struct tb *tb, struct tb_port *in)
 {
 	struct tb_port *host_port, *port;
@@ -2401,10 +2424,8 @@ static struct tb_port *tb_find_dp_out(struct tb *tb, struct tb_port *in)
 	host_port = tb_route(in->sw) ?
 		tb_port_at(tb_route(in->sw), tb->root_switch) : NULL;
 
-	list_for_each_entry(port, &tcm->dp_resources, list) {
-		if (!tb_port_is_dpout(port))
-			continue;
-
+	port = NULL;
+	while ((port = tb_dp_next_out(&tcm->dp_resources, in, port))) {
 		if (tb_port_is_enabled(port)) {
 			tb_port_dbg(port, "DP OUT in use\n");
 			continue;
@@ -2512,7 +2533,7 @@ static void tb_dp_tunnel_active(struct tb_tunnel *tunnel)
 	mutex_unlock(&tb->lock);
 }
 
-static void tb_tunnel_one_dp(struct tb *tb, struct tb_port *in,
+static bool tb_tunnel_one_dp(struct tb *tb, struct tb_port *in,
 			     struct tb_port *out)
 {
 	int available_up, available_down, ret, link_nr;
@@ -2588,7 +2609,7 @@ static void tb_tunnel_one_dp(struct tb *tb, struct tb_port *in,
 	/* The receiver may need the source before it can report DPRX_DONE. */
 	if (ret == -EINPROGRESS)
 		tb_dp_source_start(tunnel);
-	return;
+	return true;
 
 err_free:
 	tb_tunnel_put(tunnel);
@@ -2603,6 +2624,7 @@ err_rpm_put:
 	pm_runtime_put_autosuspend(&out->sw->dev);
 	pm_runtime_mark_last_busy(&in->sw->dev);
 	pm_runtime_put_autosuspend(&in->sw->dev);
+	return false;
 }
 
 /* Host wiring does not restrict DP inputs on a device router. */
@@ -2621,7 +2643,7 @@ bool tb_dp_in_supported(struct tb *tb, const struct tb_port *port)
 static void tb_tunnel_dp(struct tb *tb)
 {
 	struct tb_cm *tcm = tb_priv(tb);
-	struct tb_port *port, *in, *out;
+	struct tb_port *port, *next, *in, *out;
 
 	if (!tb_acpi_may_tunnel_dp()) {
 		tb_dbg(tb, "DP tunneling disabled, not creating tunnel\n");
@@ -2636,7 +2658,7 @@ static void tb_tunnel_dp(struct tb *tb)
 
 	in = NULL;
 	out = NULL;
-	list_for_each_entry(port, &tcm->dp_resources, list) {
+	list_for_each_entry_safe(port, next, &tcm->dp_resources, list) {
 		if (!tb_dp_in_supported(tb, port))
 			continue;
 
@@ -2649,10 +2671,17 @@ static void tb_tunnel_dp(struct tb *tb)
 		tb_port_dbg(in, "DP IN available\n");
 
 		out = tb_find_dp_out(tb, port);
-		if (out)
-			tb_tunnel_one_dp(tb, in, out);
-		else
+		if (!out) {
 			tb_port_dbg(in, "no suitable DP OUT adapter available, not tunneling\n");
+			continue;
+		}
+
+		if (tb_tunnel_one_dp(tb, in, out)) {
+			in->dp_source_timeout = false;
+		} else if (in->dp_source_timeout) {
+			/* Wait for another DP OUT before trying this input again. */
+			list_del_init(&in->list);
+		}
 	}
 
 	if (!in)
@@ -2765,28 +2794,27 @@ static void tb_dp_resource_unavailable(struct tb *tb, struct tb_port *port,
 }
 
 /*
- * A busy or unbound host display driver can miss the receiver deadline.
- * On a new output, query such inputs before adding the output to the
- * list. Keep them unavailable if an old output could be paired instead.
+ * A busy or unbound display driver can miss the receiver deadline.
+ * Query the host again when another output arrives. If a different
+ * source takes the new output first, keep our place for its release.
  */
-static void tb_dp_recheck_sources(struct tb *tb)
+static void tb_dp_recheck_sources(struct tb *tb, struct tb_port *out)
 {
 	struct tb_switch *root = tb->root_switch;
 	struct tb_cm *tcm = tb_priv(tb);
 	struct tb_port *in;
 
-	if (!tb->nhi->ops || !tb->nhi->ops->dp_source)
+	if (!tb->nhi->ops || !tb->nhi->ops->dp_source || out->sw == root ||
+	    tb_find_tunnel(tb, TB_TUNNEL_DP, NULL, out))
 		return;
 
 	tb_switch_for_each_port(root, in) {
-		if (!in->dp_source_timeout || !list_empty(&in->list))
+		if (!in->dp_source_timeout || !list_empty(&in->list) ||
+		    !tb_dp_in_supported(tb, in))
 			continue;
-		if (tb_find_dp_out(tb, in))
-			return;
-		if (!tb_switch_query_dp_resource(root, in))
+		if (!tb_switch_query_dp_resource(root, in) || tb_port_is_enabled(in))
 			continue;
 
-		in->dp_source_timeout = false;
 		list_add_tail(&in->list, &tcm->dp_resources);
 	}
 }
@@ -2805,7 +2833,7 @@ static void tb_dp_resource_available(struct tb *tb, struct tb_port *port)
 	}
 
 	if (tb_port_is_dpout(port))
-		tb_dp_recheck_sources(tb);
+		tb_dp_recheck_sources(tb, port);
 
 	tb_port_dbg(port, "DP %s resource available after hotplug\n",
 		    tb_port_is_dpin(port) ? "IN" : "OUT");
@@ -3044,8 +3072,11 @@ static void tb_handle_hotplug(struct work_struct *work)
 	pm_runtime_get_sync(&sw->dev);
 
 	/* An explicit input event supersedes an earlier timeout. */
-	if (tb_port_is_dpin(port))
+	if (tb_port_is_dpin(port) && port->dp_source_timeout) {
 		port->dp_source_timeout = false;
+		if (!ev->unplug)
+			list_del_init(&port->list);
+	}
 
 	if (ev->unplug) {
 		tb_retimer_remove_all(port);

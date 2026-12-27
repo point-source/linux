@@ -278,7 +278,9 @@ struct tb_bandwidth_group {
  * @max_bw: Maximum possible bandwidth through this adapter if set to
  *	    non-zero.
  * @redrive: For DP IN, if true the adapter is in redrive mode.
- * @dp_source_timeout: A host source offer failed receiver discovery.
+ * @dp_source_timeout: Receiver discovery failed for a host offer. Only
+ *                     outputs following this input in the resource list
+ *                     are eligible until a new tunnel starts.
  *
  * In USB4 terminology this structure represents an adapter (protocol or
  * lane adapter).
@@ -766,6 +768,8 @@ static inline int tb_port_write(struct tb_port *port, const void *buffer,
 
 struct tb *icm_probe(struct tb_nhi *nhi);
 struct tb *tb_probe(struct tb_nhi *nhi);
+struct tb_port *tb_dp_next_out(struct list_head *resources, struct tb_port *in,
+			       struct tb_port *prev);
 bool tb_dp_in_supported(struct tb *tb, const struct tb_port *port);
 struct tb_port *tb_dp_tunnel_output(struct tb *tb, struct tb_port *in);
 bool tb_dp_source_offer(struct fwnode_handle *connector, unsigned int input, u64 id);

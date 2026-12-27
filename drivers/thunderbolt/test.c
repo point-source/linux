@@ -2345,6 +2345,39 @@ static void tb_test_dp_inputs(struct kunit *test)
 	KUNIT_EXPECT_TRUE(test, tb_dp_in_supported(tb, &dock->ports[13]));
 }
 
+static void tb_test_dp_output_order(struct kunit *test)
+{
+	struct tb_port *in, *old, *next;
+	struct tb_switch *host, *dock;
+	LIST_HEAD(resources);
+
+	host = alloc_host(test);
+	KUNIT_ASSERT_NOT_NULL(test, host);
+	dock = alloc_dev_default(test, host, 1, true);
+	KUNIT_ASSERT_NOT_NULL(test, dock);
+	in = &host->ports[5];
+	old = &dock->ports[13];
+	next = &dock->ports[14];
+	INIT_LIST_HEAD(&in->list);
+	list_add_tail(&old->list, &resources);
+
+	/* A timeout removes the input until another output appears. */
+	in->dp_source_timeout = true;
+	KUNIT_EXPECT_PTR_EQ(test, tb_dp_next_out(&resources, in, NULL), NULL);
+	list_add_tail(&in->list, &resources);
+	list_add_tail(&host->ports[6].list, &resources);
+	KUNIT_EXPECT_PTR_EQ(test, tb_dp_next_out(&resources, in, NULL), NULL);
+	list_add_tail(&next->list, &resources);
+	KUNIT_EXPECT_PTR_EQ(test, tb_dp_next_out(&resources, in, NULL), next);
+	KUNIT_EXPECT_PTR_EQ(test, tb_dp_next_out(&resources, in, next), NULL);
+
+	/* Ordinary pairing keeps the original order, skipping other inputs. */
+	in->dp_source_timeout = false;
+	KUNIT_EXPECT_PTR_EQ(test, tb_dp_next_out(&resources, in, NULL), old);
+	KUNIT_EXPECT_PTR_EQ(test, tb_dp_next_out(&resources, in, old), next);
+	KUNIT_EXPECT_PTR_EQ(test, tb_dp_next_out(&resources, in, next), NULL);
+}
+
 static void tb_test_dp_adapter_limits(struct kunit *test)
 {
 	const u32 in = FIELD_PREP(DP_COMMON_CAP_RATE_MASK, DP_COMMON_CAP_RATE_HBR2) |
@@ -4141,6 +4174,7 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_dp_source_lifetime),
 	KUNIT_CASE(tb_test_dp_source_listener),
 	KUNIT_CASE(tb_test_dp_inputs),
+	KUNIT_CASE(tb_test_dp_output_order),
 	KUNIT_CASE(tb_test_dp_adapter_limits),
 	KUNIT_CASE(tb_test_dp_source_limits),
 	KUNIT_CASE(tb_test_dp_source_caps),
