@@ -9,7 +9,6 @@ struct device_node;
 enum apple_dp_step {
 	APPLE_DP_ARM,
 	APPLE_DP_CLOCK,
-	APPLE_DP_REARM,
 };
 
 /* Returns a reference to the validated Type-C connector or NULL. */

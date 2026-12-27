@@ -1938,8 +1938,6 @@ static int cio4_tunnel_clock(void __iomem *core, void __iomem *power, bool hbr3)
 static int cio4_dp_in_prepare(void __iomem *in, void __iomem *core, void __iomem *power,
 			      enum apple_dp_step step, bool hbr3)
 {
-	u32 events, status;
-
 	if (step == APPLE_DP_ARM) {
 		if (readl(in + 8))
 			return -EBUSY;
@@ -1950,28 +1948,11 @@ static int cio4_dp_in_prepare(void __iomem *in, void __iomem *core, void __iomem
 		return 0;
 	}
 
-	if (readl(in + 8) != 3)
+	if (step != APPLE_DP_CLOCK || readl(in + 8) != 3)
 		return -EINVAL;
-	if (step == APPLE_DP_CLOCK) {
-		writel(0, in + 12);
-		return cio4_tunnel_clock(core, power, hbr3);
-	}
 
-	/* Retry after HPD low. Never retune an existing clock here. */
-	if (readl(core + 0x3000) != 0x10010000 || !(readl(core + 0x7034) & BIT(3)) ||
-	    readl(core + 0x3208) != (hbr3 ? 0x10001 : 0x20001))
-		return -EIO;
-	events = readl(in + 4);
-	if (events & BIT(0)) {
-		status = readl(in);
-		if ((events & ~3) || (status != 5 && status != 7))
-			return -EIO;
-		writel(BIT(0), in + 4);
-		writel(status, in);
-	}
-	if (readl(in + 4) & BIT(1))
-		writel(BIT(1), in + 4);
-	return 0;
+	writel(0, in + 12);
+	return cio4_tunnel_clock(core, power, hbr3);
 }
 
 /* The lab supports point-to-point links only. Reject ambiguous wiring. */
@@ -2061,8 +2042,8 @@ static struct device *cio4_dp_find_phy(struct device_node *acio)
 }
 
 /*
- * NHI device attribute pins ACIO. The caller holds the domain lock.
- * Never wait for Type-C teardown while holding it.
+ * The connection manager holds the domain lock during preparation.
+ * Avoid waiting for Type-C teardown under that lock.
  */
 int apple_cio4_dp_prepare(struct device_node *acio, enum apple_dp_step step, bool hbr3)
 {

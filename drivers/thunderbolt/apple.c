@@ -849,18 +849,17 @@ static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step, u64 co
 	ret = apple_dp_read_link(anhi, &limits, &common);
 	if (ret)
 		return ret;
-	if (step != APPLE_DP_REARM && (common & DP_COMMON_CAP_DPRX_DONE))
+	if (common & DP_COMMON_CAP_DPRX_DONE)
 		return -EALREADY;
 
-	if (step == APPLE_DP_ARM) {
+	if (step == APPLE_DP_ARM)
 		ret = apple_dp_source_begin(source, cookie, limits);
-		if (ret)
-			return ret;
-	} else if (step == APPLE_DP_CLOCK) {
+	else if (step == APPLE_DP_CLOCK)
 		ret = apple_dp_source_clock(source, cookie, limits);
-		if (ret)
-			return ret;
-	}
+	else
+		return -EINVAL;
+	if (ret)
+		return ret;
 
 	ret = apple_cio4_dp_prepare(anhi->acio->np, step, limits.rate == 8100);
 	if (ret && step == APPLE_DP_ARM)
@@ -901,78 +900,12 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 	route->max_lanes = anhi->dp_source.limits.lanes;
 	return 0;
 }
-
-static ssize_t dp_prepare_store(struct device *dev, struct device_attribute *attr,
-				const char *buf, size_t count)
-{
-	struct apple_nhi *anhi = dev_get_drvdata(dev);
-	enum apple_dp_step step;
-	u64 cookie;
-	int ret;
-
-	if (sysfs_streq(buf, "arm"))
-		step = APPLE_DP_ARM;
-	else if (sysfs_streq(buf, "clock"))
-		step = APPLE_DP_CLOCK;
-	else if (sysfs_streq(buf, "rearm"))
-		step = APPLE_DP_REARM;
-	else
-		return -EINVAL;
-
-	/* Automatic preparation requires the activation ID and loss work. */
-	if (dp_auto_clock)
-		return -EOPNOTSUPP;
-
-	/* dev_groups is removed before NHI teardown and ACIO power-off. */
-	if (!mutex_trylock(&anhi->tb->lock))
-		return -EBUSY;
-	cookie = anhi->dp_source.cookie;
-	ret = apple_dp_link(anhi, step, cookie);
-	mutex_unlock(&anhi->tb->lock);
-	if (ret)
-		return ret;
-	return count;
-}
-static DEVICE_ATTR_WO(dp_prepare);
-
-/* Snapshot only. The consumer must subscribe against this exact ID. */
-static ssize_t dp_source_id_show(struct device *dev, struct device_attribute *attr,
-				 char *buf)
-{
-	struct apple_nhi *anhi = dev_get_drvdata(dev);
-
-	guard(mutex)(&anhi->tb->lock);
-	return sysfs_emit(buf, "%llu\n", anhi->dp_source.cookie);
-}
-static DEVICE_ATTR_ADMIN_RO(dp_source_id);
-
-static umode_t apple_dp_visible(struct kobject *kobj, struct attribute *attr, int n)
-{
-	return apple_dp_host(kobj_to_dev(kobj)) ? attr->mode : 0;
-}
-
-static struct attribute *apple_dp_attrs[] = {
-	&dev_attr_dp_source_id.attr,
-	&dev_attr_dp_prepare.attr, NULL
-};
-
-static const struct attribute_group apple_dp_group = {
-	.attrs = apple_dp_attrs,
-	.is_visible = apple_dp_visible,
-};
-
-static const struct attribute_group *apple_dp_groups[] = {
-	&apple_dp_group, NULL
-};
-#else
-#define apple_dp_groups NULL
 #endif
 
 static struct platform_driver apple_nhi_driver = {
 	.driver = {
 		.name = "thunderbolt-apple-nhi",
 		.of_match_table = apple_nhi_match,
-		.dev_groups = apple_dp_groups,
 		.pm = pm_sleep_ptr(&apple_nhi_pm_ops),
 	},
 	.probe = apple_nhi_probe,
