@@ -6,6 +6,9 @@
  * Copyright (C) 2019, Intel Corporation
  */
 
+#if IS_ENABLED(CONFIG_USB4_KUNIT_TEST)
+#include <kunit/test.h>
+#endif
 #include <linux/export.h>
 #include <linux/slab.h>
 #include <linux/errno.h>
@@ -70,6 +73,27 @@ struct tb_cm {
 	struct delayed_work remove_work;
 	struct tb_bandwidth_group groups[MAX_GROUPS];
 };
+
+#if IS_ENABLED(CONFIG_USB4_KUNIT_TEST)
+/* A software connection manager without a control channel or hardware. */
+struct tb *tb_test_alloc_domain(struct kunit *test, struct tb_switch *root,
+				struct list_head **tunnels)
+{
+	struct tb_cm *tcm;
+	struct tb *tb;
+
+	tb = kunit_kzalloc(test, sizeof(*tb) + sizeof(*tcm), GFP_KERNEL);
+	if (!tb)
+		return NULL;
+
+	tb->root_switch = root;
+	mutex_init(&tb->lock);
+	tcm = tb_priv(tb);
+	INIT_LIST_HEAD(&tcm->tunnel_list);
+	*tunnels = &tcm->tunnel_list;
+	return tb;
+}
+#endif
 
 static inline struct tb *tcm_to_tb(struct tb_cm *tcm)
 {
@@ -507,6 +531,38 @@ static struct tb_tunnel *tb_find_tunnel(struct tb *tb, enum tb_tunnel_type type,
 	}
 
 	return NULL;
+}
+
+/*
+ * Resolve the actual output while the domain is locked. The PHY must be
+ * prepared before DPRX can complete, so an activating tunnel is valid.
+ * Never carry the borrowed adapter pointer across a lock release.
+ */
+struct tb_port *tb_dp_tunnel_output(struct tb *tb, struct tb_port *in)
+{
+	struct tb_tunnel *tunnel;
+	int i;
+
+	lockdep_assert_held(&tb->lock);
+
+	if (!tb_port_is_dpin(in) || in->sw != tb->root_switch)
+		return NULL;
+
+	tunnel = tb_find_tunnel(tb, TB_TUNNEL_DP, in, NULL);
+	if (!tunnel || tunnel->state == TB_TUNNEL_INACTIVE ||
+	    !tb_port_is_dpout(tunnel->dst_port) ||
+	    tunnel->dst_port->sw->is_unplugged)
+		return NULL;
+
+	/* Pre-activation can fail before any paths are enabled. */
+	for (i = 0; i < tunnel->npaths; i++) {
+		struct tb_path *path = tunnel->paths[i];
+
+		if (!path->activated || tb_path_is_invalid(path))
+			return NULL;
+	}
+
+	return tunnel->dst_port;
 }
 
 static struct tb_tunnel *tb_find_first_usb3_tunnel(struct tb *tb,
