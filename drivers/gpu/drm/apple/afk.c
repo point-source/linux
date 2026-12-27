@@ -45,6 +45,21 @@ struct afk_compact_cmd {
 	int status;
 };
 
+/*
+ * Reserve one command tag while the caller protects the published service
+ * against teardown. A compact channel slot can be reused before the RPC.
+ * The caller keeps the endpoint alive until the call returns.
+ */
+void afk_compact_snapshot(struct apple_epic_service *cmd,
+			  struct apple_epic_service *service)
+{
+	cmd->ep = service->ep;
+	cmd->channel = service->channel;
+	spin_lock_init(&cmd->lock);
+	guard(spinlock)(&service->lock);
+	cmd->cmd_tag = service->cmd_tag++;
+}
+
 static u32 afk_compact_next_status(struct apple_epic_service *service)
 {
 	unsigned long flags;
@@ -633,8 +648,11 @@ int afk_start_service(struct apple_epic_service *service)
 
 	ret = afk_send_compact(service->ep, service->channel, 0x12, 0,
 			       NULL, 0, 0);
-	if (!ret)
+	if (!ret) {
 		service->started = true;
+		if (service->ops && service->ops->started)
+			service->ops->started(service);
+	}
 	return ret;
 }
 
@@ -780,7 +798,8 @@ static void afk_recv_handle_compact_init(struct apple_dcp_afkep *ep,
 	 * endpoints (notably DPAVCTRL) may publish several simultaneous services
 	 * with the same name and no unit, so name/unit is not a unique key there. */
 	ch_idx = ep->num_channels;
-	if (ep->endpoint >= DPDEV_ENDPOINT && ep->endpoint <= AV_ENDPOINT) {
+	if ((ep->endpoint >= DPDEV_ENDPOINT && ep->endpoint <= AV_ENDPOINT) ||
+	    ep == ep->dcp->dcpavservep) {
 		for (u32 i = 0; i < ep->num_channels; i++) {
 			service = &ep->services[i];
 			if (service->ops == ops && service->unit == unit &&
@@ -846,6 +865,31 @@ static void afk_recv_handle_compact_init(struct apple_dcp_afkep *ep,
 				"AFK[ep:%02x]: failed to start compact service %u: %d\n",
 				ep->endpoint, channel, ret);
 	}
+}
+
+/*
+ * T6041 sends a one-byte category 0 / type 0x14 notification when it retires
+ * a compact interface (0x2b AV interfaces, 0x2d HDCP auth sessions) on
+ * unplug.  Free the slot: the firmware publishes the replacement under a new
+ * interface ID, and stale entries otherwise fill the 16-entry table.
+ */
+static void afk_compact_teardown(struct apple_dcp_afkep *ep,
+				 struct apple_epic_service *service)
+{
+	const struct apple_epic_service_ops *ops;
+	unsigned long flags;
+
+	dev_info(ep->dcp->dev,
+		 "AFK[ep:%02x]: compact service %s interface %u torn down\n",
+		 ep->endpoint, service->name, service->channel);
+	afk_remove_service_debugfs(service);
+	spin_lock_irqsave(&service->lock, flags);
+	service->torndown = true;
+	ops = service->ops;
+	spin_unlock_irqrestore(&service->lock, flags);
+	if (ops->teardown)
+		ops->teardown(service);
+	service->enabled = false;
 }
 
 static void afk_recv_handle_compact_reply(struct apple_dcp_afkep *ep,
@@ -1030,6 +1074,10 @@ static void afk_recv_compact_message(struct apple_dcp_afkep *ep, u16 intf_id,
 	}
 	if (sub->category == 0) {
 		service = afk_epic_find_service(ep, intf_id);
+		if (sub->type == 0x14 && ep->compact_teardown && service) {
+			afk_compact_teardown(ep, service);
+			return;
+		}
 		if (compact_trace)
 			dev_info(ep->dcp->dev,
 				 "AFK-COMPACT notification ep=%02x intf=%u service=%s type=%02x size=%zu data=%*phN\n",

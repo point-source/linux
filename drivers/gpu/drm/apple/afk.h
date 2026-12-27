@@ -75,6 +75,8 @@ struct apple_epic_service_ops {
 	int (*report)(struct apple_epic_service *service, enum epic_subtype type,
 		      const void *data, size_t data_size);
 	void (*teardown)(struct apple_epic_service *service);
+	/* Called once the AP has sent the start message (0x12). */
+	void (*started)(struct apple_epic_service *service);
 };
 
 struct afk_ringbuffer_header {
@@ -227,6 +229,8 @@ struct apple_dcp_afkep {
 	struct dentry *debugfs_entry;
 
 	bool match_epic_name;
+	/* T6041: compact notification 0x14 retires the interface */
+	bool compact_teardown;
 };
 
 struct apple_dcp_afkep *afk_init(struct apple_dcp *dcp, u32 endpoint,
@@ -236,6 +240,8 @@ int afk_retained_idle(struct apple_dcp_afkep *ep);
 int afk_retained_resume(struct apple_dcp_afkep *ep);
 int afk_set_idle(struct apple_dcp_afkep *ep, bool idle);
 int afk_start_service(struct apple_epic_service *service);
+void afk_compact_snapshot(struct apple_epic_service *cmd,
+			  struct apple_epic_service *service);
 void afk_cancel_commands(struct apple_dcp_afkep *ep);
 void afk_shutdown(struct apple_dcp_afkep *ep);
 int afk_receive_message(struct apple_dcp_afkep *ep, u64 message);
