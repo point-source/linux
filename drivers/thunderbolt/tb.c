@@ -3167,6 +3167,7 @@ static int tb_alloc_dp_bandwidth(struct tb_tunnel *tunnel, int *requested_up,
 	struct tb_bandwidth_group *group;
 	struct tb *tb = tunnel->tb;
 	struct tb_port *in, *out;
+	int previous_bw;
 	bool downstream;
 
 	ret = tb_tunnel_allocated_bandwidth(tunnel, &allocated_up, &allocated_down);
@@ -3175,9 +3176,22 @@ static int tb_alloc_dp_bandwidth(struct tb_tunnel *tunnel, int *requested_up,
 
 	in = tunnel->src_port;
 	out = tunnel->dst_port;
+	downstream = tb_tunnel_direction_downstream(tunnel);
+	previous_bw = downstream ? allocated_down : allocated_up;
 
 	tb_tunnel_dbg(tunnel, "bandwidth allocated currently %d/%d Mb/s\n",
 		      allocated_up, allocated_down);
+
+	/*
+	 * Until the first successful grant the legacy link budget still
+	 * covers this tunnel. Use it for admission, but keep the actual
+	 * adapter allocation for a failed request.
+	 */
+	if (!tunnel->bw_mode) {
+		ret = tb_tunnel_consumed_bandwidth(tunnel, &allocated_up, &allocated_down);
+		if (ret)
+			goto fail;
+	}
 
 	/*
 	 * If we get rounded up request from graphics side, say HBR2 x 4
@@ -3231,7 +3245,6 @@ static int tb_alloc_dp_bandwidth(struct tb_tunnel *tunnel, int *requested_up,
 		goto fail;
 	}
 
-	downstream = tb_tunnel_direction_downstream(tunnel);
 	group = in->group;
 
 	if ((*requested_up >= 0 && requested_up_corrected <= allocated_up) ||
@@ -3345,13 +3358,15 @@ reclaim:
 fail:
 	if (ret && ret != -ENODEV) {
 		/*
-		 * Write back the same allocated (so no change), this
-		 * makes the DPTX request fail on graphics side.
+		 * Restoring a grant must not recalculate it against a new link
+		 * maximum, enter bandwidth mode or report a tunnel change.
 		 */
-		tb_tunnel_dbg(tunnel,
-			      "failing the request by rewriting allocated %d/%d Mb/s\n",
-			      allocated_up, allocated_down);
-		tb_tunnel_alloc_bandwidth(tunnel, &allocated_up, &allocated_down);
+		if (tb_tunnel_is_active(tunnel) && usb4_dp_port_bandwidth_mode_enabled(in)) {
+			int err = usb4_dp_port_allocate_bandwidth(in, previous_bw);
+
+			if (err)
+				tb_tunnel_warn(tunnel, "failed to restore bandwidth: %d\n", err);
+		}
 		tb_tunnel_event(tb, TB_TUNNEL_NO_BANDWIDTH, TB_TUNNEL_DP, in, out);
 	}
 

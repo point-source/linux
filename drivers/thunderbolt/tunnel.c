@@ -1342,9 +1342,8 @@ static int tb_dp_allocated_bandwidth(struct tb_tunnel *tunnel, int *allocated_up
 	struct tb_port *in = tunnel->src_port;
 	int allocated_bw;
 
-	if (!tunnel->bw_mode || !usb4_dp_port_bandwidth_mode_enabled(in))
-		return tunnel->consumed_bandwidth(tunnel, allocated_up,
-						  allocated_down);
+	if (!usb4_dp_port_bandwidth_mode_enabled(in))
+		return -EOPNOTSUPP;
 
 	/*
 	 * Keep the exact allocation so it can be restored on failure.
