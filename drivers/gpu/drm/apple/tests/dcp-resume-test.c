@@ -603,6 +603,60 @@ static void check_hdr_restore(struct kunit *test, bool external)
 			DRM_MODE_COLORIMETRY_BT2020_RGB : DRM_MODE_COLORIMETRY_DEFAULT);
 }
 
+/* Replacing a table can change the programmed stream without changing its budget. */
+static void dcp_confirm_sdr(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct apple_dcp *dcp = &out->dcp;
+	const struct dcp_color_mode *color = &out->mode.colors[0];
+	struct dcp_display_mode *mode;
+
+	allow_replacement(test);
+	mode = kmemdup(dcp->modes, sizeof(*mode), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, mode);
+	mode->num_colors = 2;
+	mode->colors[1] = *color;
+	mode->colors[0].id++;
+	mode->colors[0].depth = 10;
+	dcp_replace_modes(dcp, mode, 1);
+	KUNIT_EXPECT_TRUE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+
+	mode->colors[1].depth = 10;
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	mode->colors[1] = *color;
+	mode->timing_mode_id++;
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	dcp_replace_modes(dcp, NULL, 0);
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+}
+
+static void dcp_confirm_hdr(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct apple_dcp *dcp = &out->dcp;
+	const struct dcp_color_mode *color = &out->mode.hdr10_rgb;
+
+	check_hdr_restore(test, true);
+	allow_replacement(test);
+	dcp->modes->hdr10_rgb.score++;
+	KUNIT_EXPECT_TRUE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_2_7);
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_5_4);
+	KUNIT_EXPECT_TRUE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+
+	dcp->modes->hdr10_rgb.id++;
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	dcp->modes->hdr10_rgb = *color;
+	dcp->sink_hdr10 = false;
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+	dcp->sink_hdr10 = true;
+	atomic_inc(&dcp->dcpavserv.generation);
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_mode_current(dcp, &out->mode, color));
+}
+
 static void dcp_resume_hdr_idle(struct kunit *test)
 {
 	idle_output(test);
@@ -1008,6 +1062,8 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_av_after_probe),
 	KUNIT_CASE(dcp_av_after_disconnect),
 	KUNIT_CASE(dcp_av_before_reprobe),
+	KUNIT_CASE(dcp_confirm_sdr),
+	KUNIT_CASE(dcp_confirm_hdr),
 	KUNIT_CASE(dcp_resume_hdr_idle),
 	KUNIT_CASE(dcp_resume_hdr_reduced),
 	KUNIT_CASE(dcp_resume_hdr_stale),

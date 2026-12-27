@@ -1517,6 +1517,46 @@ static bool dcp_hdr10_supported(struct apple_dcp *dcp, const struct dcp_display_
 	       connector->edid_generation == atomic_read(&dcp->dcpavserv.generation);
 }
 
+static bool dcp_same_color(const struct dcp_color_mode *a, const struct dcp_color_mode *b)
+{
+	return a->id == b->id && a->depth == b->depth && a->format == b->format &&
+	       a->colorimetry == b->colorimetry && a->range == b->range && a->eotf == b->eotf;
+}
+
+/*
+ * The controller can replace its tables during a modeset. Confirm the
+ * programmed pair, even if a different color is now preferred.
+ */
+VISIBLE_IF_KUNIT bool dcp_tunnel_mode_current(struct apple_dcp *dcp,
+					      const struct dcp_display_mode *selected,
+					      const struct dcp_color_mode *color)
+{
+	struct dcp_display_mode *mode;
+	struct dptx_link link;
+	unsigned int i;
+
+	guard(mutex)(&dcp->modes_lock);
+	mode = lookup_mode(dcp, &selected->mode);
+	if (!mode || mode->tunnel_port != selected->tunnel_port ||
+	    mode->mode.clock != selected->mode.clock ||
+	    mode->timing_mode_id != selected->timing_mode_id)
+		return false;
+
+	/* The idle budget can start a modeset but cannot confirm it. */
+	link = dcp_tunnel_link(dcp, mode->tunnel_port, false);
+	if (!dcp_link_fits(link, &mode->mode, color))
+		return false;
+
+	if (color->eotf == DCP_EOTF_ST_2084)
+		return dcp_hdr10_supported(dcp, mode) && dcp_same_color(&mode->hdr10_rgb, color);
+
+	for (i = 0; i < mode->num_colors; i++)
+		if (dcp_same_color(&mode->colors[i], color))
+			return true;
+
+	return false;
+}
+
 static bool dcp_mode_available(struct apple_dcp *dcp, const struct drm_display_mode *requested,
 			       bool hdr)
 {
@@ -1699,14 +1739,9 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	snap.mode_vrr = mode->vrr;
 
 	ret = dcp_rs_iomfb_modeset(dcp->iomfb_rs, &snap);
-	if (!ret && mode->tunnel_port) {
-		struct dptx_link link;
-
-		/* The old budget can start a modeset but cannot confirm it. */
-		link = dcp_tunnel_link(dcp, mode->tunnel_port, false);
-		if (!READ_ONCE(dcp->valid_mode) || !dcp_link_fits(link, &mode->mode, cmode))
-			ret = -ENOLINK;
-	}
+	if (!ret && mode->tunnel_port &&
+	    (!dcp_tunnel_mode_current(dcp, mode, cmode) || !READ_ONCE(dcp->valid_mode)))
+		ret = -ENOLINK;
 	if (!ret)
 		dcp->hdr10_active = hdr10;
 	if (mode->tunnel_port)
