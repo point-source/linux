@@ -1403,10 +1403,6 @@ static unsigned int max_refresh;
 module_param(max_refresh, uint, 0644);
 MODULE_PARM_DESC(max_refresh, "Limit non-tunneled external refresh in Hz (0 = no limit)");
 
-static bool tunnel_rgb8;
-module_param(tunnel_rgb8, bool, 0644);
-MODULE_PARM_DESC(tunnel_rgb8, "Test 8-bit SDR RGB on the next lab DP tunnel modeset");
-
 static struct dptx_link dcp_tunnel_link(struct apple_dcp *dcp, const struct dptx_port *port,
 					bool allow_idle)
 {
@@ -1621,11 +1617,6 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 	} else {
 		cmode = hdr10 ? &mode->hdr10_rgb : &mode->colors[0];
 	}
-	if (!hdr10 && READ_ONCE(tunnel_rgb8) && dcp_tunnel_active(dcp) &&
-	    cmode->format == DCP_COLOR_FORMAT_RGB && cmode->depth == 10 &&
-	    mode->sdr_rgb8.score >= 0 && mode->sdr_rgb8.colorimetry == cmode->colorimetry &&
-	    mode->sdr_rgb8.range == cmode->range)
-		cmode = &mode->sdr_rgb8;
 	color_id = cmode->id;
 
 	dev_info(dcp->dev,

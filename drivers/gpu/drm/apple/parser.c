@@ -441,7 +441,6 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 	int ret = 0;
 
 	out->hdr10_rgb.score = -1;
-	out->sdr_rgb8.score = -1;
 	out->num_colors = 0;
 	out->bootstrap.score = -1;
 
@@ -522,12 +521,6 @@ static int parse_color_modes(struct dcp_parse_ctx *handle,
 		    cmode.dynamic_range == DCP_COLOR_YCBCR_RANGE_FULL &&
 		    cmode.depth == 10 && color.score > out->hdr10_rgb.score)
 			out->hdr10_rgb = color;
-
-		if (cmode.eotf == DCP_EOTF_SDR_GAMMA &&
-		    cmode.pixel_encoding == DCP_COLOR_FORMAT_RGB &&
-		    cmode.dynamic_range == DCP_COLOR_YCBCR_RANGE_FULL && cmode.depth == 8 &&
-		    color.score > out->sdr_rgb8.score)
-			out->sdr_rgb8 = color;
 
 		dcp_mode_add_color(out, &color);
 	}

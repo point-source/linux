@@ -91,7 +91,6 @@ struct dcp_display_mode {
 	u32 min_vrr;
 	u32 max_vrr;
 	struct dcp_color_mode hdr10_rgb;
-	struct dcp_color_mode sdr_rgb8;
 	/* Native default or tunnel SDR choices at 16, 20, 24, 30 and 36 bpp. */
 	struct dcp_color_mode colors[5];
 	struct dptx_port *tunnel_port;

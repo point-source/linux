@@ -41,21 +41,9 @@ static bool dptx_skip_phy(struct apple_epic_service *service)
 	       READ_ONCE(service->ep->dcp->tunnel_service) == service;
 }
 
-/* Diagnostic: <0 = derive from the connector (default), 0/1 = forced answer */
-static int dptx_hpd_support = -1;
-module_param(dptx_hpd_support, int, 0644);
-MODULE_PARM_DESC(dptx_hpd_support,
-		 "GET_SUPPORTS_HPD answer: -1 auto (typec-managed DCPs), 0 or 1 forced");
-
 static unsigned int neo_max_link_rate = LINK_RATE_HBR2;
 module_param(neo_max_link_rate, uint, 0644);
 MODULE_PARM_DESC(neo_max_link_rate, "Neo rate-qualification limit (0x0a or 0x14)");
-
-/* Diagnostic: nonzero = raw GET_MAX_LINK_RATE answer (macOS USB4 tunnel: 0x82) */
-static unsigned int dptx_max_link_rate_raw;
-module_param(dptx_max_link_rate_raw, uint, 0644);
-MODULE_PARM_DESC(dptx_max_link_rate_raw,
-		 "Raw GET_MAX_LINK_RATE (cmd 7) answer, 0 = derive (default)");
 
 struct dcpdptx_connection_cmd {
 	__le32 unk;
@@ -346,10 +334,6 @@ static int dptxport_call_get_max_link_rate(struct apple_epic_service *service,
 	}
 
 	reply->retcode = cpu_to_le32(0);
-	if (dptx_max_link_rate_raw) {
-		reply->link_rate = cpu_to_le32(dptx_max_link_rate_raw);
-		return 0;
-	}
 	if (service->ep->dcp->fw_compat == DCP_FIRMWARE_V_26_6_T8140) {
 		if (neo_max_link_rate != LINK_RATE_HBR && neo_max_link_rate != LINK_RATE_HBR2)
 			return -EINVAL;
@@ -637,9 +621,7 @@ static int dptxport_call_get_supports_hpd(struct apple_epic_service *service,
 		return -EINVAL;
 
 	reply->retcode = cpu_to_le32(0);
-	reply->supported = cpu_to_le32(dptx_hpd_support >= 0 ?
-				       !!dptx_hpd_support :
-				       dcp_typec_managed(service->ep->dcp));
+	reply->supported = cpu_to_le32(dcp_typec_managed(service->ep->dcp));
 	return 0;
 }
 
