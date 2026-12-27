@@ -34,3 +34,14 @@ config DRM_APPLE_DEBUG
 	bool "Enable additional driver debugging"
 	depends on DRM_APPLE
 	depends on EXPERT # only for developers
+
+config DRM_APPLE_KUNIT_TEST
+	bool "KUnit tests for Apple display scanout" if !KUNIT_ALL_TESTS
+	depends on DRM_APPLE && KUNIT=y
+	select DRM_KUNIT_TEST_HELPERS if DRM=y
+	default KUNIT_ALL_TESTS
+	help
+	  Check buffer retirement on incomplete swaps and partial layer
+	  updates. With DRM built in, verify vblank event delivery for
+	  normal flips, late completions and failed submissions. No
+	  display hardware is required. If unsure, say N.
