@@ -809,6 +809,14 @@ void dcp_tunnel_disconnected(struct apple_dcp *dcp)
 		schedule_work(&dcp->connector->hotplug_wq);
 }
 
+static bool dcp_tunnel_resuming(struct apple_dcp *dcp)
+{
+	lockdep_assert_held(&dcp->link_lock);
+	return dcp->tunnel_hpd == DCP_TUNNEL_HPD_RESUMING ||
+	       dcp->tunnel_hpd == DCP_TUNNEL_HPD_CONNECT_PENDING ||
+	       dcp->tunnel_hpd == DCP_TUNNEL_HPD_DISCONNECT_PENDING;
+}
+
 void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 {
 	struct apple_dcp *dcp = dcp_ptr;
@@ -829,13 +837,12 @@ void dcp_host_on_hotplug(void *dcp_ptr, u64 connected)
 		if (port && !connected)
 			dptx_forget_idle_link(port);
 		modesetting = dcp->during_modeset;
-		if (dcp->tunnel_hpd == DCP_TUNNEL_HPD_RESUMING ||
-		    dcp->tunnel_hpd == DCP_TUNNEL_HPD_CONNECT_PENDING) {
+		if (dcp_tunnel_resuming(dcp)) {
 			/* A low cancels a pending high, but a later high can still win. */
 			if (modesetting) {
 				WRITE_ONCE(dcp->tunnel_hpd, connected ?
 					   DCP_TUNNEL_HPD_CONNECT_PENDING :
-					   DCP_TUNNEL_HPD_RESUMING);
+					   DCP_TUNNEL_HPD_DISCONNECT_PENDING);
 				return;
 			}
 			WRITE_ONCE(dcp->tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);
@@ -1084,11 +1091,15 @@ void dcp_host_set_mode_flags(void *dcp_ptr, s32 during_modeset, s32 valid_mode,
 	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
 		if (during_modeset >= 0)
 			dcp->during_modeset = !!during_modeset;
+		/*
+		 * Firmware can accept the old timing even with the link down.
+		 * Fail the modeset without withdrawing the route.
+		 */
+		if (!during_modeset && dcp->tunnel_hpd == DCP_TUNNEL_HPD_DISCONNECT_PENDING)
+			valid_mode = 0;
 		if (valid_mode >= 0)
-			dcp->valid_mode = !!valid_mode;
-		if (!during_modeset &&
-		    (dcp->tunnel_hpd == DCP_TUNNEL_HPD_CONNECT_PENDING ||
-		     dcp->tunnel_hpd == DCP_TUNNEL_HPD_RESUMING)) {
+			WRITE_ONCE(dcp->valid_mode, !!valid_mode);
+		if (!during_modeset && dcp_tunnel_resuming(dcp)) {
 			if (dcp->tunnel_hpd == DCP_TUNNEL_HPD_CONNECT_PENDING && valid_mode == 1 &&
 			    !dcp->crashed && !dcp->unbinding && dcp->connector &&
 			    !dcp->connector->connected) {
@@ -1693,7 +1704,7 @@ int dcp_crtc_atomic_modeset(struct drm_crtc *crtc,
 
 		/* The old budget can start a modeset but cannot confirm it. */
 		link = dcp_tunnel_link(dcp, mode->tunnel_port, false);
-		if (!dcp_link_fits(link, &mode->mode, cmode))
+		if (!READ_ONCE(dcp->valid_mode) || !dcp_link_fits(link, &mode->mode, cmode))
 			ret = -ENOLINK;
 	}
 	if (!ret)
@@ -1745,7 +1756,8 @@ void dcp_flush(struct drm_crtc *crtc, struct drm_atomic_commit *commit)
 	int plane_idx;
 
 	static_assert(DCP_MAX_PLANES == SWAP_SURFACES);
-	if (!dcp->iomfb_rs) {
+	/* A failed tunnel modeset cannot guarantee a swap completion. */
+	if (!dcp->iomfb_rs || (dcp_tunnel_active(dcp) && !READ_ONCE(dcp->valid_mode))) {
 		dcp_drm_crtc_vblank_next(dcp->crtc);
 		return;
 	}
