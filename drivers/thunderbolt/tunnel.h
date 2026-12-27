@@ -60,6 +60,7 @@ enum tb_tunnel_state {
  *	      Only set if the bandwidth needs to be limited.
  * @allocated_up: Allocated upstream bandwidth (only for USB3)
  * @allocated_down: Allocated downstream bandwidth (only for USB3)
+ * @dp_initial_bw: USB4 DP bandwidth in Mb/s reserved before DPRX_DONE
  * @bw_mode: DP bandwidth allocation mode registers can be used to
  *	     determine consumed and allocated bandwidth
  * @dp_source_id: Host DP activation cookie, zero if no source was notified
@@ -105,6 +106,7 @@ struct tb_tunnel {
 	int max_down;
 	int allocated_up;
 	int allocated_down;
+	unsigned int dp_initial_bw;
 	bool bw_mode;
 	u64 dp_source_id;
 	struct list_head dp_source_node;

@@ -885,21 +885,28 @@ static int tb_dp_xchg_caps(struct tb_tunnel *tunnel)
 		max_bw = tunnel->max_up;
 
 	if (max_bw && bw > max_bw) {
-		u32 new_rate, new_lanes, new_bw;
-
 		ret = tb_dp_reduce_bandwidth(in, max_bw, in_dp_cap, &out_dp_cap);
 		if (ret) {
 			tb_tunnel_info(tunnel, "not enough bandwidth\n");
 			return ret;
 		}
 
-		new_rate = tb_dp_cap_get_rate(out_dp_cap);
-		new_lanes = tb_dp_cap_get_lanes(out_dp_cap);
-		new_bw = tb_dp_bandwidth(new_rate, new_lanes);
+		out_rate = tb_dp_cap_get_rate(out_dp_cap);
+		out_lanes = tb_dp_cap_get_lanes(out_dp_cap);
+		bw = tb_dp_bandwidth(out_rate, out_lanes);
 		tb_tunnel_dbg(tunnel,
 			      "bandwidth reduced to %u Mb/s x%u = %u Mb/s\n",
-			      new_rate, new_lanes, new_bw);
+			      out_rate, out_lanes, bw);
 	}
+
+	/*
+	 * USB4 Connection Manager Guide 6.2.1.2. Until DPRX_DONE, the
+	 * limits are the lower rate and lane count of the two adapters.
+	 * DP_LOCAL_CAP may change during receiver discovery.
+	 */
+	if (tb_switch_is_usb4(in->sw))
+		tunnel->dp_initial_bw = tb_dp_bandwidth(min(in_rate, out_rate),
+							min(in_lanes, out_lanes));
 
 	/*
 	 * Titan Ridge does not disable AUX timers when it gets
@@ -1134,6 +1141,15 @@ static void tb_dp_dprx_work(struct work_struct *work)
 				mutex_unlock(&tb->lock);
 				return;
 			}
+
+			/*
+			 * The failure callback takes the domain lock again.
+			 * Retire the source now so a waiting display cannot
+			 * start preparation or validate HPD in between.
+			 */
+			tunnel->src_port->dp_source_timeout = tunnel->dp_source_offered ||
+							      tunnel->dp_wait_connector;
+			tb_dp_source_stop(tunnel, tunnel->src_port);
 		} else {
 			tb_tunnel_set_active(tunnel, true);
 		}
@@ -1259,9 +1275,7 @@ static int tb_dp_bandwidth_mode_maximum_bandwidth(struct tb_tunnel *tunnel,
 	return max_bw;
 }
 
-static int tb_dp_bandwidth_mode_consumed_bandwidth(struct tb_tunnel *tunnel,
-						   int *consumed_up,
-						   int *consumed_down)
+static int tb_dp_bandwidth_mode_consumed_bandwidth(struct tb_tunnel *tunnel)
 {
 	struct tb_port *in = tunnel->src_port;
 	int ret, allocated_bw, max_bw_rounded;
@@ -1284,15 +1298,7 @@ static int tb_dp_bandwidth_mode_consumed_bandwidth(struct tb_tunnel *tunnel,
 	if (allocated_bw == max_bw_rounded)
 		allocated_bw = ret;
 
-	if (tb_tunnel_direction_downstream(tunnel)) {
-		*consumed_up = 0;
-		*consumed_down = allocated_bw;
-	} else {
-		*consumed_up = allocated_bw;
-		*consumed_down = 0;
-	}
-
-	return 0;
+	return allocated_bw;
 }
 
 static int tb_dp_allocated_bandwidth(struct tb_tunnel *tunnel, int *allocated_up,
@@ -1368,38 +1374,6 @@ static int tb_dp_alloc_bandwidth(struct tb_tunnel *tunnel, int *alloc_up,
 	return 0;
 }
 
-/* Read cap from tunnel DP IN */
-static int tb_dp_read_cap(struct tb_tunnel *tunnel, unsigned int cap, u32 *rate,
-			  u32 *lanes)
-{
-	struct tb_port *in = tunnel->src_port;
-	u32 val;
-	int ret;
-
-	switch (cap) {
-	case DP_LOCAL_CAP:
-	case DP_REMOTE_CAP:
-	case DP_COMMON_CAP:
-		break;
-
-	default:
-		tb_tunnel_WARN(tunnel, "invalid capability index %#x\n", cap);
-		return -EINVAL;
-	}
-
-	/*
-	 * Read from the copied remote cap so that we take into account
-	 * if capabilities were reduced during exchange.
-	 */
-	ret = tb_port_read(in, &val, TB_CFG_PORT, in->cap_adap + cap, 1);
-	if (ret)
-		return ret;
-
-	*rate = tb_dp_cap_get_rate(val);
-	*lanes = tb_dp_cap_get_lanes(val);
-	return 0;
-}
-
 static int tb_dp_maximum_bandwidth(struct tb_tunnel *tunnel, int *max_up,
 				   int *max_down)
 {
@@ -1423,63 +1397,58 @@ static int tb_dp_maximum_bandwidth(struct tb_tunnel *tunnel, int *max_up,
 	return 0;
 }
 
-static int tb_dp_consumed_bandwidth(struct tb_tunnel *tunnel, int *consumed_up,
-				    int *consumed_down)
+static int tb_dp_link_bandwidth(struct tb_tunnel *tunnel)
 {
-	const struct tb_switch *sw = tunnel->src_port->sw;
-	u32 rate = 0, lanes = 0;
+	struct tb_port *in = tunnel->src_port;
+	u32 cap;
 	int ret;
 
-	if (tb_dp_is_usb4(sw)) {
-		ret = tb_dp_wait_dprx(tunnel, 0);
-		if (ret) {
-			if (ret == -ETIMEDOUT) {
-				/*
-				 * While we wait for DPRX complete the
-				 * tunnel consumes as much as it had
-				 * been reserved initially.
-				 */
-				ret = tb_dp_read_cap(tunnel, DP_REMOTE_CAP,
-						     &rate, &lanes);
-				if (ret)
-					return ret;
-			} else {
-				return ret;
-			}
-		} else {
-			/*
-			 * On USB4 routers check if the bandwidth allocation
-			 * mode is enabled first and then read the bandwidth
-			 * through those registers.
-			 */
-			ret = tb_dp_bandwidth_mode_consumed_bandwidth(tunnel, consumed_up,
-								      consumed_down);
-			if (ret < 0) {
-				if (ret != -EOPNOTSUPP)
-					return ret;
-			} else if (!ret) {
-				return 0;
-			}
-			ret = tb_dp_read_cap(tunnel, DP_COMMON_CAP, &rate, &lanes);
-			if (ret)
-				return ret;
-		}
-	} else if (sw->generation >= 2) {
-		ret = tb_dp_read_cap(tunnel, DP_REMOTE_CAP, &rate, &lanes);
+	if (tb_dp_is_usb4(in->sw)) {
+		/* Use the rate and lane count from the same sample as DPRX_DONE. */
+		ret = tb_port_read(in, &cap, TB_CFG_PORT,
+				   in->cap_adap + DP_COMMON_CAP, 1);
 		if (ret)
 			return ret;
-	} else {
-		/* No bandwidth management for legacy devices  */
-		*consumed_up = 0;
-		*consumed_down = 0;
+
+		if (cap & DP_COMMON_CAP_DPRX_DONE) {
+			ret = tb_dp_bandwidth_mode_consumed_bandwidth(tunnel);
+			if (ret != -EOPNOTSUPP)
+				return ret;
+
+			return tb_dp_bandwidth(tb_dp_cap_get_rate(cap),
+					       tb_dp_cap_get_lanes(cap));
+		}
+
+		if (tunnel->dp_initial_bw)
+			return tunnel->dp_initial_bw;
+	} else if (in->sw->generation < 2) {
+		/* No bandwidth management for legacy devices. */
 		return 0;
 	}
 
+	/* Older adapters and discovered tunnels have no saved limits. */
+	ret = tb_port_read(in, &cap, TB_CFG_PORT,
+			   in->cap_adap + DP_REMOTE_CAP, 1);
+	if (ret)
+		return ret;
+
+	return tb_dp_bandwidth(tb_dp_cap_get_rate(cap), tb_dp_cap_get_lanes(cap));
+}
+
+static int tb_dp_consumed_bandwidth(struct tb_tunnel *tunnel, int *consumed_up,
+				    int *consumed_down)
+{
+	int bw;
+
+	bw = tb_dp_link_bandwidth(tunnel);
+	if (bw < 0)
+		return bw;
+
 	if (tb_tunnel_direction_downstream(tunnel)) {
 		*consumed_up = 0;
-		*consumed_down = tb_dp_bandwidth(rate, lanes);
+		*consumed_down = bw;
 	} else {
-		*consumed_up = tb_dp_bandwidth(rate, lanes);
+		*consumed_up = bw;
 		*consumed_down = 0;
 	}
 
