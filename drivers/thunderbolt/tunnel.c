@@ -1687,7 +1687,7 @@ struct tb_tunnel *tb_tunnel_discover_dp(struct tb *tb, struct tb_port *in,
 	if (!tb_dp_port_is_enabled(tunnel->dst_port))
 		goto err_deactivate;
 
-	if (!tb_dp_port_hpd_is_active(tunnel->dst_port))
+	if (tb_dp_port_hpd_is_active(tunnel->dst_port) != 1)
 		goto err_deactivate;
 
 	if (port != tunnel->src_port) {
