@@ -1698,6 +1698,42 @@ static void tb_test_tunnel_3dp(struct kunit *test)
 	tb_tunnel_put(tunnel1);
 }
 
+static void tb_test_dp_usb3_budget(struct kunit *test)
+{
+	struct tb_switch *host, *dock, *display;
+	struct tb_tunnel usb3 = {};
+	struct tb_port *in, *out;
+
+	host = alloc_host(test);
+	KUNIT_ASSERT_NOT_NULL(test, host);
+	dock = alloc_dev_default(test, host, 0x1, true);
+	KUNIT_ASSERT_NOT_NULL(test, dock);
+	display = alloc_dev_default(test, dock, 0x701, true);
+	KUNIT_ASSERT_NOT_NULL(test, display);
+	usb3.src_port = &host->ports[12];
+	usb3.allocated_down = 9000;
+	in = &host->ports[5];
+	out = &dock->ports[13];
+
+	/* Leave hardware allocations alone. */
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, &usb3, 36000, 13500), 13500);
+	host->no_usb3_bw_alloc = true;
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, &usb3, 36000, 13500), 10080);
+	out = &display->ports[13];
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, &usb3, 36000, 13500), 10080);
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, &usb3, 36000, 9000), 9000);
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, &usb3, 18000, 13500), 13500);
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, &usb3, 72000, 13500), 13500);
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, &usb3, 34919, 13500), 13500);
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, &usb3, 34920, 13500), 9000);
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, &dock->ports[16], &usb3,
+						36000, 13500), 13500);
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(usb3.src_port, out, &usb3,
+						36000, 13500), 13500);
+	usb3.allocated_down = 18000;
+	KUNIT_EXPECT_EQ(test, tb_dp_usb3_budget(in, out, &usb3, 36000, 27000), 27000);
+}
+
 static void tb_test_tunnel_usb3(struct kunit *test)
 {
 	struct tb_switch *host, *dev1, *dev2;
@@ -3156,6 +3192,7 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_tunnel_dp_max_length),
 	KUNIT_CASE(tb_test_tunnel_3dp),
 	KUNIT_CASE(tb_test_tunnel_port_on_path),
+	KUNIT_CASE(tb_test_dp_usb3_budget),
 	KUNIT_CASE(tb_test_tunnel_usb3),
 	KUNIT_CASE(tb_test_tunnel_dma),
 	KUNIT_CASE(tb_test_tunnel_dma_rx),
