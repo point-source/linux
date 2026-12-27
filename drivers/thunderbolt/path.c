@@ -448,11 +448,11 @@ int tb_path_deactivate_hop(struct tb_port *port, int hop_index)
 	return __tb_path_deactivate_hop(port, hop_index, true);
 }
 
-static void __tb_path_deactivate_hops(struct tb_path *path, int first_hop)
+static void __tb_path_deactivate_hops(struct tb_path *path, int nhops)
 {
 	int i, res;
 
-	for (i = first_hop; i < path->path_length; i++) {
+	for (i = 0; i < nhops; i++) {
 		res = __tb_path_deactivate_hop(path->hops[i].in_port,
 					       path->hops[i].in_hop_index,
 					       path->clear_fc);
@@ -475,7 +475,7 @@ void tb_path_deactivate(struct tb_path *path)
 	       path->hops[0].in_port->port,
 	       tb_route(path->hops[path->path_length - 1].out_port->sw),
 	       path->hops[path->path_length - 1].out_port->port);
-	__tb_path_deactivate_hops(path, 0);
+	__tb_path_deactivate_hops(path, path->path_length);
 	__tb_path_deallocate_nfc(path, 0);
 	path->activated = false;
 }
@@ -530,14 +530,17 @@ int tb_path_activate(struct tb_path *path)
 		struct tb_regs_hop hop = { 0 };
 
 		/* If it is left active deactivate it first */
-		__tb_path_deactivate_hop(path->hops[i].in_port,
-				path->hops[i].in_hop_index, path->clear_fc);
+		res = __tb_path_deactivate_hop(path->hops[i].in_port,
+					       path->hops[i].in_hop_index,
+					       path->clear_fc);
+		if (res)
+			goto err_deactivate;
 
 		/* Needed for USB4 routers, read path config space before write */
 		res = tb_port_read(path->hops[i].in_port, &hop, TB_CFG_HOPS,
 				   2 * path->hops[i].in_hop_index, 2);
 		if (res)
-			goto err;
+			goto err_deactivate;
 
 		hop.next_hop = path->hops[i].next_hop_index;
 		hop.out_port = path->hops[i].out_port->port;
@@ -575,15 +578,17 @@ int tb_path_activate(struct tb_path *path)
 		tb_dump_hop(&path->hops[i], &hop);
 		res = tb_port_write(path->hops[i].in_port, &hop, TB_CFG_HOPS,
 				    2 * path->hops[i].in_hop_index, 2);
-		if (res) {
-			__tb_path_deactivate_hops(path, 0);
-			__tb_path_deallocate_nfc(path, 0);
-			goto err;
-		}
+		if (res)
+			goto err_deactivate;
 	}
 	path->activated = true;
 	tb_dbg(path->tb, "%s path activation complete\n", path->name);
 	return 0;
+
+err_deactivate:
+	/* The last write may have reached the router despite an error. */
+	__tb_path_deactivate_hops(path, i + 1);
+	__tb_path_deallocate_nfc(path, 0);
 err:
 	tb_warn(path->tb, "%s path activation failed: %d\n", path->name, res);
 	return res;
