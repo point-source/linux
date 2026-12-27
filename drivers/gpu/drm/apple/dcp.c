@@ -3258,6 +3258,10 @@ static const struct of_device_id of_match[] = {
 };
 MODULE_DEVICE_TABLE(of, of_match);
 
+#if IS_ENABLED(CONFIG_DRM_APPLE_KUNIT_TEST)
+#include "tests/dcp-aux-test.c"
+#endif
+
 static struct platform_driver apple_platform_driver = {
 	.probe		= dcp_platform_probe,
 	.remove		= dcp_platform_remove,
