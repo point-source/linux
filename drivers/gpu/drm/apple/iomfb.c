@@ -192,7 +192,6 @@ void dcp_host_get_state(void *dcp_ptr, struct dcp_rs_host_state *out)
 	out->retirement_logically_off = dcp_retirement_logically_off(dcp);
 	out->crc_enabled = dcp->crc_enabled;
 	out->disable_rt_bandwidth = dcp_disable_rt_bandwidth;
-	out->connector_connected = dcp->connector && dcp->connector->connected;
 }
 
 void dcp_host_get_bw_info(void *dcp_ptr, struct dcp_rs_host_bw_info *out)
@@ -1525,6 +1524,31 @@ static struct dptx_link dcp_tunnel_link(struct apple_dcp *dcp, const struct dptx
 		return (struct dptx_link){};
 
 	return link;
+}
+
+/*
+ * The route can be withdrawn or retrained while a color update is in
+ * flight. Check again before asking for a swap ID. The claim outlives
+ * HPD and an idle link is only a budget for a future modeset.
+ */
+bool dcp_host_can_start_swap(void *dcp_ptr)
+{
+	struct apple_dcp *dcp = dcp_ptr;
+	struct dptx_link link;
+
+	if (!dcp->connector || !READ_ONCE(dcp->connector->connected))
+		return false;
+	if (!READ_ONCE(dcp->tunnel_service))
+		return !dcp_tunnel_active(dcp);
+
+	guard(spinlock_irqsave)(&dcp->link_lock);
+	if (dcp->tunnel_hpd != DCP_TUNNEL_HPD_ASSERTED || !dcp->valid_mode ||
+	    !dcp->tunnel_stream.clock)
+		return false;
+
+	/* Confirmation and later link changes check the stream bandwidth. */
+	link = dcp_tunnel_link(dcp, READ_ONCE(dcp->tunnel_port), false);
+	return dptx_link_valid(link);
 }
 
 /*

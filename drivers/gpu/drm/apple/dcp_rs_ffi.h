@@ -84,7 +84,6 @@ struct dcp_rs_host_state {
 	bool retirement_logically_off;
 	bool crc_enabled;
 	bool disable_rt_bandwidth;
-	bool connector_connected;
 };
 
 /* Layout-identical to `crate::iomfb_host::HostBwInfo`. */
@@ -242,6 +241,7 @@ void dcp_host_on_swap_complete(void *dcp, u32 swap_id, bool is_v26_6,
 			       u8 opaque0, u64 opaque_ts, const u64 *timestamps,
 			       bool check_neo_blank);
 void dcp_host_on_swap_submitted(void *dcp, u32 ret_status, bool is_clear);
+bool dcp_host_can_start_swap(void *dcp);
 void dcp_host_skip_swap(void *dcp, bool defer);
 void dcp_host_set_crashed(void *dcp);
 void dcp_host_set_mode_flags(void *dcp, s32 during_modeset, s32 valid_mode,

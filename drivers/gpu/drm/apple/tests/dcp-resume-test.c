@@ -841,6 +841,42 @@ static struct test_output *start_stream(struct kunit *test, bool hdr)
 	return out;
 }
 
+static void dcp_swap_after_stop(struct kunit *test)
+{
+	struct test_output *out = start_stream(test, true);
+	struct apple_dcp *dcp = &out->dcp;
+
+	KUNIT_ASSERT_TRUE(test, dcp_host_can_start_swap(dcp));
+	/* The connector can remain attached throughout a link change. */
+	idle_output(test);
+	KUNIT_EXPECT_TRUE(test, out->connector.connected);
+	KUNIT_EXPECT_FALSE(test, dcp_host_can_start_swap(dcp));
+
+	link_command(test, DPTX_APCALL_WILL_CHANGE_LINKG_CONFIG, 0);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_5_4);
+	link_command(test, DPTX_APCALL_DID_CHANGE_LINK_CONFIG, 0);
+	KUNIT_EXPECT_FALSE(test, dcp_host_can_start_swap(dcp));
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 2);
+	KUNIT_EXPECT_TRUE(test, dcp_host_can_start_swap(dcp));
+
+	link_command(test, DPTX_APCALL_DEACTIVATE, 0);
+	KUNIT_EXPECT_FALSE(test, dcp_host_can_start_swap(dcp));
+}
+
+static void dcp_swap_during_withdrawal(struct kunit *test)
+{
+	struct test_output *out = start_stream(test, false);
+	struct apple_dcp *dcp = &out->dcp;
+
+	KUNIT_ASSERT_TRUE(test, dcp_host_can_start_swap(dcp));
+	/* The HPD withdrawal reply and connector callback are still pending. */
+	dcp->tunnel_hpd = DCP_TUNNEL_HPD_OFF;
+	dcp->tunnel_stream = (struct dptx_stream){};
+	KUNIT_EXPECT_TRUE(test, out->connector.connected);
+	KUNIT_EXPECT_TRUE(test, dcp->valid_mode);
+	KUNIT_EXPECT_FALSE(test, dcp_host_can_start_swap(dcp));
+}
+
 static void dcp_retrain_late_lanes(struct kunit *test)
 {
 	struct test_output *out = start_stream(test, true);
@@ -1415,6 +1451,8 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_av_before_reprobe),
 	KUNIT_CASE(dcp_confirm_sdr),
 	KUNIT_CASE(dcp_confirm_hdr),
+	KUNIT_CASE(dcp_swap_after_stop),
+	KUNIT_CASE(dcp_swap_during_withdrawal),
 	KUNIT_CASE(dcp_retrain_late_lanes),
 	KUNIT_CASE(dcp_retrain_fallback),
 	KUNIT_CASE(dcp_retrain_lane_loss),

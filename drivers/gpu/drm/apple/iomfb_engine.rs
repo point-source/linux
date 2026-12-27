@@ -397,6 +397,16 @@ impl IomfbEngine {
         }
     }
 
+    fn start_flush_swap(&mut self) {
+        // SAFETY: The host owns this engine and the staged frame.
+        if unsafe { dcp_host_can_start_swap(self.host) } {
+            self.push_swap_start(Continuation::SwapStartForFlush);
+        } else {
+            // SAFETY: This flush has not acquired a swap ID.
+            unsafe { dcp_host_skip_swap(self.host, false) };
+        }
+    }
+
     /// Pushes `swap_start` using the chip's wire encoding and opaque `ClientToken`.
     fn push_swap_start(&mut self, cont: Continuation) {
         let m = self.methods.swap_start;
@@ -1466,14 +1476,7 @@ impl IomfbEngine {
             }
 
             // ---- Swap / flush / clear / Neo blank ----
-            Continuation::FlushAfterMatrix => {
-                if self.host_state().connector_connected {
-                    self.push_swap_start(Continuation::SwapStartForFlush);
-                } else {
-                    // SAFETY: Fake vblank when disconnected so atomic commit does not hang.
-                    unsafe { dcp_host_skip_swap(self.host, false) };
-                }
-            }
+            Continuation::FlushAfterMatrix => self.start_flush_swap(),
             Continuation::SwapStartForFlush => {
                 let (swap_id, _ret) = self.parse_swap_start_id(out);
                 let off = self.swap_id_offset;
@@ -2275,11 +2278,8 @@ impl IomfbEngine {
                 4,
                 Continuation::FlushAfterMatrix,
             );
-        } else if st.connector_connected {
-            self.push_swap_start(Continuation::SwapStartForFlush);
         } else {
-            // SAFETY: Fake vblank when disconnected so atomic commit does not hang.
-            unsafe { dcp_host_skip_swap(self.host, false) };
+            self.start_flush_swap();
         }
     }
 

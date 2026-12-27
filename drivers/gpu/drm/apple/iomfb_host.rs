@@ -46,7 +46,6 @@ pub struct HostState {
     pub retirement_logically_off: bool,
     pub crc_enabled: bool,
     pub disable_rt_bandwidth: bool,
-    pub connector_connected: bool,
 }
 
 /// Bandwidth scratch/doorbell MMIO registers resolved from DT by host C code.
@@ -201,6 +200,7 @@ extern "C" {
         check_neo_blank: bool,
     );
     pub fn dcp_host_on_swap_submitted(dcp: *mut c_void, ret_status: u32, is_clear: bool);
+    pub fn dcp_host_can_start_swap(dcp: *mut c_void) -> bool;
     pub fn dcp_host_skip_swap(dcp: *mut c_void, defer: bool);
     pub fn dcp_host_set_crashed(dcp: *mut c_void);
     pub fn dcp_host_set_mode_flags(
