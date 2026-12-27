@@ -24,15 +24,15 @@ root or input, disconnection and removal. A two-display test checks
 that each input resolves its own output. Unplugging a router beyond
 the dock must leave the display on the dock itself reachable.
 
-The third change ports the opt-in lab clock to the standalone CIO4 PHY
-in WIP_170-atc. The NHI and PHY must both be built in. The dp_lab
-parameter defaults to off. The hardware checks restrict this experiment
-to the measured front-left controller on j614c and four lanes of HBR2
-or HBR3. A downstream monitor or dock model never selects a clock.
-The code checks the controller, power links, active route, adapter
-state, PHY mode and register ranges. The DP IN address and PLL sequence
-are still specific to this controller. They need a hardware resource
-binding and driver-owned sequencing before general use.
+The clock experiment requires the NHI and CIO4 PHY built in. Its
+single dp_tunnel option defaults to off and is read-only at runtime.
+The driver checks the measured front-left controller on j614c, power
+links, active route, adapters, PHY mode and register ranges. The
+initial clock supports HBR2 and HBR3. It passes a limit of one, two
+or four lanes to the transmitter. A downstream monitor or dock model
+never selects a clock. The DP IN address and PLL sequence still need
+a hardware resource binding and driver-owned sequencing before
+general use.
 
 The branch also includes the two changes from usb4/tmu-start. New
 bonded USB4 links starting in HiFi-Bi mode inhibit time sync at
@@ -60,13 +60,11 @@ adapter pointer crosses the callback boundary. Loss revokes the cookie,
 including when domain removal leaves a working tunnel programmed.
 Discovery of existing video does not start preparation.
 
-The CIO4 experiment records the cookie for its measured host input.
-The notification itself leaves hardware alone. The dp_auto_clock
-option defaults to off. When enabled with dp_lab, it requires a
-consumer to pass the original activation ID to tb_dp_source_prepare()
-along with dedicated work for physical path loss. This replaces the
-unscoped preparation write in automatic mode. A standalone build
-without a consumer will not start the clock automatically.
+When enabled, CIO4 records the cookie for its measured host input
+and offers it to the display driver through the connector. The
+notification alone leaves hardware untouched. The consumer calls
+tb_dp_source_prepare() with this ID and dedicated work for physical
+path loss. Without a consumer the clock stays idle.
 
 The connection manager takes a reference to the domain, drops the
 source list lock, takes the domain lock and looks up the ID again.
@@ -98,11 +96,9 @@ must put its connector reference on success. Consume it after the
 domain lock is dropped. A reference keeps the node alive but cannot
 guarantee that the activation remains current.
 
-The matching DP integration lab consumer resolves and selects the
-crossbar itself. The initial request, transmitter commands and HPD
-sequence still need an external coordinator. Firmware waits must stay
-outside the domain lock. Manual split preparation remains a lab
-diagnostic with no caller-supplied activation ID.
+The matching display driver selects the crossbar, issues transmitter
+requests and handles HPD. Firmware waits stay outside the domain
+lock. The host has no separate userspace preparation path.
 
 ## Controller and stream ownership
 
@@ -279,9 +275,8 @@ testing of a lower-rate receiver remains open.
 
 When the destination is waiting for DPRX, the Apple host can offer
 a new source ID to a listener for that connector and local input.
-It does so only on the supported first input with both dp_auto_clock
-and dp_auto_start enabled. The latter defaults to off. It controls
-new offers only. Turning it off leaves existing ownership intact.
+This requires dp_tunnel and the supported first input. An offer
+can wait for a late listener while receiver negotiation is pending.
 
 Registration never replays discovery or adopts a running tunnel.
 The connection manager queues work during publication. The worker
@@ -429,9 +424,9 @@ transmitter callbacks and color selection also passed a separate
 check using simulated link requests and Linux DP bandwidth helpers.
 
 The physical run on build 50 used the earlier four-lane code.
-One- and two-lane operation still need physical validation. Keep the
-manual path at four lanes. No clock sequence, USB4 lane configuration
-or generic bandwidth preference changed.
+One- and two-lane operation still need physical validation. The clock
+sequence, USB4 lane configuration and generic bandwidth preference
+stayed the same.
 
 ### For Humans — choosing a usable reduced capability
 
@@ -692,7 +687,7 @@ setup even with an UHBR-capable output. It still accepts only HBR2
 and HBR3 at this boundary. The transmitter gets the lower adapter
 limits, and later commands remain bounded by the prepared route.
 An output claiming UHBR13.5 or UHBR20 without mandatory UHBR10
-is rejected. Manual operation has the previous restrictions.
+is rejected.
 
 A software replay covered 36 supported rate and lane combinations
 with four sets of higher-rate flags. The display driver rejected
@@ -816,3 +811,25 @@ Both lookups now match all 79 expectations. They retain all
 27 enabled board paths and reject all three disabled routers.
 The 69 existing public guest tests also passed with KASAN
 and lockdep. This does not enable another port or machine.
+
+### For Humans — automatic host preparation only
+
+The host through 8c52b18de89a drops the dp_prepare and dp_source_id
+attributes and the PHY retry path. The old dp_lab, dp_auto_clock
+and dp_auto_start switches no longer enable anything. Initial setup
+leaves input events alone. A failed preparation consumes the attempt.
+The driver still checks the activation and limits before HPD.
+
+A local comparison used all 1,048,576 pairs of encoded rate, lane
+and higher-rate fields from the two adapters, including reserved
+encodings. The old automatic path and its replacement agreed on
+every return code and limit with both GCC and Clang. Of the
+synthetic pairs, 1,080 admitted HBR2 and 360 admitted HBR3.
+
+The paired arm64 guest used display 3e40b256afa9 with KASAN and
+lockdep. All 113 cases passed, as did a separate local run with 15
+additional simulated ownership cases. With Apple DRM built in and
+KUnit off, a 16 KiB kernel linked both with the USB4 host and PHY
+built in and with them as modules. Only the built-in combination
+includes the experimental preparation path. The new pair still
+needs physical validation on an appropriate kernel.
