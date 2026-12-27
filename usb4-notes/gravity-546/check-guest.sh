@@ -18,7 +18,7 @@ BEGIN {
 	expected["apple-dcp-vblank"] = 14
 	expected["apple-dcp-typec"] = 2
 	expected["apple-dcp-color"] = 6
-	expected["apple-dcp-resume"] = 58
+	expected["apple-dcp-resume"] = 60
 	expected["thunderbolt"] = 60
 	expected["apple-display-crossbar"] = 4
 }

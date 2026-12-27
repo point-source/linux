@@ -355,6 +355,33 @@ responses. The saved-state and deferred cases substituted an owner
 for the USB4 source. The tests exercise Linux callback ordering.
 They cannot identify the cause of the physical link failure.
 
+## Check the path before a new frame
+
+The connector can still report connected while the transmitter is
+inactive or the driver is withdrawing HPD. A color matrix command
+can also finish after a bandwidth reduction invalidated the mode.
+Check the active path just before asking the controller to start a
+swap. A saved idle budget can help select a future mode. It cannot
+carry the current frame.
+
+An extra guest test exercised the C flush, Rust command engine and
+the continuation after a matrix update. The test recorded requests
+in place of the transport. Nine of twenty cases issued an unexpected
+swap start before the check. The four conditions below each affected
+the direct and delayed paths.
+
+* Both the link rate and lane count went to zero.
+* The transmitter deactivated.
+* HPD withdrawal was pending.
+* HPD withdrawal failed while the driver kept the claim.
+
+A bandwidth reduction during the matrix command accounted for the
+ninth case. All twenty passed with the check. The healthy tunnel,
+native output and completed retrain still issued one request each.
+A completed withdrawal or a disconnect suppressed the request on
+both revisions. These tests cover the decision to start a new swap.
+A swap already in flight has its own completion and lifetime rules.
+
 ## Failures before the first frame
 
 The display request, the HPD assertion and the controller's connected
