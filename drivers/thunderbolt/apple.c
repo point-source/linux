@@ -482,6 +482,9 @@ static void apple_nhi_ring_configure(struct tb_ring *ring, u32 flags, u32 e2e_fl
 }
 
 #if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
+/* The clock resource belongs to DP IN 0 on the supported host. */
+#define APPLE_DP_IN0_PORT	5
+
 static bool dp_tunnel;
 module_param(dp_tunnel, bool, 0444);
 MODULE_PARM_DESC(dp_tunnel, "Enable experimental USB4 DP tunneling on the j614c front-left port");
@@ -520,9 +523,15 @@ static int apple_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie);
 static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 				   struct tb_dp_source_route *route);
 
+static bool apple_dp_in_supported(struct tb_nhi *nhi, u8 port)
+{
+	/* Leave pairing unchanged unless this host owns the source clock. */
+	return !apple_dp_host(nhi_to_anhi(nhi)) || port == APPLE_DP_IN0_PORT;
+}
+
 static unsigned int apple_dp_preferred_min_rate(struct tb_nhi *nhi, u8 port)
 {
-	if (port != 5 || !apple_dp_host(nhi_to_anhi(nhi)))
+	if (port != APPLE_DP_IN0_PORT || !apple_dp_host(nhi_to_anhi(nhi)))
 		return 0;
 
 	return 5400;
@@ -534,7 +543,7 @@ static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool
 	struct apple_nhi *anhi = nhi_to_anhi(nhi);
 
 	/* Only the first DP input has a validated clock sequence. */
-	if (port != 5 || !apple_dp_host(anhi))
+	if (port != APPLE_DP_IN0_PORT || !apple_dp_host(anhi))
 		return;
 
 	apple_dp_source_change(&anhi->dp_source, cookie, active);
@@ -549,6 +558,7 @@ static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool
 
 static const struct tb_nhi_ops apple_nhi_ops = {
 #if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
+	.dp_in_supported = apple_dp_in_supported,
 	.dp_preferred_min_rate = apple_dp_preferred_min_rate,
 	.dp_source = apple_dp_source_notify,
 	.dp_prepare = apple_dp_source_prepare,
@@ -801,9 +811,8 @@ static int apple_dp_read_link(struct apple_nhi *anhi, struct apple_dp_limits *li
 	int ret, i;
 
 	lockdep_assert_held(&anhi->tb->lock);
-	/* Port 5 is physically wired to DP IN 0 on this controller. */
 	if (!apple_dp_host(anhi) || !root ||
-	    root->is_unplugged || root->config.max_port_number < 5)
+	    root->is_unplugged || root->config.max_port_number < APPLE_DP_IN0_PORT)
 		return -ENODEV;
 
 	if (!pds || pds->num_pds != 4)
@@ -812,7 +821,7 @@ static int apple_dp_read_link(struct apple_nhi *anhi, struct apple_dp_limits *li
 		if (!pds->pd_links[i] || !pm_runtime_active(pds->pd_devs[i]))
 			return -EHOSTDOWN;
 
-	in = &root->ports[5];
+	in = &root->ports[APPLE_DP_IN0_PORT];
 	out = tb_dp_tunnel_output(anhi->tb, in);
 	if (!out)
 		return -ENODEV;
@@ -841,7 +850,7 @@ static int apple_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie)
 	u32 common;
 	int ret;
 
-	if (port != 5 || !cookie || source->cookie != cookie)
+	if (port != APPLE_DP_IN0_PORT || !cookie || source->cookie != cookie)
 		return -ESTALE;
 	if (!source->armed || !source->consumed)
 		return -EAGAIN;
@@ -893,7 +902,7 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 	int ret;
 
 	lockdep_assert_held(&anhi->tb->lock);
-	if (port != 5 || !apple_dp_host(anhi))
+	if (port != APPLE_DP_IN0_PORT || !apple_dp_host(anhi))
 		return -EOPNOTSUPP;
 	if (anhi->dp_source.cookie != cookie)
 		return -ESTALE;
