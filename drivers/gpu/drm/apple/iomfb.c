@@ -1893,8 +1893,9 @@ void dcp_flush(struct drm_crtc *crtc, struct drm_atomic_commit *commit)
 	int plane_idx;
 
 	static_assert(DCP_MAX_PLANES == SWAP_SURFACES);
-	/* A failed tunnel modeset cannot guarantee a swap completion. */
-	if (!dcp->iomfb_rs || (dcp_tunnel_active(dcp) && !READ_ONCE(dcp->valid_mode))) {
+	/* Power or modeset failure leaves no swap to complete this flip. */
+	if (!dcp->iomfb_rs || to_apple_crtc(crtc)->power_failed ||
+	    (dcp_tunnel_active(dcp) && !READ_ONCE(dcp->valid_mode))) {
 		dcp_drm_crtc_vblank_next(dcp->crtc);
 		return;
 	}
@@ -2002,23 +2003,16 @@ bool iomfb_channels_idle(struct apple_dcp *dcp)
 	return dcp_rs_iomfb_is_idle(dcp->iomfb_rs);
 }
 
-void iomfb_poweron(struct apple_dcp *dcp)
+int iomfb_poweron(struct apple_dcp *dcp)
 {
 	int ret;
 
 	dev_info(dcp->dev, "dcp_poweron() starting\n");
 	ret = dcp_rs_iomfb_poweron(dcp->iomfb_rs);
-	if (ret < 0) {
-		if (ret == -ETIMEDOUT)
-			dev_warn(dcp->dev,
-				 "wait for power timed out, connector will be broken\n");
-		else
-			dev_warn(dcp->dev, "dcp_poweron failed: %d\n", ret);
-		if (dcp->connector)
-			drm_connector_set_link_status_property(
-				&dcp->connector->base,
-				DRM_MODE_LINK_STATUS_BAD);
-	}
+	if (ret < 0)
+		dev_warn(dcp->dev, "dcp_poweron failed: %d\n", ret);
+
+	return ret;
 }
 
 void iomfb_poweroff(struct apple_dcp *dcp)

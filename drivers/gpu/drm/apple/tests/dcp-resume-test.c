@@ -384,6 +384,30 @@ static void count_probes(struct work_struct *work)
 	out->probes++;
 }
 
+static void dcp_resume_power_error(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct apple_dcp *dcp = &out->dcp;
+	int ret;
+
+	check_restore(test, true);
+	INIT_WORK(&out->connector.hotplug_wq, count_probes);
+	dcp->valid_mode = true;
+	dcp->hdr10_active = true;
+
+	/* This fixture has no IOMFB engine. Power-on must fail. */
+	ret = dcp_poweron(&out->pdev);
+	flush_work(&out->connector.hotplug_wq);
+	KUNIT_EXPECT_EQ(test, ret, -ENODEV);
+	KUNIT_EXPECT_FALSE(test, dcp->valid_mode);
+	KUNIT_EXPECT_FALSE(test, dcp->hdr10_active);
+	KUNIT_EXPECT_TRUE(test, out->connector.connected);
+	KUNIT_EXPECT_EQ(test, out->probes, 1);
+	/* Only the worker may change link status after the commit. */
+	KUNIT_EXPECT_EQ(test, out->connector.base.state->link_status, DRM_LINK_STATUS_GOOD);
+}
+
 static unsigned int probe_mode_count(struct test_output *out)
 {
 	struct drm_connector *conn = &out->connector.base;
@@ -1299,6 +1323,7 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_420_only),
 	KUNIT_CASE(dcp_resume_other_vic),
 	KUNIT_CASE(dcp_resume_earlier_edid),
+	KUNIT_CASE(dcp_resume_power_error),
 	KUNIT_CASE(dcp_probe_late_lanes),
 	KUNIT_CASE(dcp_probe_while_idle),
 	KUNIT_CASE(dcp_resume_deferred),
