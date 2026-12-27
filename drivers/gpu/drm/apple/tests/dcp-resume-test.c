@@ -426,6 +426,42 @@ static void dcp_late_modes_after_loss(struct kunit *test)
 	check_late_modes(test, true);
 }
 
+static void check_unbind_hotplug(struct kunit *test, bool restart_failed)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct work_struct *probe = &out->connector.hotplug_wq;
+	struct apple_dcp *dcp = &out->dcp;
+	int ret;
+
+	INIT_WORK(probe, count_probes);
+	dptxep_init_tunnel(dcp);
+	schedule_work(probe);
+	flush_work(probe);
+	KUNIT_ASSERT_EQ(test, out->probes, 1);
+
+	/* An incomplete idle transition returns before any hardware work. */
+	dcp->diag_idle_done = restart_failed;
+	dcp->diag_idle_complete = false;
+	ret = dcp_prepare_unbind(&out->pdev);
+	KUNIT_EXPECT_EQ(test, ret, restart_failed ? -EIO : 0);
+
+	/* A late message may still request work during final blanking. */
+	KUNIT_EXPECT_FALSE(test, schedule_work(probe));
+	flush_work(probe);
+	KUNIT_EXPECT_EQ(test, out->probes, 1);
+}
+
+static void dcp_unbind_hotplug(struct kunit *test)
+{
+	check_unbind_hotplug(test, false);
+}
+
+static void dcp_unbind_hotplug_failed_restart(struct kunit *test)
+{
+	check_unbind_hotplug(test, true);
+}
+
 enum av_order {
 	AV_EARLY,
 	AV_LATE,
@@ -892,6 +928,8 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_earlier_edid),
 	KUNIT_CASE(dcp_late_modes),
 	KUNIT_CASE(dcp_late_modes_after_loss),
+	KUNIT_CASE(dcp_unbind_hotplug),
+	KUNIT_CASE(dcp_unbind_hotplug_failed_restart),
 	KUNIT_CASE(dcp_av_before_probe),
 	KUNIT_CASE(dcp_av_after_probe),
 	KUNIT_CASE(dcp_av_after_disconnect),

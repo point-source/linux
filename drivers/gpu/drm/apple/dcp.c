@@ -2732,6 +2732,14 @@ static int dcp_comp_bind(struct device *dev, struct device *main, void *data)
 	return 0;
 }
 
+static void dcp_stop_hotplug(struct apple_dcp *dcp)
+{
+	/* The firmware may still report hotplug during final blanking. */
+	if (dcp->connector)
+		disable_work_sync(&dcp->connector->hotplug_wq);
+	dptxep_fini_tunnel(dcp);
+}
+
 int dcp_prepare_unbind(struct platform_device *pdev)
 {
 	struct apple_dcp *dcp = platform_get_drvdata(pdev);
@@ -2740,8 +2748,7 @@ int dcp_prepare_unbind(struct platform_device *pdev)
 	if (!dcp)
 		return 0;
 
-	/* Drain tunnel work before the DRM objects can be destroyed. */
-	dptxep_fini_tunnel(dcp);
+	dcp_stop_hotplug(dcp);
 	ret = neo_diag_resume_one(dcp);
 	if (ret)
 		return ret;
@@ -2766,7 +2773,9 @@ static void dcp_comp_unbind(struct device *dev, struct device *main, void *data)
 	if (!dcp)
 		return;
 
-	dptxep_fini_tunnel(dcp);
+	/* Bind errors can bypass the normal DRM unbind preparation. */
+	if (!dcp->unbinding)
+		dcp_stop_hotplug(dcp);
 	dcp_retirement_stop(dcp);
 	dcp_typec_set_ready(dcp, false);
 	if (dcp->typec_hpd_mux) {
@@ -2891,6 +2900,8 @@ static void dcp_comp_unbind(struct device *dev, struct device *main, void *data)
 	dcp->clk = NULL;
 	dcp_retirement_fini(dcp);
 	iomfb_destroy(dcp);
+	dcp->connector = NULL;
+	dcp->crtc = NULL;
 }
 
 static const struct component_ops dcp_comp_ops = {
