@@ -116,6 +116,48 @@ presence and command outcome. The physical control above used the
 older kernel. It demonstrates the low callback during an ordinary
 modeset and does not validate this fix on hardware.
 
+## A physical failure during an ordinary modeset
+
+A later private build included the final-callback check from
+554c0bb9963d and a passive tracepoint at the mode decision. The
+host stayed awake. The panel stayed active. The external display
+used 5120 × 2160 at 71.998 Hz with RGB10 PQ before and after the
+blank. The rate and lane count were both zero for 150.384 seconds.
+
+| From the first power-on | Observation |
+| ---: | --- |
+| 21.509 ms | The transmitter accepted HBR3 and four lanes |
+| 564.857 ms | The controller reported link preparation failure |
+| 575.217 ms | Linux requested the original timing and color |
+| 576.714 ms | Linux returned `-ENOLINK` despite a successful controller reply |
+| 750.261 ms | The USB4 connection manager lost the remote DP output |
+| 6594.382 ms | The replacement claim selected the same timing and color |
+| 6839.993 ms | The replacement modeset returned success |
+| 6848.469 ms | The first ordinary external frame completed |
+
+Each elapsed time uses the power-on marker in its own clock domain.
+The controller delivered a low during the first modeset. Linux
+invalidated the mode, scheduled a fallback vblank and reported bad
+link status before losing the source. No ordinary external frame
+was submitted between the failed attempt and the successful modeset.
+All 15,135 trace entries were accounted for, including 7,523 frame
+events across both outputs.
+
+The remote output was absent for 2.770 seconds. A bounded offer
+window after loss let the next activation take a new source and
+claim on the same router. DRM link status stayed bad across the
+replacement, even though two external frames completed and a later
+camera check saw two changing patterns. The check requiring good
+link status timed out. A frame completion gives no precise time
+for visible recovery.
+
+The [DRM connector contract](https://docs.kernel.org/gpu/drm-kms.html#standard-connector-properties)
+expects an atomic client to reset link status to good when retrying
+a failed modeset. Check the client request separately from the mode
+result. These observations validate rejection of the failed attempt
+on one private build. The preparation failure still precedes the
+modeset and its cause remains open.
+
 ## When a replacement needs a new offer
 
 Two long sleeps on one private build show why it helps to separate
