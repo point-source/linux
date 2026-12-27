@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/usb/apple,t6041-usb4-acio.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Apple T6041 USB4 host router
+
+maintainers:
+  - Asahi Linux <asahi@lists.linux.dev>
+
+description: |
+  Each USB4 port has a Converged I/O (ACIO) complex containing a host
+  router, a native host interface and a DART. The USB-C connector links
+  the router to the PHY that supplies its high-speed lanes. The clock
+  control window for a DisplayPort input is separate from the root
+  controller and the native host interface.
+
+select:
+  properties:
+    compatible:
+      contains:
+        const: apple,t6041-usb4-acio
+  required:
+    - compatible
+
+properties:
+  compatible:
+    items:
+      - const: apple,t6041-usb4-acio
+      - const: apple,t8103-usb4-acio
+
+  reg:
+    minItems: 2
+    items:
+      - description: Root controller
+      - description: SRAM shared with the I/O coprocessor
+      - description: Clock controls for DisplayPort input 0
+
+  reg-names:
+    minItems: 2
+    items:
+      - const: rc
+      - const: sram
+      - const: dp-in0
+
+  mboxes:
+    maxItems: 1
+
+  resets:
+    maxItems: 1
+
+  power-domains:
+    items:
+      - description: Converged I/O
+      - description: Converged I/O PCIe
+      - description: Converged I/O USB
+      - description: PCIe
+
+  pinctrl-names:
+    const: default
+
+  pinctrl-0: true
+
+  thunderbolt-switch: true
+
+  "#address-cells":
+    const: 2
+
+  "#size-cells":
+    const: 2
+
+  ranges: true
+
+  nonposted-mmio: true
+
+  ports:
+    $ref: /schemas/graph.yaml#/properties/ports
+    properties:
+      port@1:
+        $ref: /schemas/graph.yaml#/properties/port
+        description: Connection to the USB4 port on the USB-C connector.
+
+    required:
+      - port@1
+
+patternProperties:
+  "^iommu@[0-9a-f]+$":
+    type: object
+    description: DART for the native host interface
+
+  "^nhi@[0-9a-f]+$":
+    type: object
+    description: Native host interface
+
+required:
+  - compatible
+  - reg
+  - reg-names
+  - mboxes
+  - resets
+  - power-domains
+  - thunderbolt-switch
+  - "#address-cells"
+  - "#size-cells"
+  - ranges
+  - ports
+
+allOf:
+  - $ref: usb-switch.yaml#
+  - if:
+      properties:
+        reg:
+          minItems: 3
+    then:
+      properties:
+        reg-names:
+          minItems: 3
+    else:
+      properties:
+        reg-names:
+          maxItems: 2
+
+additionalProperties: false
+...
