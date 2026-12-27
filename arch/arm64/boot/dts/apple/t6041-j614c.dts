@@ -56,6 +56,14 @@
 	};
 };
 
+/* The first DP input of the ATC1 router has its own clock controls. */
+&usb4_1_acio {
+	reg = <3 0x89ac0000 0 0xc000>,
+	      <3 0x89080000 0 0x20000>,
+	      <3 0x89e50000 0 0x10>;
+	reg-names = "rc", "sram", "dp-in0";
+};
+
 &fpwm0 {
 	status = "okay";
 };
