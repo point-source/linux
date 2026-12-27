@@ -1,0 +1,94 @@
+# For Humans — USB4 DisplayPort on Gravity 546
+
+This experimental integration series starts at Gravity 7c954ab42ec3.
+The Thunderbolt sources match the maintainer's 270 topic at bfaa5a2ac960.
+The display sources start with the 200 topic at b60601d094ba, including
+its vblank timer. The three independent topics on this fork are
+`usb4/path-reuse`, `usb4/dp-adapters` and `usb4/dcp-scanout`. Their
+changes are already included here.
+
+## How the pieces fit
+
+1. The USB4 connection manager admits the path and checks both adapters.
+   It publishes a source with a connector, input and activation ID.
+   Receiver negotiation can run concurrently with source preparation.
+   An offer is still tentative until the driver has verified it.
+2. ACIO owns the optional DP input clock resource. The PHY driver checks
+   both graph links and the powered USB4 state. The Apple driver supports
+   the first DP input on a single T6041 route behind a default-off opt-in.
+   Extending this to another port needs verified wiring and clock controls.
+3. The display crossbar reserves the stream across physical and tunneled
+   outputs. DRM validates the native PHY, claims an available transmitter,
+   watches the source and rechecks it before HPD. A replacement can wait
+   while the previous CRTC releases the stream.
+4. Firmware link limits and the accepted link are tracked separately.
+   The mode chooser accounts for the actual link, clock margin and line
+   padding. The uncompressed path supports RBR through HBR3 and 1, 2 or
+   4 lanes. It excludes compression and 4:2:0-only timings. HDR is an
+   experimental opt-in for a restricted RGB10 PQ preset.
+5. The display driver invalidates stale EDID and timing data on route
+   changes, tracks completed swaps by ID and holds scanout per surface.
+   It can drop an unusable external mode from a saved atomic state
+   while restoring the panel.
+
+## Reproduce the guest run
+
+Use a native arm64 Linux build host with a full local copy of this
+branch. The script uses Bash, Git, GNU Make and binutils, Clang, the
+kernel Rust and bindgen prerequisites, GNU tar, GNU coreutils and QEMU
+for AArch64. Tested with Clang 22, Rust 1.100 and QEMU 10.2. Reserve
+about 5 GiB of scratch space for the source, objects and logs.
+
+From the repository root as an ordinary user, run
+
+```sh
+bash usb4-notes/gravity-546/test-guest.sh
+```
+
+The script exports the pinned code tree eee5f9d0bdcc to a fresh directory
+and keeps the directory for inspection. The command prints its location.
+`JOBS` controls parallelism and `TMPDIR` chooses scratch storage. The
+guest has no disks, network or device passthrough. It uses 4 KiB pages,
+KASAN and lockdep. The tool checks all eight suites and a clean guest
+exit. It never installs a kernel or changes the host boot configuration.
+
+| Suite | Cases | Main coverage |
+| --- | ---: | --- |
+| Thunderbolt | 58 | Routes, budgets, receiver grants and source offers |
+| Apple display crossbar | 4 | Stream contention, rollback and provider lifetime |
+| DCP auxiliary services | 3 | Controller layout and channel reuse |
+| DCP scanout | 9 | Layer replacement and buffer retirement |
+| DCP vblank | 14 | Event ownership, late callbacks and skipped frames |
+| DCP Type-C | 2 | Lane assignment and shared engines |
+| DCP color | 5 | Payload choice, link encodings and HDR metadata |
+| DCP resume | 41 | Saved modes, late timings, withdrawal and teardown |
+
+All 136 cases passed in a clean build. Separate builds passed 95
+applicable cases with system sleep disabled and 78 with USB4 disabled.
+Runtime power management remained enabled. The 16 KiB configurations
+linked with Apple DRM built in and USB4 either built in or modular.
+GCC also compiled the changed drivers and board tree with a Gravity
+546 configuration adapted by olddefconfig.
+
+Building Apple DRM as a module failed at modpost on both the original
+546 revision and the integration tree. Both builds lacked the same
+four arm64 direct-map and cache symbols. Use built-in Apple DRM for
+these tests.
+
+## Hardware evidence and remaining work
+
+A previous, private Linux build drove a direct 5120 × 2160 display at
+71.998 Hz with a native three-block EDID, four HBR3 lanes and uncompressed
+10-bit RGB PQ. One observed system wake lost the remote DP output and
+recovered the desktop by replacing the source and display claim on the
+same router. The final modeset was about 6.74 s after router thaw. The
+reason for the original path loss remains unknown. That build used a
+different offer policy and receiver timeout.
+
+This tree has only run in virtual machines. Physical validation still
+needs the platform binding and clock sequence reviewed, working native
+inputs, repeated reconnects, wake and bandwidth changes on direct and
+docked displays. Floating transmitters need a compatible claim and release
+path. Short dropouts on an independent display remain unexplained.
+Check color output on the sink before treating a software state as proof
+of HDR accuracy. The results do not establish USB4 or DP conformance.
