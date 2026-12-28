@@ -52,3 +52,38 @@ still have a current input owner and must permit status maintenance.
 The new case failed on that gate while the other 67 resume cases passed.
 Use the existing tunnel-active snapshot; OFF and retiring owners remain
 rejected. This does not confirm a mode or admit a frame.
+
+## Native validation candidate
+
+A new private native candidate contains the reviewed input-IRQ path.
+Its native configuration changes only the release string from the
+preceding candidate. A private first-event bound is separate from the
+normal driver. The initial build was stopped for the pending-mode review
+before its first kernel link; the continuation did not reset its counter.
+
+The exact source archive was audited again. The Image, EFI wrapper and
+build notes agree. All 4,938 signed ARM64 modules preserve their loadable
+sections and BTF; native SPI and SPI-HID drivers remain present. The
+separate initramfs has the same 1,316 modules and exact protection rules.
+The board adds only the three named interrupt properties; every existing
+property and the NHI ring list remain unchanged. The actual native Image
+booted in a diskless, networkless guest with the intended tracing flags.
+
+The candidate is installed with the distribution default and every
+existing rollback image retained. Both original Linux bundles are backed
+up for early automatic restoration. The boot entry is temporary. A fresh
+observed monitor power-off left the internal panel active and USB4
+detached. All seven storage read-only guards held.
+
+The one planned new boot will verify its provenance, restoration,
+protections, service masks and observer closure before a new attachment.
+A separate bounded observer must be tracing before the paired monitor
+relay is turned on. It records accepted link state, IRQ acknowledgment,
+the current firmware service and reply, hotplug callbacks, completed
+swaps and camera capture. The scripted observation does not establish
+changing physical pixels by itself.
+
+No native IRQ result or resolution of the AV reset is claimed here.
+The first physical result must distinguish a decoded notification from
+stable video and from later system wake behavior. The source and object
+cache are retained locally in compressed form for the next iteration.
