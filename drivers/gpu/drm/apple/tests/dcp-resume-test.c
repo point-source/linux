@@ -1562,6 +1562,28 @@ static void dcp_hpd_irq_stale_owner(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, display->external->hpd_irqs, 0);
 }
 
+static void dcp_hpd_irq_pending_mode(struct kunit *test)
+{
+	const enum dcp_tunnel_hpd states[] = {
+		DCP_TUNNEL_HPD_RESUMING, DCP_TUNNEL_HPD_AWAIT_MODE,
+		DCP_TUNNEL_HPD_CONNECT_PENDING, DCP_TUNNEL_HPD_DISCONNECT_PENDING,
+	};
+	struct test_display *display = test->priv;
+	struct apple_dcp *dcp = prepare_hpd_irq(test);
+	int i;
+
+	dcp->valid_mode = false;
+	dcp->during_modeset = true;
+	dcp->tunnel_port->active_link = (struct dptx_link){};
+	for (i = 0; i < ARRAY_SIZE(states); i++) {
+		dcp->tunnel_hpd = states[i];
+		KUNIT_EXPECT_EQ(test, test_hpd_irq(dcp, 3, dcp->tunnel_service), 0);
+		KUNIT_EXPECT_EQ(test, dcp->tunnel_hpd, states[i]);
+		KUNIT_EXPECT_FALSE(test, dcp->valid_mode);
+	}
+	KUNIT_EXPECT_EQ(test, display->external->hpd_irqs, ARRAY_SIZE(states));
+}
+
 static void dcp_hpd_irq_during_teardown(struct kunit *test)
 {
 	struct test_display *display = test->priv;
@@ -1601,6 +1623,7 @@ static void dcp_hpd_irq_rpc_error(struct kunit *test)
 static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_hpd_irq_without_mode),
 	KUNIT_CASE(dcp_hpd_irq_stale_owner),
+	KUNIT_CASE(dcp_hpd_irq_pending_mode),
 	KUNIT_CASE(dcp_hpd_irq_during_teardown),
 	KUNIT_CASE(dcp_hpd_irq_rpc_error),
 	KUNIT_CASE(dcp_resume_retained),

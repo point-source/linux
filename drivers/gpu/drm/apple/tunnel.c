@@ -50,7 +50,7 @@ dptxep_tunnel_hpd_irq(struct apple_dcp *dcp, u64 claim, struct apple_epic_servic
 	    dcp->hdmi_phy_active || dcp->xbar_selected || dptxport_phy_bypassed() ||
 	    dcp_lifecycle_sleeping() || dcp_retirement_is_retired(dcp) ||
 	    dcp_retirement_failed(dcp) || dcp->tunnel_phase != DCP_TUNNEL_WITHDRAW ||
-	    dcp->tunnel_hpd != DCP_TUNNEL_HPD_ASSERTED)
+	    !dcp_tunnel_active(dcp))
 		return -ESTALE;
 
 	/* Status requests can precede the first valid mode or follow a lost mode. */

@@ -26,8 +26,8 @@ mode loss. Unwatch drains both loss and IRQ work outside their locks.
 
 ## Validation and remaining scope
 
-All 168 cases in eight suites passed in a diskless, networkless ARM64
-guest with 16 KiB pages, KASAN and lock checking. Seven new cases cover
+All 169 cases in eight suites passed in a diskless, networkless ARM64
+guest with 16 KiB pages, KASAN and lock checking. Eight new cases cover
 event decoding, subscriptions and coalescing, source replacement,
 a missing video mode, stale services, teardown and RPC failure. The
 existing 161 cases continue to pass. The binding and compiled board were
@@ -44,3 +44,11 @@ cause of the short AV reset. An earlier manual forwarding trial did not
 prevent that reset. Preserve that contrary result. Long-inactivity
 preparation, compositor retry and callback-owned clock configuration
 remain separate investigations.
+
+The pending-mode regression also covers resuming, awaiting the first
+mode, and masked high/low callbacks during a modeset. The initial IRQ
+gate incorrectly required the steady asserted state. All four states
+still have a current input owner and must permit status maintenance.
+The new case failed on that gate while the other 67 resume cases passed.
+Use the existing tunnel-active snapshot; OFF and retiring owners remain
+rejected. This does not confirm a mode or admit a frame.
