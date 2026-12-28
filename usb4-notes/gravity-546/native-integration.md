@@ -129,3 +129,39 @@ This candidate has not yet booted on physical hardware. Its next test
 must distinguish retaining a proposal budget from confirming a new
 active link and delivering changing pixels. The earlier AV loss and
 automatic compositor retry remain separate open issues.
+
+## Physical retry result on the new native candidate
+
+The new private native kernel booted on the same T6041 system. Exact
+image, configuration, modules, active board resource, restored original
+Linux bundles, default and rollback checks passed. The passive startup
+recorder closed normally with zero dropped or overrun counts. Direct
+USB4 still reported two lanes at 20 Gb/s each way, and the camera worked.
+
+A fresh attachment reproduced the short AV/HPD loss. On the subsequent
+completed zero transition, a read-only post-change observation measured
+active rate/lanes zero, saved HBR3/four-lane budget, no pending change,
+active CRTC and invalid mode. This validates the corrected retention
+condition on hardware, without treating the saved pair as an active link.
+
+About 109 seconds after that zero transition, an ordinary same-timing
+HDR request passed atomic validation. The controller selected 5120 by
+2160 at approximately 72 Hz, RGB10 PQ, and HDR metadata became active.
+External swaps completed. The short AV/HPD loss then recurred, and the
+camera did not confirm changing patterns. The temporary SDR restoration
+was attempted on the same owner. Thus the retry rejection is corrected,
+while stable physical HDR output remains unvalidated.
+
+The AV-interface hypothesis was checked separately. The expected started
+callback and open work ran, and the ordinary object-fetch RPC returned
+success. A response used 1,516 bytes, matching an earlier working private
+capture. Neither a missing work item nor a failed object fetch explains
+this observed reset. Changing that RPC's buffer size is unwarranted.
+
+The one-second startup reset, long-inactivity preparation failure and
+compositor retry policy remain separate investigations. The existing
+firmware HPD-IRQ entry point has no input-event caller in this series.
+A future event-handling test needs verified interrupt wiring, current
+source/service ownership, bounded acknowledgment and cancellation before
+power or route release. Its effect on the reset is not established by
+these observations. No such acknowledgment or forwarding was performed.
