@@ -498,6 +498,38 @@ The hardware label and an accepted HBR3 rate cannot supply that fact.
 
 [usb4]: https://www.usb.org/document-library/usb4r-specification-v20
 
+## Native integration candidate prepared
+
+A new private native candidate derives from the complete reviewed
+integration and uses its current frame ownership and completion paths. Its native configuration keeps 16 KiB pages,
+Apple SPI/SPI-HID modules, signature settings and built-in DRM/USB4/CIO4.
+The renamed SEP module remains modular.
+
+The full native image, modules and device trees built. All 4,938
+loadable modules have the expected arm64 ELF format, appended signature,
+release and matching dependency inventory. The initramfs contains
+1,316 modules, native SPI/SPI-HID and the existing protection rules.
+The full source archive was checked before and after the build.
+The EFI payload matches the built Image, release and notes.
+
+A diskless virtual-machine run of that same native Image reached the
+expected stop because no root device was supplied, with function-graph
+tracing enabled. That
+checks startup and tracing arguments. It cannot establish physical
+Apple platform behavior.
+
+The candidate board tree differs from the installed stock tree in
+only the two properties adding the reviewed optional DP clock resource.
+The Linux boot chain requires that matching tree. A separate trial
+entry and an exact, reversible tree substitution preserve the existing
+kernels, stock default and original Linux boot bundles.
+Disposable-file tests covered replacement, partial restore, a failed
+second write, changed contents, collisions and symlinks. A bounded
+passive recorder is prepared for the initial physical startup.
+
+This is preparation evidence. The candidate has not yet booted on
+physical hardware, and the original retained-link failure is unresolved.
+
 ## Next comparison
 
 The long awake controls above reproduced the preparation failure
