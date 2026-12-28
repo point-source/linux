@@ -1014,7 +1014,7 @@ static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step, u64 co
 }
 
 /* Complete the initial indication before clock setup, not as a sink IRQ. */
-static int apple_dp_ack_initial_hpd(struct apple_nhi *anhi, u64 cookie)
+static noinline int apple_dp_ack_initial_hpd(struct apple_nhi *anhi, u64 cookie)
 {
 	void __iomem *input = anhi->acio->dp_in0;
 	u32 events, status;
