@@ -100,3 +100,32 @@ and Thunderbolt suites passed in an isolated 16 KiB ARM64 guest with
 memory sanitization and lock checking. This correction has not yet run
 on physical hardware. It does not explain the earlier AV loss or make
 the compositor schedule an automatic link-status retry.
+
+## Native candidate for the retry correction
+
+A fresh private native candidate includes 580c4ca804b5 and the preceding
+integration. Its configuration changes only the release string from
+the earlier native candidate. The complete source archive was audited.
+The resulting EFI payload, Image, build notes and board were checked.
+That same Image booted in a diskless, networkless virtual machine with
+the intended tracing options, stopping at the expected absent root.
+
+All 4,938 loadable modules retain the expected release and signature.
+Debug data is stripped before signing. Every module's loadable sections
+and BTF were compared with its built object and remained identical.
+The module inventory is unchanged; packaged module bytes fell from
+about 5,882 MiB to 395 MiB. The separate initramfs fell from about
+175 MiB to 44 MiB while retaining the same 1,316 drivers, native inputs
+and exact protection rules. Existing rollback images remain installed.
+
+The board bytes match the earlier verified clock-resource tree. A new
+separate boot entry and one-boot Linux tree transaction are installed,
+with the distribution default unchanged and automatic restoration
+prepared. Disposable-file tests cover partial writes and restoration.
+The recorder closes its reader before releasing the tracer; the actual
+close helper passed a real disposable tracing-instance check.
+
+This candidate has not yet booted on physical hardware. Its next test
+must distinguish retaining a proposal budget from confirming a new
+active link and delivering changing pixels. The earlier AV loss and
+automatic compositor retry remain separate open issues.
