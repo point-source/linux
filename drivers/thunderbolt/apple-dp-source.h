@@ -21,8 +21,18 @@ struct apple_dp_source {
 	bool consumed;
 };
 
-/* Only the status-request bit has a validated acknowledgment sequence. */
+#define APPLE_DP_IN_HPD_CHANGE BIT(0)
 #define APPLE_DP_IN_HPD_IRQ BIT(1)
+#define APPLE_DP_IN_HPD_HIGH BIT(2)
+
+/* Only this initial indication has a verified level-event acknowledgment. */
+static inline bool apple_dp_source_initial_hpd(const struct apple_dp_source *source,
+					     u64 cookie, u32 events, u32 status)
+{
+	return cookie && source->cookie == cookie && source->armed && !source->consumed &&
+	       events == APPLE_DP_IN_HPD_CHANGE &&
+	       status == (APPLE_DP_IN_HPD_CHANGE | APPLE_DP_IN_HPD_HIGH);
+}
 
 static inline int apple_dp_source_irq_mask(const struct apple_dp_source *source,
 					  u64 cookie, u32 events)

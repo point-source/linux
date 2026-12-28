@@ -2481,6 +2481,37 @@ static void tb_test_dp_irq_events(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, apple_dp_source_irq_mask(&source, 8, BIT(1)), -ESTALE);
 }
 
+static void tb_test_dp_initial_hpd(struct kunit *test)
+{
+	const struct apple_dp_limits limits = { .rate = 8100, .lanes = 4 };
+	struct apple_dp_source source = {};
+
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_initial_hpd(&source, 0, 1, 5));
+	apple_dp_source_change(&source, 7, true);
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_initial_hpd(&source, 7, 1, 5));
+	KUNIT_ASSERT_EQ(test, apple_dp_source_begin(&source, 7, limits), 0);
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_initial_hpd(&source, 0, 1, 5));
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_initial_hpd(&source, 8, 1, 5));
+	KUNIT_EXPECT_TRUE(test, apple_dp_source_initial_hpd(&source, 7, 1, 5));
+
+	/* A sink request, low indication or unknown bits are not startup. */
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_initial_hpd(&source, 7, 0, 5));
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_initial_hpd(&source, 7, 2, 4));
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_initial_hpd(&source, 7, 3, 5));
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_initial_hpd(&source, 7, 1, 0));
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_initial_hpd(&source, 7, 1, 1));
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_initial_hpd(&source, 7, 1, 4));
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_initial_hpd(&source, 7, 1, 7));
+
+	/* Do not acknowledge a later level event under the startup rule. */
+	KUNIT_ASSERT_EQ(test, apple_dp_source_clock(&source, 7, limits), 0);
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_initial_hpd(&source, 7, 1, 5));
+	KUNIT_EXPECT_EQ(test, apple_dp_source_irq_mask(&source, 7, 1), -EOPNOTSUPP);
+	KUNIT_EXPECT_EQ(test, apple_dp_source_irq_mask(&source, 7, 2), 2);
+	apple_dp_source_change(&source, 7, false);
+	KUNIT_EXPECT_FALSE(test, apple_dp_source_initial_hpd(&source, 7, 1, 5));
+}
+
 static void tb_test_dp_irq_cleanup(struct tb_test_dp_source *source)
 {
 	struct tb_tunnel *tunnel = source->tunnel;
@@ -4355,6 +4386,7 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_dp_adapter_limits),
 	KUNIT_CASE(tb_test_dp_source_limits),
 	KUNIT_CASE(tb_test_dp_irq_events),
+	KUNIT_CASE(tb_test_dp_initial_hpd),
 	KUNIT_CASE(tb_test_dp_source_irq),
 	KUNIT_CASE(tb_test_dp_irq_after_detach),
 	KUNIT_CASE(tb_test_dp_source_caps),

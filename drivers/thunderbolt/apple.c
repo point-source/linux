@@ -1013,6 +1013,30 @@ static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step, u64 co
 	return ret;
 }
 
+/* Complete the initial indication before clock setup, not as a sink IRQ. */
+static int apple_dp_ack_initial_hpd(struct apple_nhi *anhi, u64 cookie)
+{
+	void __iomem *input = anhi->acio->dp_in0;
+	u32 events, status;
+
+	lockdep_assert_held(&anhi->tb->lock);
+	events = readl(input + 4);
+	status = readl(input);
+	if (!apple_dp_source_initial_hpd(&anhi->dp_source, cookie, events, status))
+		return 0;
+
+	/* Do not clear a different or combined event that arrived meanwhile. */
+	if (readl(input + 4) != events)
+		return -EAGAIN;
+	writel(events, input + 4);
+	writel(status, input);
+	if (readl(input + 4) & APPLE_DP_IN_HPD_CHANGE)
+		return -EIO;
+
+	dev_dbg(anhi->dev, "DP input initial HPD indication acknowledged\n");
+	return 1;
+}
+
 static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 				   struct tb_dp_source_route *route)
 {
@@ -1033,6 +1057,12 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 	ret = apple_dp_link(anhi, APPLE_DP_ARM, cookie);
 	if (ret)
 		return ret;
+
+	ret = apple_dp_ack_initial_hpd(anhi, cookie);
+	if (ret < 0) {
+		anhi->dp_source.consumed = true;
+		return ret;
+	}
 
 	/* Recheck the route, power, both adapters and limits before clocking. */
 	ret = apple_dp_link(anhi, APPLE_DP_CLOCK, cookie);
