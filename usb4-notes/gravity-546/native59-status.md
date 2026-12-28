@@ -43,13 +43,18 @@ above is checked against the kernel journal and function trace.
 
 ## Build storage cleanup
 
-Owner-authorized cleanup recovered about 104 GiB, leaving approximately
-123 GiB available on the Linux root filesystem and 615 MiB on its boot
-filesystem. It removed obsolete module staging trees, retired lab images,
+Owner-authorized cleanup increased available root space from about
+32 GiB to 125 GiB, with 615 MiB available on the Linux boot filesystem. It removed obsolete module staging trees, retired lab images,
 duplicate packages, object files and disposable download/search caches.
 Thirty-nine historical worktrees were retired after retaining their Git
 revisions, staged and unstaged patches, configurations and extra sources.
 Unique traces, source history, current tools and measurement records remain.
+
+Desktop content indexing immediately regenerated gigabytes from the build
+tree and used about 28 GiB of memory. A locally supported ignore marker now
+excludes that source/build tree. After rebuilding the disposable index, its
+cache was about 19 MiB and process memory about 51 MiB. The source files
+remain unchanged and removing the marker reverses the exclusion.
 
 The running candidate, immediate previous candidate and distribution
 fallbacks are retained. A new read-only verifier checks the retained set,
