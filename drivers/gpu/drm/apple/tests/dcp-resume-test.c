@@ -1080,6 +1080,7 @@ static void dcp_resume_active_loss(struct kunit *test)
 	struct test_display *display = test->priv;
 
 	display->external->dcp.crtc_active = true;
+	display->external->dcp.valid_mode = true;
 	idle_output(test);
 	check_restore(test, false);
 }
@@ -1426,6 +1427,73 @@ static void dcp_unblank_new_mode(struct kunit *test)
 	KUNIT_EXPECT_FALSE(test, out->crtc.base.state->active);
 }
 
+static void dcp_retry_idle_invalid_mode(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct apple_dcp *dcp = &out->dcp;
+	struct dptx_port *port = dcp->tunnel_port;
+
+	check_restore(test, true);
+	/* Firmware lost the mode while the desktop kept its CRTC active. */
+	dcp->crtc_active = true;
+	dcp->valid_mode = false;
+	idle_output(test);
+	KUNIT_EXPECT_EQ(test, port->active_link.rate, 0);
+	KUNIT_EXPECT_EQ(test, port->active_link.lanes, 0);
+	KUNIT_ASSERT_EQ(test, dcp_mode_valid(&out->connector.base, &out->mode.mode), MODE_OK);
+	KUNIT_EXPECT_EQ(test, commit_outputs(display, SET_BOTH), 0);
+	KUNIT_EXPECT_FALSE(test, dcp_host_can_start_swap(dcp));
+
+	/* A proposal budget must not satisfy the final stream confirmation. */
+	dcp->valid_mode = true;
+	KUNIT_EXPECT_FALSE(test, dcp_tunnel_confirm_mode(dcp, &out->mode, &out->mode.colors[0]));
+	dcp->valid_mode = false;
+	link_command(test, DPTX_APCALL_WILL_CHANGE_LINKG_CONFIG, 0);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_5_4);
+	link_command(test, DPTX_APCALL_DID_CHANGE_LINK_CONFIG, 0);
+	link_command(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 2);
+	KUNIT_EXPECT_FALSE(test, dcp_host_can_start_swap(dcp));
+	dcp->valid_mode = true;
+	KUNIT_ASSERT_TRUE(test, dcp_tunnel_confirm_mode(dcp, &out->mode, &out->mode.colors[0]));
+	KUNIT_EXPECT_TRUE(test, dcp_host_can_start_swap(dcp));
+}
+
+static void dcp_retry_idle_partial_pair(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct apple_dcp *dcp = &out->dcp;
+
+	check_restore(test, true);
+	dcp->crtc_active = true;
+	dcp->valid_mode = false;
+	link_command(test, DPTX_APCALL_WILL_CHANGE_LINKG_CONFIG, 0);
+	link_command(test, DPTX_APCALL_SET_LINK_RATE, 0);
+	KUNIT_EXPECT_EQ(test, dcp_mode_valid(&out->connector.base, &out->mode.mode),
+			MODE_CLOCK_HIGH);
+	link_command(test, DPTX_APCALL_DID_CHANGE_LINK_CONFIG, 0);
+	KUNIT_EXPECT_EQ(test, dcp_mode_valid(&out->connector.base, &out->mode.mode),
+			MODE_CLOCK_HIGH);
+	KUNIT_EXPECT_EQ(test, commit_outputs(display, SET_BOTH), -EINVAL);
+}
+
+static void dcp_retry_idle_changed_service(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct test_output *out = display->external;
+	struct apple_dcp *dcp = &out->dcp;
+
+	check_restore(test, true);
+	dcp->crtc_active = true;
+	dcp->valid_mode = false;
+	idle_output(test);
+	dcp->tunnel_service = &dcp->tunnel_service->ep->services[1];
+	KUNIT_EXPECT_EQ(test, dcp_mode_valid(&out->connector.base, &out->mode.mode),
+			MODE_CLOCK_HIGH);
+	KUNIT_EXPECT_EQ(test, commit_outputs(display, SET_BOTH), -EINVAL);
+}
+
 static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_retained),
 	KUNIT_CASE(dcp_resume_reduced_link),
@@ -1469,6 +1537,9 @@ static struct kunit_case resume_cases[] = {
 	KUNIT_CASE(dcp_resume_changed_link),
 	KUNIT_CASE(dcp_resume_deactivated),
 	KUNIT_CASE(dcp_resume_active_loss),
+	KUNIT_CASE(dcp_retry_idle_invalid_mode),
+	KUNIT_CASE(dcp_retry_idle_partial_pair),
+	KUNIT_CASE(dcp_retry_idle_changed_service),
 	KUNIT_CASE(dcp_resume_unplug),
 	KUNIT_CASE(dcp_resume_hotplug_order),
 	KUNIT_CASE(dcp_resume_terminal_low),

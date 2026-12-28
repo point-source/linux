@@ -512,13 +512,15 @@ dptxport_call_will_change_link_config(struct apple_epic_service *service)
 
 	/*
 	 * An idle DPTX can switch off both the lanes and the link clock
-	 * while the tunnel and sink remain present. Save the accepted
-	 * pair only across a single change to zero lanes and zero rate.
+	 * while the tunnel and sink remain present. A lost mode can leave
+	 * DRM active while firmware idles the link awaiting a modeset retry.
+	 * Save the accepted pair only across a single change to zero lanes and zero rate.
 	 */
 	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
 		dptx->changing_link = true;
 		if (READ_ONCE(dcp->tunnel_service) == service && dcp_tunnel_active(dcp) &&
-		    READ_ONCE(dcp->tunnel_port) == dptx && !dcp->crtc_active &&
+		    READ_ONCE(dcp->tunnel_port) == dptx &&
+		    (!dcp->crtc_active || !dcp->valid_mode) &&
 		    dcp->connector && READ_ONCE(dcp->connector->connected) &&
 		    dptx->active_link.rate && dptx->active_link.lanes && !dptx->idle_pending) {
 			dptx->idle_link = dptx->active_link;

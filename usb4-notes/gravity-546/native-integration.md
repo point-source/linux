@@ -72,3 +72,31 @@ The integrated driver remains experimental. These results do not
 validate continuous video, HDR, long inactivity or system wake on this
 native build. They also do not replace the earlier private-build
 observations in [wake.md](wake.md).
+
+## The state-clearing sequence
+
+A later bounded capture recorded both the AP callback result and the
+accepted pair after each call. Following the AV reconnect, HBR3 and four
+lanes were accepted again. After 30.112 seconds the controller began a
+new change, set the lanes and rate to zero, and completed that change.
+No host reset operation caused this later zero. It is separate from
+the original AV loss roughly one second after the first frame.
+
+The idle-budget path previously required a logically inactive CRTC.
+Here the desktop kept its CRTC active while the controller had already
+invalidated and powered down its mode. The completed idle transition
+therefore discarded the last accepted pair. A later ordinary modeset
+could not pass validation and start fresh link preparation.
+
+Retain the accepted pair for this invalid-mode case too, with the same
+source, service, complete-transition and route-limit checks. This is a
+proposal budget. Frame admission and final mode confirmation still need
+a newly accepted active link. A valid active mode that loses its link,
+an incomplete change and a changed service remain rejected.
+
+The new regression failed on the original driver; the other 62 resume
+cases passed. With the correction, all 161 cases in eight Apple display
+and Thunderbolt suites passed in an isolated 16 KiB ARM64 guest with
+memory sanitization and lock checking. This correction has not yet run
+on physical hardware. It does not explain the earlier AV loss or make
+the compositor schedule an automatic link-status retry.
