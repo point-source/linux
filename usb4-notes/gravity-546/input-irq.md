@@ -87,3 +87,19 @@ No native IRQ result or resolution of the AV reset is claimed here.
 The first physical result must distinguish a decoded notification from
 stable video and from later system wake behavior. The source and object
 cache are retained locally in compressed form for the next iteration.
+
+## Native 59 result
+
+The first native boot completed; original bundles and the distribution
+default were restored. A syntax error stopped its automatic observer
+before monitor power-on. A corrected separate observer passed an actual
+native preflight and a fresh bounded attachment. No old scope or boot
+was repeated.
+
+The thread received pending event 0x1 and disabled its interrupt under
+the unknown-event policy. There was no accepted status acknowledgment
+or firmware notification. Native EDID checksums and the two-lane USB4
+transport passed, but the short AV reset persisted and optical video
+was not verified. Establish this event's contract before changing its
+acknowledgment. See native59-status.md for the physical result, tooling
+limitations, cleanup and ordered production-readiness roadmap.
