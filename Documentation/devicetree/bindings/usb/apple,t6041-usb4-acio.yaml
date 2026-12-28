@@ -15,6 +15,7 @@ description: |
   the router to the PHY that supplies its high-speed lanes. The clock
   control window for a DisplayPort input is separate from the root
   controller and the native host interface.
+  Input event interrupts are separate from NHI receive/transmit ring interrupts.
 
 select:
   properties:
@@ -46,6 +47,13 @@ properties:
 
   mboxes:
     maxItems: 1
+
+  interrupts:
+    maxItems: 1
+    description: DisplayPort input 0 events, separate from NHI ring interrupts
+
+  interrupt-names:
+    const: dp-in0
 
   resets:
     maxItems: 1
@@ -105,6 +113,10 @@ required:
   - "#size-cells"
   - ranges
   - ports
+
+dependencies:
+  interrupts: [interrupt-names]
+  interrupt-names: [interrupts]
 
 allOf:
   - $ref: usb-switch.yaml#
