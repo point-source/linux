@@ -160,8 +160,40 @@ this observed reset. Changing that RPC's buffer size is unwarranted.
 
 The one-second startup reset, long-inactivity preparation failure and
 compositor retry policy remain separate investigations. The existing
-firmware HPD-IRQ entry point has no input-event caller in this series.
-A future event-handling test needs verified interrupt wiring, current
-source/service ownership, bounded acknowledgment and cancellation before
-power or route release. Its effect on the reset is not established by
-these observations. No such acknowledgment or forwarding was performed.
+firmware HPD-IRQ entry point already has callers in the direct Type-C
+HPD paths. The missing connection is from the ACIO USB4 tunnel input,
+rather than a missing notification helper throughout the driver.
+
+The saved board description explicitly identifies both input interrupts.
+An earlier Linux observation confirmed delivery on input zero, but could
+not determine whether it indicated a level change or a status request.
+A handler must inspect its owned event source instead of translating
+every interrupt delivery into a firmware status notification. These
+interrupts must remain separate from the NHI receive/transmit ring list.
+
+An earlier manual acknowledgment and forwarding trial did not prevent
+the short teardown. That is contrary evidence to retain. Missing generic
+event handling still needs implementation, but its role in the present
+reset is a hypothesis. A new bounded test needs current source/service
+ownership and cancellation before power or route release. No such event
+acknowledgment or forwarding was performed in this native validation.
+
+## Separate next checks
+
+The immediate event test should determine whether a verified pending
+status event is consumed once and delivered to the current firmware
+service, and whether that changes the short reset interval. Observe the
+firmware response, actual mode lifetime and changing pixels. A successful
+RPC alone does not establish that video recovered.
+
+The long-inactivity preparation failure needs a separate comparison of
+the firmware preparation result and ordered link callbacks, retaining
+the same source and requested timing. Do not substitute the cached
+proposal budget for a newly accepted active link.
+
+The tunnel also still skips PHY configuration in the rate and lane
+callbacks. Its source clock is prepared before those callbacks. Moving
+clock control into the normal source lifetime and callback ordering is
+separate implementation work, requiring validated operations and
+supported rates. Neither the idle-budget fix nor an IRQ experiment
+completes that architecture.
