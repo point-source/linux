@@ -2,6 +2,7 @@
 /* Restore a panel and a tunneled output with no firmware or physical links. */
 
 #include <kunit/test.h>
+#include <kunit/static_stub.h>
 #include <linux/hdmi.h>
 
 #include <drm/display/drm_dp.h>
@@ -18,6 +19,7 @@
 
 #include "../afk.h"
 #include "../dcp.h"
+#include "../retirement.h"
 
 struct test_output {
 	struct apple_crtc crtc;
@@ -27,6 +29,8 @@ struct test_output {
 	struct apple_dcp dcp;
 	struct dcp_display_mode mode;
 	unsigned int probes;
+	unsigned int hpd_irqs;
+	int hpd_irq_error;
 	bool lose_timing;
 };
 
@@ -1494,7 +1498,111 @@ static void dcp_retry_idle_changed_service(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, commit_outputs(display, SET_BOTH), -EINVAL);
 }
 
+static int test_hpd_irq(struct apple_dcp *dcp, u64 claim,
+			struct apple_epic_service *service)
+{
+	int ret;
+
+	dcp_lifecycle_lock();
+	mutex_lock(&dcp->hpd_mutex);
+	ret = dptxep_tunnel_hpd_irq(dcp, claim, service);
+	mutex_unlock(&dcp->hpd_mutex);
+	dcp_lifecycle_unlock();
+	return ret;
+}
+
+static int hpd_irq_reply(struct apple_epic_service *service)
+{
+	struct test_output *out = container_of(service->ep->dcp, struct test_output, dcp);
+
+	out->hpd_irqs++;
+	return out->hpd_irq_error;
+}
+
+static struct apple_dcp *prepare_hpd_irq(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct apple_dcp *dcp = &display->external->dcp;
+
+	check_restore(test, true);
+	dcp->active = true;
+	dcp->dptxport[0].enabled = true;
+	dcp->tunnel_service->enabled = true;
+	dcp->tunnel_cookie = 3;
+	dcp->tunnel_phase = DCP_TUNNEL_WITHDRAW;
+	kunit_activate_static_stub(test, dptxport_hpd_irq, hpd_irq_reply);
+	return dcp;
+}
+
+static void dcp_hpd_irq_without_mode(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct apple_dcp *dcp = prepare_hpd_irq(test);
+
+	dcp->valid_mode = false;
+	dcp->crtc_active = false;
+	dcp->tunnel_port->active_link = (struct dptx_link){};
+	KUNIT_EXPECT_EQ(test, test_hpd_irq(dcp, 3, dcp->tunnel_service), 0);
+	KUNIT_EXPECT_EQ(test, display->external->hpd_irqs, 1);
+	KUNIT_EXPECT_FALSE(test, dcp->valid_mode);
+	KUNIT_EXPECT_EQ(test, dcp->tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);
+}
+
+static void dcp_hpd_irq_stale_owner(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct apple_dcp *dcp = prepare_hpd_irq(test);
+	struct apple_epic_service *old = dcp->tunnel_service;
+	struct apple_epic_service *next = &old->ep->services[1];
+
+	KUNIT_EXPECT_EQ(test, test_hpd_irq(dcp, 2, old), -ESTALE);
+	dcp->tunnel_service = next;
+	dcp->dptxport[0].service = next;
+	KUNIT_EXPECT_EQ(test, test_hpd_irq(dcp, 3, old), -ESTALE);
+	KUNIT_EXPECT_EQ(test, display->external->hpd_irqs, 0);
+}
+
+static void dcp_hpd_irq_during_teardown(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct apple_dcp *dcp = prepare_hpd_irq(test);
+	struct apple_epic_service *service = dcp->tunnel_service;
+
+	dcp->tunnel_retiring = 3;
+	KUNIT_EXPECT_EQ(test, test_hpd_irq(dcp, 3, service), -ESTALE);
+	dcp->tunnel_retiring = 0;
+	dcp->tunnel_hpd = DCP_TUNNEL_HPD_OFF;
+	KUNIT_EXPECT_EQ(test, test_hpd_irq(dcp, 3, service), -ESTALE);
+	dcp->tunnel_hpd = DCP_TUNNEL_HPD_ASSERTED;
+	dcp->tunnel_phase = DCP_TUNNEL_DRAINING;
+	KUNIT_EXPECT_EQ(test, test_hpd_irq(dcp, 3, service), -ESTALE);
+	dcp->tunnel_phase = DCP_TUNNEL_WITHDRAW;
+	service->torndown = true;
+	KUNIT_EXPECT_EQ(test, test_hpd_irq(dcp, 3, service), -ESTALE);
+	service->torndown = false;
+	dcp->unbinding = true;
+	KUNIT_EXPECT_EQ(test, test_hpd_irq(dcp, 3, service), -ESTALE);
+	KUNIT_EXPECT_EQ(test, display->external->hpd_irqs, 0);
+}
+
+static void dcp_hpd_irq_rpc_error(struct kunit *test)
+{
+	struct test_display *display = test->priv;
+	struct apple_dcp *dcp = prepare_hpd_irq(test);
+
+	display->external->hpd_irq_error = -EIO;
+	KUNIT_EXPECT_EQ(test, test_hpd_irq(dcp, 3, dcp->tunnel_service), -EIO);
+	KUNIT_EXPECT_EQ(test, display->external->hpd_irqs, 1);
+	KUNIT_EXPECT_EQ(test, dcp->tunnel_hpd, DCP_TUNNEL_HPD_ASSERTED);
+	KUNIT_EXPECT_EQ(test, dcp->tunnel_phase, DCP_TUNNEL_WITHDRAW);
+	KUNIT_EXPECT_EQ(test, dcp->tunnel_retiring, 0);
+}
+
 static struct kunit_case resume_cases[] = {
+	KUNIT_CASE(dcp_hpd_irq_without_mode),
+	KUNIT_CASE(dcp_hpd_irq_stale_owner),
+	KUNIT_CASE(dcp_hpd_irq_during_teardown),
+	KUNIT_CASE(dcp_hpd_irq_rpc_error),
 	KUNIT_CASE(dcp_resume_retained),
 	KUNIT_CASE(dcp_resume_reduced_link),
 	KUNIT_CASE(dcp_resume_timing_lost),

@@ -773,6 +773,7 @@ struct tb_port *tb_dp_next_out(struct list_head *resources, struct tb_port *in,
 bool tb_dp_in_supported(struct tb *tb, const struct tb_port *port);
 struct tb_port *tb_dp_tunnel_output(struct tb *tb, struct tb_port *in);
 bool tb_dp_source_offer(struct fwnode_handle *connector, unsigned int input, u64 id);
+bool tb_dp_source_hpd_irq(struct tb *tb, u64 id, void (*ack)(void *data), void *data);
 
 #if IS_ENABLED(CONFIG_USB4_KUNIT_TEST)
 struct kunit;

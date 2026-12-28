@@ -212,6 +212,8 @@ struct apple_cio {
  * @tb: USB4 domain and software connection manager
  * @nhi: NHI struct
  * @dp_source: Preparation state of the experimental host DP input
+ * @dp_irq: Optional input interrupt, separate from the NHI rings
+ * @dp_irq_enabled: Input interrupt enabled for the prepared activation
  * @nhi_base: NHI registers
  * @pdf_base: PDF (Protocol Defined Field) configuration registers
  * @tx_irqs: Transmit ring interrupts indexed by HopID
@@ -230,6 +232,8 @@ struct apple_nhi {
 	struct tb *tb;
 	struct tb_nhi nhi;
 	struct apple_dp_source dp_source;
+	int dp_irq;
+	bool dp_irq_enabled;
 
 	void __iomem *nhi_base;
 	void __iomem *pdf_base;
@@ -519,6 +523,99 @@ static bool apple_dp_host(const struct apple_nhi *anhi)
 	       of_device_is_compatible(anhi->np, "apple,t6041-usb4-nhi");
 }
 
+static void apple_dp_irq_disable(struct apple_nhi *anhi)
+{
+	lockdep_assert_held(&anhi->tb->lock);
+	if (anhi->dp_irq_enabled) {
+		anhi->dp_irq_enabled = false;
+		disable_irq_nosync(anhi->dp_irq);
+	}
+}
+
+static void apple_dp_ack_hpd_irq(void *data)
+{
+	struct apple_nhi *anhi = data;
+
+	lockdep_assert_held(&anhi->tb->lock);
+	/* Clear only the verified write-one-to-clear status-request event. */
+	writel(APPLE_DP_IN_HPD_IRQ, anhi->acio->dp_in0 + 4);
+	readl(anhi->acio->dp_in0 + 4);
+}
+
+/* NHI removal drains this thread before ACIO can drop its power domains. */
+static irqreturn_t apple_dp_hpd_irq(int irq, void *data)
+{
+	struct apple_nhi *anhi = data;
+	struct dev_pm_domain_list *pds = anhi->acio->pd_list;
+	u32 events;
+	int mask, i;
+
+	guard(mutex)(&anhi->tb->lock);
+	if (!anhi->dp_irq_enabled)
+		return IRQ_HANDLED;
+	if (!pds || pds->num_pds != 4)
+		goto unavailable;
+	for (i = 0; i < pds->num_pds; i++)
+		if (!pds->pd_links[i] || !pm_runtime_active(pds->pd_devs[i]))
+			goto unavailable;
+	if (!anhi->dp_source.cookie || !anhi->dp_source.armed || !anhi->dp_source.consumed)
+		goto unavailable;
+
+	events = readl(anhi->acio->dp_in0 + 4);
+	mask = apple_dp_source_irq_mask(&anhi->dp_source, anhi->dp_source.cookie, events);
+	if (mask < 0) {
+		apple_dp_irq_disable(anhi);
+		dev_warn(anhi->dev, "Unrecognized DP input event %#x; IRQ disabled\n", events);
+		return IRQ_HANDLED;
+	}
+	if (!mask)
+		return IRQ_NONE;
+
+	if (!tb_dp_source_hpd_irq(anhi->tb, anhi->dp_source.cookie,
+				  apple_dp_ack_hpd_irq, anhi))
+		apple_dp_irq_disable(anhi);
+	dev_dbg(anhi->dev, "DP input HPD-IRQ event %#x\n", events);
+	return IRQ_HANDLED;
+
+unavailable:
+	apple_dp_irq_disable(anhi);
+	return IRQ_HANDLED;
+}
+
+static int apple_dp_irq_init(struct apple_nhi *anhi)
+{
+	struct platform_device *parent = to_platform_device(anhi->dev->parent);
+	int irq, ret;
+
+	if (!apple_dp_host(anhi))
+		return 0;
+	irq = platform_get_irq_byname_optional(parent, "dp-in0");
+	if (irq == -ENXIO)
+		return 0;
+	if (irq < 0)
+		return irq;
+
+	ret = devm_request_threaded_irq(anhi->dev, irq, NULL, apple_dp_hpd_irq,
+					IRQF_ONESHOT | IRQF_NO_AUTOEN, "apple-dp-in0", anhi);
+	if (!ret)
+		anhi->dp_irq = irq;
+	return ret;
+}
+
+static void apple_dp_irq_fini(struct apple_nhi *anhi)
+{
+	int irq = anhi->dp_irq;
+
+	if (!irq)
+		return;
+	scoped_guard(mutex, &anhi->tb->lock) {
+		apple_dp_irq_disable(anhi);
+		anhi->dp_irq = 0;
+	}
+	/* Never wait for the threaded handler while holding the domain lock. */
+	devm_free_irq(anhi->dev, irq, anhi);
+}
+
 static int apple_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie);
 static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 				   struct tb_dp_source_route *route);
@@ -546,6 +643,9 @@ static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool
 	if (port != APPLE_DP_IN0_PORT || !apple_dp_host(anhi))
 		return;
 
+	/* A late stop for an old activation must not mask its replacement. */
+	if (active || anhi->dp_source.cookie == cookie)
+		apple_dp_irq_disable(anhi);
 	apple_dp_source_change(&anhi->dp_source, cookie, active);
 	if (!active)
 		return;
@@ -553,6 +653,15 @@ static void apple_dp_source_notify(struct tb_nhi *nhi, u8 port, u64 cookie, bool
 	connector = apple_cio4_dp_get_connector(anhi->acio->np);
 	if (connector)
 		tb_dp_source_offer(of_fwnode_handle(connector), 0, cookie);
+}
+#else
+static int apple_dp_irq_init(struct apple_nhi *anhi)
+{
+	return 0;
+}
+
+static void apple_dp_irq_fini(struct apple_nhi *anhi)
+{
 }
 #endif
 
@@ -672,9 +781,17 @@ static int apple_nhi_probe(struct platform_device *pdev)
 		goto err;
 	}
 
+	ret = apple_dp_irq_init(anhi);
+	if (ret) {
+		tb_domain_put(anhi->tb);
+		wait_for_completion(&anhi->nhi.domain_released);
+		goto err;
+	}
+
 	ret = tb_domain_add(anhi->tb, false);
 	if (ret) {
 		dev_err_probe(anhi->dev, ret, "failed to add TB domain\n");
+		apple_dp_irq_fini(anhi);
 		tb_domain_put(anhi->tb);
 		wait_for_completion(&anhi->nhi.domain_released);
 		goto err;
@@ -726,6 +843,7 @@ static int apple_nhi_probe(struct platform_device *pdev)
 
 err_unlock_tb_domain:
 	mutex_unlock(&anhi->tb->lock);
+	apple_dp_irq_fini(anhi);
 	tb_domain_remove(anhi->tb);
 	wait_for_completion(&anhi->nhi.domain_released);
 err:
@@ -738,6 +856,7 @@ static void apple_nhi_remove(struct platform_device *pdev)
 {
 	struct apple_nhi *anhi = platform_get_drvdata(pdev);
 
+	apple_dp_irq_fini(anhi);
 	tb_domain_remove(anhi->tb);
 	wait_for_completion(&anhi->nhi.domain_released);
 }
@@ -925,6 +1044,10 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 	route->input = 0;
 	route->max_rate = anhi->dp_source.limits.rate;
 	route->max_lanes = anhi->dp_source.limits.lanes;
+	if (anhi->dp_irq > 0) {
+		anhi->dp_irq_enabled = true;
+		enable_irq(anhi->dp_irq);
+	}
 	return 0;
 }
 #endif

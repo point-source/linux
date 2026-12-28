@@ -763,7 +763,8 @@ void tb_configfs_unregister_group(struct config_group *group);
 #endif
 
 /* Optional preparation tied to a single software CM source activation. */
-int tb_dp_source_prepare(u64 id, struct work_struct *loss, struct tb_dp_source_route *route);
+int tb_dp_source_prepare(u64 id, struct work_struct *loss, struct work_struct *hpd_irq,
+			 struct tb_dp_source_route *route);
 bool tb_dp_source_can_prepare(u64 id);
 struct tb_dp_source_listener;
 struct tb_dp_source_listener *
@@ -772,7 +773,7 @@ tb_dp_source_listen(struct fwnode_handle *connector, unsigned int input,
 void tb_dp_source_unlisten(struct tb_dp_source_listener *listener);
 int tb_dp_source_validate(u64 id, const struct work_struct *loss);
 bool tb_dp_source_is_current(u64 id, const struct work_struct *loss);
-void tb_dp_source_unwatch(u64 id, struct work_struct *loss);
+void tb_dp_source_unwatch(u64 id, struct work_struct *loss, struct work_struct *hpd_irq);
 
 #else /* CONFIG_USB4 */
 static inline bool usb4_usb3_port_match(struct device *usb4_port_dev,

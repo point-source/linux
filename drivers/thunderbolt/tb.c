@@ -851,6 +851,7 @@ static bool tb_dp_source_accept(struct tb *tb, struct tb_dp_source_listener *lis
 }
 
 static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct *loss,
+				       struct work_struct *hpd_irq,
 				       struct tb_dp_source_route *route)
 {
 	struct tb_nhi *nhi = tb->nhi;
@@ -871,6 +872,7 @@ static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct
 
 	guard(mutex)(&tb_dp_sources_lock);
 	tunnel->dp_loss = loss;
+	tunnel->dp_hpd_irq = hpd_irq;
 	return 0;
 }
 
@@ -878,6 +880,7 @@ static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct
  * tb_dp_source_prepare() - Prepare a host input and subscribe to path loss
  * @id: Nonzero activation ID published by the host
  * @loss: Initialized work dedicated to this activation
+ * @hpd_irq: Optional status-interrupt work dedicated to this activation
  * @route: Wiring and link limits on success. Release its connector with
  *         fwnode_handle_put().
  *
@@ -888,19 +891,20 @@ static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct
  * Return: 0 on success or a negative error code. A retired ID never
  * selects a replacement tunnel, even on the same pair of adapters.
  */
-int tb_dp_source_prepare(u64 id, struct work_struct *loss, struct tb_dp_source_route *route)
+int tb_dp_source_prepare(u64 id, struct work_struct *loss, struct work_struct *hpd_irq,
+			 struct tb_dp_source_route *route)
 {
 	struct tb *tb;
 	int ret;
 
-	if (!id || !loss || !route)
+	if (!id || !loss || !route || loss == hpd_irq)
 		return -EINVAL;
 	tb = tb_dp_source_get_domain(id);
 	if (!tb)
 		return -ESTALE;
 
 	mutex_lock(&tb->lock);
-	ret = tb_dp_source_prepare_locked(tb, id, loss, route);
+	ret = tb_dp_source_prepare_locked(tb, id, loss, hpd_irq, route);
 	mutex_unlock(&tb->lock);
 	tb_domain_put(tb);
 	return ret;
@@ -963,24 +967,54 @@ bool tb_dp_source_is_current(u64 id, const struct work_struct *loss)
 }
 EXPORT_SYMBOL_GPL(tb_dp_source_is_current);
 
+/*
+ * The host has decoded a status interrupt on this prepared input. An IRQ
+ * does not withdraw its route. The consumer must recheck the subscription
+ * when its work runs, including after a source loss or replacement. Ack
+ * and submission share the subscription lock: an unwatch cannot free the
+ * target work or leave an event acknowledged without a subscribed target.
+ * The ack callback only consumes the already decoded input event. It
+ * must not call firmware or reenter the source subscription API.
+ */
+bool tb_dp_source_hpd_irq(struct tb *tb, u64 id, void (*ack)(void *data), void *data)
+{
+	struct tb_tunnel *tunnel;
+
+	lockdep_assert_held(&tb->lock);
+	guard(mutex)(&tb_dp_sources_lock);
+	tunnel = tb_dp_source_find(id);
+	if (!tunnel || tunnel->tb != tb || !tunnel->dp_loss || !tunnel->dp_hpd_irq || !ack)
+		return false;
+
+	ack(data);
+	queue_work(system_freezable_wq, tunnel->dp_hpd_irq);
+	return true;
+}
+EXPORT_SYMBOL_GPL(tb_dp_source_hpd_irq);
+
 /**
  * tb_dp_source_unwatch() - Detach a consumer and drain any queued work
  * @id: ID passed to tb_dp_source_prepare()
  * @loss: Work passed to tb_dp_source_prepare()
+ * @hpd_irq: Optional status-interrupt work passed to tb_dp_source_prepare()
  *
  * Call without locks needed by the worker. Removal and queueing are
  * serialized so no new callback can be submitted after cancellation.
  */
-void tb_dp_source_unwatch(u64 id, struct work_struct *loss)
+void tb_dp_source_unwatch(u64 id, struct work_struct *loss, struct work_struct *hpd_irq)
 {
 	struct tb_tunnel *tunnel;
 
 	scoped_guard(mutex, &tb_dp_sources_lock) {
 		tunnel = tb_dp_source_find(id);
-		if (tunnel && tunnel->dp_loss == loss)
+		if (tunnel && tunnel->dp_loss == loss && tunnel->dp_hpd_irq == hpd_irq) {
 			tunnel->dp_loss = NULL;
+			tunnel->dp_hpd_irq = NULL;
+		}
 	}
 	cancel_work_sync(loss);
+	if (hpd_irq)
+		cancel_work_sync(hpd_irq);
 }
 EXPORT_SYMBOL_GPL(tb_dp_source_unwatch);
 
@@ -1027,6 +1061,7 @@ void tb_dp_source_stop(struct tb_tunnel *tunnel, const struct tb_port *lost)
 		if (lost && tunnel->dp_loss && tb_tunnel_port_on_path(tunnel, lost))
 			queue_work(system_freezable_wq, tunnel->dp_loss);
 		tunnel->dp_loss = NULL;
+		tunnel->dp_hpd_irq = NULL;
 	}
 	nhi->ops->dp_source(nhi, tunnel->src_port->port, tunnel->dp_source_id, false);
 	tunnel->dp_source_id = 0;

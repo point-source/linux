@@ -2,6 +2,7 @@
 /* USB4 DisplayPort source ownership for the Apple display controller. */
 
 #include <dt-bindings/phy/phy.h>
+#include <kunit/visibility.h>
 #include <linux/bitfield.h>
 #include <linux/device.h>
 #include <linux/gpio/consumer.h>
@@ -37,6 +38,25 @@ int dptxep_release_route(struct apple_dcp *dcp)
 	return ret;
 }
 
+/* Caller holds the lifecycle and HPD locks and has checked its subscription. */
+VISIBLE_IF_KUNIT int __maybe_unused
+dptxep_tunnel_hpd_irq(struct apple_dcp *dcp, u64 claim, struct apple_epic_service *service)
+{
+	lockdep_assert_held(&dcp->hpd_mutex);
+	if (!claim || claim != dcp->tunnel_cookie || dcp->tunnel_retiring ||
+	    !service || service != dcp->tunnel_service || service != dcp->dptxport[0].service ||
+	    service->cookie != &dcp->dptxport[0] || !service->enabled || service->torndown ||
+	    !dcp->dptxport[0].enabled || !dcp->active || dcp->unbinding || dcp->crashed ||
+	    dcp->hdmi_phy_active || dcp->xbar_selected || dptxport_phy_bypassed() ||
+	    dcp_lifecycle_sleeping() || dcp_retirement_is_retired(dcp) ||
+	    dcp_retirement_failed(dcp) || dcp->tunnel_phase != DCP_TUNNEL_WITHDRAW ||
+	    dcp->tunnel_hpd != DCP_TUNNEL_HPD_ASSERTED)
+		return -ESTALE;
+
+	/* Status requests can precede the first valid mode or follow a lost mode. */
+	return dptxport_hpd_irq(service);
+}
+
 #if IS_REACHABLE(CONFIG_USB4) && IS_REACHABLE(CONFIG_MUX_APPLE_DPXBAR)
 static void dptx_set_tunnel_hpd(struct apple_dcp *dcp, bool on)
 {
@@ -54,7 +74,9 @@ static void dptx_set_tunnel_hpd(struct apple_dcp *dcp, bool on)
 
 struct dptx_loss_watch {
 	struct work_struct work;
+	struct work_struct irq;
 	struct apple_dcp *dcp;
+	struct apple_epic_service *service;
 	u64 source;
 	u64 claim;
 	bool attempted;
@@ -287,6 +309,27 @@ out:
 	dcp_lifecycle_unlock();
 }
 
+/* No register access or domain lock is held across the firmware call. */
+static void dptx_source_irq(struct work_struct *work)
+{
+	struct dptx_loss_watch *watch = container_of(work, struct dptx_loss_watch, irq);
+	struct apple_dcp *dcp = watch->dcp;
+	int ret;
+
+	dcp_lifecycle_lock();
+	mutex_lock(&dcp->hpd_mutex);
+	if (dcp->tunnel_watch != watch || watch->attempted ||
+	    !tb_dp_source_is_current(watch->source, &watch->work))
+		goto out;
+
+	ret = dptxep_tunnel_hpd_irq(dcp, watch->claim, watch->service);
+	if (ret)
+		dev_warn(dcp->dev, "DP input HPD-IRQ notification failed: %d\n", ret);
+out:
+	mutex_unlock(&dcp->hpd_mutex);
+	dcp_lifecycle_unlock();
+}
+
 static int dptx_prepare_source(struct apple_dcp *dcp, u64 id, u32 *target)
 {
 	struct tb_dp_source_route route = {};
@@ -305,11 +348,13 @@ static int dptx_prepare_source(struct apple_dcp *dcp, u64 id, u32 *target)
 	if (!watch)
 		return -ENOMEM;
 	INIT_WORK(&watch->work, dptx_source_lost);
+	INIT_WORK(&watch->irq, dptx_source_irq);
 	watch->dcp = dcp;
+	watch->service = dcp->tunnel_service;
 	watch->claim = dcp->tunnel_cookie;
 	watch->source = id;
 	/* A queued unplug must take hpd_mutex before examining this watch. */
-	ret = tb_dp_source_prepare(id, &watch->work, &route);
+	ret = tb_dp_source_prepare(id, &watch->work, &watch->irq, &route);
 	if (ret) {
 		kfree(watch);
 		return ret;
@@ -346,7 +391,7 @@ static int dptx_prepare_source(struct apple_dcp *dcp, u64 id, u32 *target)
 static void dptx_unwatch_source(struct dptx_loss_watch *watch)
 {
 	if (watch) {
-		tb_dp_source_unwatch(watch->source, &watch->work);
+		tb_dp_source_unwatch(watch->source, &watch->work, &watch->irq);
 		kfree(watch);
 	}
 }

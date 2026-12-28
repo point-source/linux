@@ -2,6 +2,7 @@
 /* Copyright 2022 Sven Peter <sven@svenpeter.dev> */
 
 #include <kunit/visibility.h>
+#include <kunit/static_stub.h>
 #include <linux/bitfield.h>
 #include <linux/completion.h>
 #include <linux/phy/phy.h>
@@ -221,6 +222,7 @@ int dptxport_hpd_irq(struct apple_epic_service *service)
 {
 	u8 cmd[16] = {}, reply[16];
 
+	KUNIT_STATIC_STUB_REDIRECT(dptxport_hpd_irq, service);
 	return afk_service_call(service, 8, 9, cmd, sizeof(cmd), 16,
 				reply, sizeof(reply), 16);
 }

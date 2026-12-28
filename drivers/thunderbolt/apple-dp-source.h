@@ -2,6 +2,7 @@
 #ifndef TB_APPLE_DP_SOURCE_H
 #define TB_APPLE_DP_SOURCE_H
 
+#include <linux/bits.h>
 #include <linux/errno.h>
 #include <linux/types.h>
 
@@ -19,6 +20,21 @@ struct apple_dp_source {
 	bool armed;
 	bool consumed;
 };
+
+/* Only the status-request bit has a validated acknowledgment sequence. */
+#define APPLE_DP_IN_HPD_IRQ BIT(1)
+
+static inline int apple_dp_source_irq_mask(const struct apple_dp_source *source,
+					  u64 cookie, u32 events)
+{
+	if (!cookie || source->cookie != cookie)
+		return -ESTALE;
+	if (!source->armed || !source->consumed)
+		return -EAGAIN;
+	if (events & ~APPLE_DP_IN_HPD_IRQ)
+		return -EOPNOTSUPP;
+	return events & APPLE_DP_IN_HPD_IRQ;
+}
 
 static inline int apple_dp_decode_limits(u32 local, u32 remote, struct apple_dp_limits *limits)
 {

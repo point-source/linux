@@ -155,6 +155,10 @@ void dcp_tunnel_reset_modes(struct apple_dcp *dcp, struct dptx_port *port);
 void dcp_tunnel_disconnected(struct apple_dcp *dcp);
 void dptxep_fini_tunnel(struct apple_dcp *dcp);
 int dptxep_release_route(struct apple_dcp *dcp);
+#if IS_ENABLED(CONFIG_KUNIT)
+int dptxep_tunnel_hpd_irq(struct apple_dcp *dcp, u64 claim,
+			 struct apple_epic_service *service);
+#endif
 int ibootep_init(struct apple_dcp *dcp);
 int ibootep_set_surface(struct apple_dcp *dcp, dma_addr_t iova, u32 stride,
 			u32 width, u32 height, u32 drm_format);
