@@ -828,8 +828,10 @@ impl IomfbEngine {
                     ChipProfile::M4 | ChipProfile::M4Max | ChipProfile::A18Pro
                 ) {
                     let st = self.host_state();
-                    let register_notifs = matches!(self.chip, ChipProfile::M4 | ChipProfile::M4Max)
-                        || (matches!(self.chip, ChipProfile::A18Pro) && st.has_panel);
+                    let has_vrr_iv = st.refresh_min != 0 && st.refresh_max > st.refresh_min;
+                    let register_notifs = st.has_panel
+                        && (matches!(self.chip, ChipProfile::A18Pro)
+                            || (!st.is_t8132 && has_vrr_iv));
                     if register_notifs {
                         if let Some(m) = self.methods.update_notify_clients {
                             let mut notifs = [0u8; 108];
