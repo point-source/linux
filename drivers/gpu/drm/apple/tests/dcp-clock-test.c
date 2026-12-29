@@ -9,6 +9,7 @@
 
 struct dcp_clock_fixture {
 	struct kunit *test;
+	void *host;
 	struct apple_dcp dcp;
 	struct apple_dcp_afkep ep;
 	struct dptx_loss_watch *watch;

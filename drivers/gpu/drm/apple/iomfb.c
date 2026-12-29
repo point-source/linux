@@ -10,6 +10,7 @@
  */
 
 #include <kunit/visibility.h>
+#include <kunit/static_stub.h>
 #include <linux/align.h>
 #include <linux/backlight.h>
 #include <linux/bitfield.h>
@@ -799,6 +800,7 @@ static bool dcp_set_connected(struct apple_dcp *dcp, bool connected)
  */
 void dcp_tunnel_reset_modes(struct apple_dcp *dcp, struct dptx_port *port)
 {
+	KUNIT_STATIC_STUB_REDIRECT(dcp_tunnel_reset_modes, dcp, port);
 	lockdep_assert_held(&dcp->hpd_mutex);
 
 	guard(mutex)(&dcp->modes_lock);
@@ -823,6 +825,7 @@ void dcp_tunnel_disconnected(struct apple_dcp *dcp)
 {
 	bool notify;
 
+	KUNIT_STATIC_STUB_REDIRECT(dcp_tunnel_disconnected, dcp);
 	lockdep_assert_held(&dcp->hpd_mutex);
 	dcp_tunnel_reset_modes(dcp, NULL);
 	scoped_guard(spinlock_irqsave, &dcp->link_lock)

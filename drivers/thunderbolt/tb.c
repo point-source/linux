@@ -953,6 +953,7 @@ int tb_dp_source_validate(u64 id, const struct work_struct *loss)
 	struct tb *tb;
 	int ret;
 
+	KUNIT_STATIC_STUB_REDIRECT(tb_dp_source_validate, id, loss);
 	if (!id || !loss)
 		return -EINVAL;
 	tb = tb_dp_source_get_domain(id);
@@ -987,9 +988,12 @@ void tb_test_dp_clock_domain_lookup(struct tb *tb, u64 id)
  * @id: Prepared activation ID
  * @loss: Work subscribed by the same display consumer
  *
- * Called without the domain or display callback locks. The provider may
- * sleep but must not call firmware or reenter the display driver. Unwatch
- * serializes with this operation through the domain mutex.
+ * Call in process context without spinlocks or the domain mutex. A display
+ * host may hold its serialized lifecycle and HPD mutexes across this ensure;
+ * AFK callbacks need not acquire those host mutexes. The provider may sleep
+ * but must not call firmware, take display lifecycle/HPD locks or reenter the
+ * display driver. No provider/domain lock survives the return to the caller.
+ * Unwatch serializes with this operation through the domain mutex.
  *
  * Return: 0 for the same ready clock, or a negative error. An unsuccessful
  * physical attempt is consumed by the provider and must not be replayed.

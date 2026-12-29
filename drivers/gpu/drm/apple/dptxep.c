@@ -124,6 +124,7 @@ int dptxport_validate_target(struct apple_epic_service *service, u32 word, u32 t
 	struct dcpdptx_connection_cmd cmd, resp;
 	int ret;
 
+	KUNIT_STATIC_STUB_REDIRECT(dptxport_validate_target, service, word, target);
 	cmd.target = cpu_to_le32(target);
 	cmd.unk = cpu_to_le32(word);
 	ret = afk_service_call(service, 0, 12, &cmd, sizeof(cmd), 40, &resp,
@@ -151,6 +152,7 @@ int dptxport_connect_target(struct apple_epic_service *service, u32 word, u32 ta
 	struct dcpdptx_connection_cmd cmd, resp;
 	int ret;
 
+	KUNIT_STATIC_STUB_REDIRECT(dptxport_connect_target, service, word, target);
 	cmd.target = cpu_to_le32(target);
 	cmd.unk = cpu_to_le32(word);
 	ret = afk_service_call(service, 0, 11, &cmd, sizeof(cmd), 24, &resp,
@@ -197,6 +199,7 @@ void dptxport_reset_link(struct apple_epic_service *service)
 
 int dptxport_request_display(struct apple_epic_service *service)
 {
+	KUNIT_STATIC_STUB_REDIRECT(dptxport_request_display, service);
 	dptxport_reset_link(service);
 	return afk_service_call(service, 0, 6, NULL, 0, 16, NULL, 0, 16);
 }
@@ -205,6 +208,7 @@ int dptxport_release_display(struct apple_epic_service *service)
 {
 	u16 group = dcp_rs_dptx_release_group(service->ep->dcp->chip_profile);
 
+	KUNIT_STATIC_STUB_REDIRECT(dptxport_release_display, service);
 	dptxport_reset_link(service);
 	return afk_service_call(service, group, 7, NULL, 0, 16, NULL, 0, 16);
 }
@@ -214,6 +218,7 @@ int dptxport_set_hpd(struct apple_epic_service *service, bool hpd)
 	struct dcpdptx_hotplug_cmd cmd, resp;
 	int ret;
 
+	KUNIT_STATIC_STUB_REDIRECT(dptxport_set_hpd, service, hpd);
 	memset(&cmd, 0, sizeof(cmd));
 
 	if (hpd)
