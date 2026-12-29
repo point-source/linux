@@ -113,7 +113,8 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
 {
 	struct apple_dcp *dcp = service->ep->dcp;
 	struct dptx_port *port = service->cookie;
-	u64 claim;
+	struct dptx_loss_watch *hint_watch = NULL;
+	u64 claim, hint_cookie = 0;
 	bool settle = false;
 	int ret = 0;
 
@@ -127,6 +128,10 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
 			return -ESTALE;
 		if (!group)
 			trace_dptxport_apcall(port, idx, data_size);
+		if (!group && idx == DPTX_APCALL_SET_TILED_DISPLAY_HINTS) {
+			hint_watch = dcp->tunnel_watch;
+			hint_cookie = dcp->tunnel_cookie;
+		}
 	}
 	claim = dptxep_tunnel_callback_claim(service);
 	dptxport_tunnel_call_captured(service, claim);
@@ -147,6 +152,17 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
 	if (!claim && dptx_tunnel_cleanup(idx)) {
 		memset(reply, 0, reply_size);
 		return 0;
+	}
+	/* A withdrawal hint ACK cannot acquire a clock claim or publish state. */
+	if (!claim && idx == DPTX_APCALL_SET_TILED_DISPLAY_HINTS) {
+		guard(spinlock_irqsave)(&dcp->link_lock);
+		if (service->cookie != port || port->service != service ||
+		    port != &dcp->dptxport[0] || dcp->tunnel_service != service ||
+		    !hint_watch || dcp->tunnel_watch != hint_watch ||
+		    !hint_cookie || dcp->tunnel_cookie != hint_cookie ||
+		    READ_ONCE(dcp->tunnel_phase) != DCP_TUNNEL_WITHDRAW)
+			return -ESTALE;
+		return dptxport_reply_echo(data, data_size, reply, reply_size);
 	}
 	if (!claim)
 		return -ESTALE;
