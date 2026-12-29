@@ -1,0 +1,68 @@
+diff --git a/drivers/gpu/drm/apple/dptxep-tunnel-only.c b/drivers/gpu/drm/apple/dptxep-tunnel-only.c
+index f1a2b28f21..c1962f2862 100644
+--- a/drivers/gpu/drm/apple/dptxep-tunnel-only.c
++++ b/drivers/gpu/drm/apple/dptxep-tunnel-only.c
+@@ -107 +107,2 @@ static bool dptx_tunnel_withdraw_reply(u32 idx)
+-	       idx == DPTX_APCALL_INACTIVE_SINK_DETECTED;
++	       idx == DPTX_APCALL_INACTIVE_SINK_DETECTED ||
++	       idx == DPTX_APCALL_DEVICE_NOT_RESPONDING;
+@@ -161,0 +163,5 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
++	/* A source can disappear while a modeset still holds the HPD mutex. */
++	if (!claim && idx == DPTX_APCALL_DEVICE_NOT_RESPONDING &&
++	    !dptxep_tunnel_callback_closing(service, hint_watch, hint_cookie))
++		return -ESTALE;
++
+diff --git a/drivers/gpu/drm/apple/dptxep.h b/drivers/gpu/drm/apple/dptxep.h
+index df8d3d7162..1e7bde9b05 100644
+--- a/drivers/gpu/drm/apple/dptxep.h
++++ b/drivers/gpu/drm/apple/dptxep.h
+@@ -49,0 +50 @@ struct apple_epic_service;
++struct dptx_loss_watch;
+@@ -121,0 +123,2 @@ u64 dptxep_tunnel_callback_claim(struct apple_epic_service *service);
++bool dptxep_tunnel_callback_closing(struct apple_epic_service *service,
++				     const struct dptx_loss_watch *expected, u64 claim);
+diff --git a/drivers/gpu/drm/apple/tunnel.c b/drivers/gpu/drm/apple/tunnel.c
+index f66e878ddc..4aa8fbf2e8 100644
+--- a/drivers/gpu/drm/apple/tunnel.c
++++ b/drivers/gpu/drm/apple/tunnel.c
+@@ -214,0 +215,33 @@ noinline u64 dptxep_tunnel_callback_claim(struct apple_epic_service *service)
++/*
++ * WITHDRAW also names a live, withdrawable route. Require actual closing or
++ * source retirement before accepting its informational error notification.
++ * The loss worker may still be waiting for a modeset to release HPD.
++ */
++bool dptxep_tunnel_callback_closing(struct apple_epic_service *service,
++				     const struct dptx_loss_watch *expected, u64 claim)
++{
++	struct apple_dcp *dcp = service->ep->dcp;
++	struct dptx_loss_watch *watch;
++	bool closing;
++
++	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
++		if (!expected || dcp->tunnel_watch != expected ||
++		    !dptx_clock_owned(service, claim) ||
++		    READ_ONCE(dcp->tunnel_phase) != DCP_TUNNEL_WITHDRAW)
++			return false;
++		watch = dcp->tunnel_watch;
++		kref_get(&watch->ref);
++		closing = watch->clock_closing;
++	}
++	/* Never nest the provider's source lock inside the display link lock. */
++	if (!closing)
++		closing = !tb_dp_source_is_current(watch->source, &watch->work);
++	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
++		closing = closing && dcp->tunnel_watch == watch &&
++			  dptx_clock_owned(service, claim) &&
++			  READ_ONCE(dcp->tunnel_phase) == DCP_TUNNEL_WITHDRAW;
++	}
++	kref_put(&watch->ref, dptx_watch_free);
++	return closing;
++}
++
+@@ -1144,0 +1178,6 @@ u64 dptxep_tunnel_callback_claim(struct apple_epic_service *service)
++bool dptxep_tunnel_callback_closing(struct apple_epic_service *service,
++				     const struct dptx_loss_watch *expected, u64 claim)
++{
++	return false;
++}
++
