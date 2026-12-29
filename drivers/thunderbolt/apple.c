@@ -507,7 +507,7 @@ static bool apple_dp_clock_deferred(void)
 
 static void apple_dp_input_init(struct platform_device *pdev, struct apple_cio *acio)
 {
-	struct resource *res;
+	struct resource map_res, *res;
 	void __iomem *input;
 
 	/* Only this machine has a tested clock sequence. */
@@ -524,7 +524,10 @@ static void apple_dp_input_init(struct platform_device *pdev, struct apple_cio *
 		return;
 	}
 
-	input = devm_ioremap_resource(acio->dev, res);
+	/* Private comparison: retain #56 DP input mapping attributes. */
+	map_res = *res;
+	map_res.flags &= ~IORESOURCE_MEM_NONPOSTED;
+	input = devm_ioremap_resource(acio->dev, &map_res);
 	if (!IS_ERR(input))
 		acio->dp_in0 = input;
 }
