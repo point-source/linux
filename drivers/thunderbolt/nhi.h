@@ -82,6 +82,9 @@ struct tb_nhi_ring_layout {
  * @is_present: Whether the device is currently present on the parent bus
  * @init_interrupts: NHI specific interrupt initialization hook
  * @reset_interface: Resets the host interface
+ * @tmu_bidir_only: Require bidirectional TMU on the first USB4 link.
+ *                  The parent packet source must be stopped before that link
+ *                  starts bidirectional synchronization.
  * @dp_in_supported: Whether the host can drive this DP IN adapter for
  *                   a new tunnel. Called under the domain lock. Omit
  *                   when all host inputs may be paired.
@@ -120,6 +123,7 @@ struct tb_nhi_ops {
 	bool (*is_present)(struct tb_nhi *nhi);
 	int (*init_interrupts)(struct tb_nhi *nhi);
 	void (*reset_interface)(struct tb_nhi *nhi);
+	bool (*tmu_bidir_only)(struct tb_nhi *nhi);
 	bool (*dp_in_supported)(struct tb_nhi *nhi, u8 port);
 	unsigned int (*dp_preferred_min_rate)(struct tb_nhi *nhi, u8 port);
 	void (*dp_source)(struct tb_nhi *nhi, u8 port, u64 cookie, bool active);

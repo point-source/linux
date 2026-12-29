@@ -210,6 +210,15 @@ static void tb_discover_dp_resources(struct tb *tb)
 	}
 }
 
+static bool tb_tmu_bidir_only(struct tb_switch *sw)
+{
+	struct tb_nhi *nhi = sw->tb->nhi;
+
+	return tb_switch_depth(sw) == 1 && tb_switch_is_usb4(sw) &&
+	       nhi->ops && nhi->ops->tmu_bidir_only &&
+	       nhi->ops->tmu_bidir_only(nhi);
+}
+
 /* Enables CL states up to host router */
 static int tb_enable_clx(struct tb_switch *sw)
 {
@@ -232,6 +241,10 @@ static int tb_enable_clx(struct tb_switch *sw)
 		return 0;
 
 	if (tb_switch_depth(sw) != 1)
+		return 0;
+
+	/* Bidirectional TMU and CL1 cannot be selected together. */
+	if (tb_tmu_bidir_only(sw))
 		return 0;
 
 	/*
@@ -387,6 +400,14 @@ static int tb_enable_tmu(struct tb_switch *sw, bool new_link)
 	}
 	if (ret)
 		return ret;
+
+	/* Stop the host LowRes source before the child initiates HiFi-Bi. */
+	if (tb_tmu_bidir_only(sw) &&
+	    tb_switch_tmu_is_configured(sw, TB_SWITCH_TMU_MODE_HIFI_BI)) {
+		ret = tb_switch_tmu_disable(sw->tb->root_switch);
+		if (ret)
+			return ret;
+	}
 
 	/* If it is already enabled in correct mode, don't touch it */
 	if (tb_switch_tmu_is_enabled(sw))

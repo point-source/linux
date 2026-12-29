@@ -636,6 +636,16 @@ static int apple_dp_source_clock_configure(struct tb_nhi *nhi, u8 port, u64 cook
 static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 				   struct tb_dp_source_route *route);
 
+/* Preserve the validated timing policy only on the original clocked host. */
+static bool apple_tmu_bidir_only(struct tb_nhi *nhi)
+{
+	struct device *dev = nhi->dev;
+
+	return apple_dp_host(nhi_to_anhi(nhi)) &&
+	       !strcmp(dev_name(dev), "389f00000.nhi") && dev->parent &&
+	       !strcmp(dev_name(dev->parent), "389ac0000.cio");
+}
+
 static bool apple_dp_in_supported(struct tb_nhi *nhi, u8 port)
 {
 	/* Leave pairing unchanged unless this host owns the source clock. */
@@ -683,6 +693,7 @@ static void apple_dp_irq_fini(struct apple_nhi *anhi)
 
 static const struct tb_nhi_ops apple_nhi_ops = {
 #if IS_BUILTIN(CONFIG_USB4_APPLE_SOC) && IS_BUILTIN(CONFIG_PHY_APPLE_CIO4)
+	.tmu_bidir_only = apple_tmu_bidir_only,
 	.dp_in_supported = apple_dp_in_supported,
 	.dp_preferred_min_rate = apple_dp_preferred_min_rate,
 	.dp_source = apple_dp_source_notify,
