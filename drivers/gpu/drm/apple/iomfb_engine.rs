@@ -42,6 +42,15 @@ const _: () = assert!(size_of::<m4::wire::SwapSubmitReq>() <= MAX_SWAP_BUF);
 const _: () = assert!(size_of::<a18_pro::wire::SwapSubmitReq>() <= MAX_SWAP_BUF);
 const _: () = assert!(size_of::<m1_wire::SwapSubmitReqV14>() <= MAX_SWAP_BUF);
 
+/// Prospective host flush metadata; never part of a firmware wire record.
+#[derive(Copy, Clone)]
+pub struct FlushIntent {
+    sequence: u64,
+    initializes_surfaces: bool,
+    swap_enabled: u32,
+    visible_planes: u32,
+}
+
 /// Typed Rust continuation stored per in-flight RPC call frame (replaces raw C
 /// `dcp_callback_t` function pointers and `void *cookie` casts).
 #[derive(Copy, Clone)]
@@ -135,9 +144,9 @@ pub enum Continuation {
         cookie: *mut c_void,
     },
     /// Swap / flush / clear / Neo blank state machine.
-    FlushAfterMatrix,
-    SwapStartForFlush,
-    SwapSubmitForFlush,
+    FlushAfterMatrix { intent: FlushIntent },
+    SwapStartForFlush { intent: FlushIntent },
+    SwapSubmitForFlush { intent: FlushIntent, swap_id: u32 },
     SwapStartForClear { cookie: *mut c_void },
     SwapSubmitForClear { cookie: *mut c_void },
     SwapStartForNeoBlank { cookie: *mut c_void },
@@ -157,9 +166,13 @@ pub struct IomfbEngine {
     pub swap_buf: KBox<[u8; MAX_SWAP_BUF]>,
     pub swap_buf_len: usize,
     pub swap_id_offset: usize,
+    /// Current scratch describes a flush, and whether that flush initializes surfaces.
+    swap_buf_flush_intent: Option<bool>,
     pub neo_blank_buf: KBox<[u8; 0xe9c]>,
     pub panel_client_opened: bool,
     pub surfaces_cleared: bool,
+    /// Wrapping diagnostic correlation only, never a wire or ownership epoch.
+    pub flush_sequence: u64,
     pub warned_busy: bool,
 }
 
@@ -193,9 +206,11 @@ impl IomfbEngine {
                 swap_buf,
                 swap_buf_len: 0,
                 swap_id_offset: 0,
+                swap_buf_flush_intent: None,
                 neo_blank_buf,
                 panel_client_opened: false,
                 surfaces_cleared: false,
+                flush_sequence: 0,
                 warned_busy: false,
             },
             GFP_KERNEL,
@@ -397,10 +412,45 @@ impl IomfbEngine {
         }
     }
 
-    fn start_flush_swap(&mut self) {
+    /// Reads the source-defined scalar fields of the current typed scratch body.
+    fn flush_body_metadata(&self) -> (u32, u32) {
+        macro_rules! metadata {
+            ($ty:ty) => {{
+                // SAFETY: Both encoders initialize this profile's full request in swap_buf.
+                let req = unsafe { &*(self.swap_buf.as_ptr().cast::<$ty>()) };
+                (req.swap.swap_enabled.get(),
+                 req.surf_null.iter().filter(|&&v| v == 0).count() as u32)
+            }};
+        }
+        match self.chip {
+            ChipProfile::M1V12_3 => metadata!(m1_wire::SwapSubmitReqV12),
+            ChipProfile::M1V13_5 => metadata!(m1_wire::SwapSubmitReqV13),
+            ChipProfile::M1V14_7 => metadata!(m1_wire::SwapSubmitReqV14),
+            ChipProfile::M4 | ChipProfile::M4Max => metadata!(m4::wire::SwapSubmitReq),
+            ChipProfile::A18Pro => metadata!(a18_pro::wire::SwapSubmitReq),
+            ChipProfile::M5 => metadata!(m5::wire::SwapSubmitReq),
+        }
+    }
+
+    /// Capture the body that push_raw copies, including an intervening clear.
+    fn flush_submission_intent(&self, mut intent: FlushIntent) -> FlushIntent {
+        intent.initializes_surfaces &= self.swap_buf_flush_intent == Some(true);
+        (intent.swap_enabled, intent.visible_planes) = self.flush_body_metadata();
+        intent
+    }
+
+    fn commit_flush_initialization(&mut self, intent: FlushIntent, status: u32) -> bool {
+        let committed = status == 0 && intent.initializes_surfaces && !self.surfaces_cleared;
+        if committed {
+            self.surfaces_cleared = true;
+        }
+        committed
+    }
+
+    fn start_flush_swap(&mut self, intent: FlushIntent) {
         // SAFETY: The host owns this engine and the staged frame.
         if unsafe { dcp_host_can_start_swap(self.host) } {
-            self.push_swap_start(Continuation::SwapStartForFlush);
+            self.push_swap_start(Continuation::SwapStartForFlush { intent });
         } else {
             // SAFETY: This flush has not acquired a swap ID.
             unsafe { dcp_host_skip_swap(self.host, false) };
@@ -1476,8 +1526,8 @@ impl IomfbEngine {
             }
 
             // ---- Swap / flush / clear / Neo blank ----
-            Continuation::FlushAfterMatrix => self.start_flush_swap(),
-            Continuation::SwapStartForFlush => {
+            Continuation::FlushAfterMatrix { intent } => self.start_flush_swap(intent),
+            Continuation::SwapStartForFlush { intent } => {
                 let (swap_id, ret) = self.parse_swap_start_id(out);
                 if ret != 0 {
                     // SAFETY: The frame is still staged. No swap ID was acquired.
@@ -1494,6 +1544,9 @@ impl IomfbEngine {
                 if tmp_len > MAX_SWAP_BUF {
                     tmp_len = MAX_SWAP_BUF;
                 }
+                // Capture exactly the scratch body copied by this submit. A clear
+                // encoded while matrix/start was pending must not consume flush intent.
+                let intent = self.flush_submission_intent(intent);
                 // Copy pointer slice via raw ptr to satisfy borrow checker cleanly.
                 let ptr = self.swap_buf.as_ptr();
                 // SAFETY: `self.swap_buf` is not mutated by `push_raw`.
@@ -1503,11 +1556,18 @@ impl IomfbEngine {
                     self.methods.swap_submit,
                     slice,
                     resp_len,
-                    Continuation::SwapSubmitForFlush,
+                    Continuation::SwapSubmitForFlush { intent, swap_id },
                 );
             }
-            Continuation::SwapSubmitForFlush => {
+            Continuation::SwapSubmitForFlush { intent, swap_id } => {
                 let ret = self.parse_swap_submit_ret(out);
+                let committed = self.commit_flush_initialization(intent, ret);
+                unsafe {
+                    dcp_host_trace_flush_submitted(
+                        self.host, intent.sequence, swap_id, intent.initializes_surfaces,
+                        intent.swap_enabled, intent.visible_planes, ret, committed,
+                    );
+                }
                 // SAFETY: Frees old FB refs or fakes vblank on failure.
                 unsafe { dcp_host_on_swap_submitted(self.host, ret, false) };
             }
@@ -1597,6 +1657,7 @@ impl IomfbEngine {
 
     /// Encodes a clear-surface swap into `self.swap_buf` (used by `power_off`).
     fn encode_clear_swap(&mut self, st: &HostState) {
+        self.swap_buf_flush_intent = None;
         self.swap_buf.fill(0);
         let enabled = IOMFB_SET_BACKGROUND | 0x7;
         let bg = 0xff00_0000u32;
@@ -1698,18 +1759,21 @@ impl IomfbEngine {
     }
 
     /// Encodes a DRM atomic flush snapshot into `self.swap_buf`.
-    /// Returns `false` if this is a no-op active CRTC flush that only needs a delayed vblank.
-    fn encode_flush_swap(&mut self, st: &HostState, snap: &FlushSnapshot) -> bool {
+    /// Returns `None` for a no-op active CRTC flush needing only delayed vblank.
+    fn encode_flush_swap(
+        &mut self, st: &HostState, snap: &FlushSnapshot, sequence: u64,
+    ) -> Option<FlushIntent> {
+        self.swap_buf_flush_intent = None;
         self.swap_buf.fill(0);
         let mut swap_enabled: u32 = 0;
         let mut bg_color: u32 = 0;
         let mut clear: u32 = 0;
         let mut has_surface = false;
 
-        if !self.surfaces_cleared {
+        let initializes_surfaces = !self.surfaces_cleared;
+        if initializes_surfaces {
             swap_enabled = IOMFB_SET_BACKGROUND | 0x7;
             bg_color = 0xff00_0000;
-            self.surfaces_cleared = true;
         }
 
         let mut active_planes = [false; SWAP_SURFACES];
@@ -1760,7 +1824,7 @@ impl IomfbEngine {
 
         if !has_surface && !snap.color_mgmt_changed {
             if snap.crtc_enable && snap.crtc_active && !snap.planes_changed {
-                return false;
+                return None;
             }
             swap_enabled |= IOMFB_SET_BACKGROUND;
             bg_color = 0xff00_0000;
@@ -1917,7 +1981,14 @@ impl IomfbEngine {
             // SAFETY: Clears brightness.update (and sets initialized on 26.6+).
             unsafe { dcp_host_clear_brightness_update(self.host, self.chip.is_v26_6_plus()) };
         }
-        true
+        self.swap_buf_flush_intent = Some(initializes_surfaces);
+        let (encoded_flags, visible_planes) = self.flush_body_metadata();
+        Some(FlushIntent {
+            sequence,
+            initializes_surfaces,
+            swap_enabled: encoded_flags,
+            visible_planes,
+        })
     }
 
     // ---- Public lifecycle operations called from C subsystem glue ----
@@ -2254,9 +2325,16 @@ impl IomfbEngine {
         self.warned_busy = false;
 
         let st = self.host_state();
-        if !self.encode_flush_swap(&st, snap) {
+        self.flush_sequence = self.flush_sequence.wrapping_add(1);
+        let Some(intent) = self.encode_flush_swap(&st, snap, self.flush_sequence) else {
             unsafe { dcp_host_skip_swap(self.host, true) };
             return;
+        };
+        unsafe {
+            dcp_host_trace_flush_encoded(
+                self.host, intent.sequence, intent.initializes_surfaces,
+                intent.swap_enabled, intent.visible_planes,
+            );
         }
 
         if snap.color_mgmt_changed {
@@ -2281,10 +2359,10 @@ impl IomfbEngine {
                 self.methods.set_matrix,
                 &mat,
                 4,
-                Continuation::FlushAfterMatrix,
+                Continuation::FlushAfterMatrix { intent },
             );
         } else {
-            self.start_flush_swap();
+            self.start_flush_swap(intent);
         }
     }
 
@@ -2503,3 +2581,7 @@ pub unsafe extern "C" fn dcp_rs_iomfb_cmd_busy(ptr: *mut c_void) -> bool {
     let eng = unsafe { &*ptr.cast::<IomfbEngine>() };
     eng.channels[ContextId::Cmd.idx()].is_busy()
 }
+
+#[cfg(CONFIG_DRM_APPLE_KUNIT_TEST)]
+#[path = "tests/iomfb-flush-init.rs"]
+mod flush_init_test;

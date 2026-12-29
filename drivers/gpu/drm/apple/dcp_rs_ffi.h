@@ -252,8 +252,18 @@ void dcp_host_trace_push(void *dcp, const char *tag, const char *name, u32 ctx,
 			 u16 offset, u8 depth);
 void dcp_host_trace_cb(void *dcp, int tag, const char *name);
 void dcp_host_on_swap_start(void *dcp, u32 swap_id);
+void dcp_host_trace_flush_encoded(void *dcp, u64 sequence, bool initializes,
+				  u32 flags, u32 visible);
+void dcp_host_trace_flush_submitted(void *dcp, u64 sequence, u32 swap_id,
+				    bool initializes, u32 flags, u32 visible,
+				    u32 status, bool committed);
 void dcp_host_trace_swap_intent(void *dcp, u32 swap_id, u32 w, u32 h);
 void dcp_host_trace_abort_swap(void *dcp, u32 swap_id);
 void dcp_host_log_rpc_err(void *dcp, u32 kind, u32 ctx, s32 tag, u32 a, u32 b);
+
+/* Pure actual-container test seam, unavailable outside KUnit builds. */
+#ifdef CONFIG_DRM_APPLE_KUNIT_TEST
+int dcp_rs_flush_init_test(u32 test_case);
+#endif
 
 #endif /* __APPLE_DCP_RS_FFI_H__ */

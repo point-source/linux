@@ -1191,6 +1191,20 @@ void dcp_host_trace_cb(void *dcp_ptr, int tag, const char *name)
 	trace_iomfb_callback(dcp, tag, name);
 }
 
+void dcp_host_trace_flush_encoded(void *dcp, u64 sequence, bool initializes,
+				  u32 flags, u32 visible)
+{
+	trace_iomfb_flush_encoded(dcp, sequence, initializes, flags, visible);
+}
+
+void dcp_host_trace_flush_submitted(void *dcp, u64 sequence, u32 swap_id,
+				    bool initializes, u32 flags, u32 visible,
+				    u32 status, bool committed)
+{
+	trace_iomfb_flush_submitted(dcp, sequence, swap_id, initializes, flags,
+				   visible, status, committed);
+}
+
 void dcp_host_trace_swap_intent(void *dcp_ptr, u32 swap_id, u32 w, u32 h)
 {
 	struct apple_dcp *dcp = dcp_ptr;

@@ -255,6 +255,59 @@ TRACE_EVENT(iomfb_push,
 		      __get_str(devname), __get_str(name), __entry->context,
 		      __entry->offset, __entry->depth));
 
+/* Host flush metadata only; no surface, buffer address or firmware payload. */
+TRACE_EVENT(iomfb_flush_encoded,
+	TP_PROTO(struct apple_dcp *dcp, u64 sequence, bool initializes, u32 flags, u32 visible),
+	TP_ARGS(dcp, sequence, initializes, flags, visible),
+	TP_STRUCT__entry(
+		__string(unit, dev_name(dcp->dev))
+		__field(u64, sequence)
+		__field(u8, initializes_surfaces)
+		__field(u32, swap_enabled)
+		__field(u32, visible_planes)
+	),
+	TP_fast_assign(
+		__assign_str(unit);
+		__entry->sequence = sequence;
+		__entry->initializes_surfaces = initializes;
+		__entry->swap_enabled = flags;
+		__entry->visible_planes = visible;
+	),
+	TP_printk("unit=%s seq=%llu init=%u flags=%#x visible=%u",
+		__get_str(unit), __entry->sequence, __entry->initializes_surfaces,
+		__entry->swap_enabled, __entry->visible_planes)
+);
+
+TRACE_EVENT(iomfb_flush_submitted,
+	TP_PROTO(struct apple_dcp *dcp, u64 sequence, u32 swap_id, bool initializes,
+		 u32 flags, u32 visible, u32 status, bool committed),
+	TP_ARGS(dcp, sequence, swap_id, initializes, flags, visible, status, committed),
+	TP_STRUCT__entry(
+		__string(unit, dev_name(dcp->dev))
+		__field(u64, sequence)
+		__field(u32, swap_id)
+		__field(u8, initializes_surfaces)
+		__field(u32, swap_enabled)
+		__field(u32, visible_planes)
+		__field(u32, status)
+		__field(u8, init_committed)
+	),
+	TP_fast_assign(
+		__assign_str(unit);
+		__entry->sequence = sequence;
+		__entry->swap_id = swap_id;
+		__entry->initializes_surfaces = initializes;
+		__entry->swap_enabled = flags;
+		__entry->visible_planes = visible;
+		__entry->status = status;
+		__entry->init_committed = committed;
+	),
+	TP_printk("unit=%s seq=%llu id=%u init=%u flags=%#x visible=%u status=%u committed=%u",
+		__get_str(unit), __entry->sequence, __entry->swap_id,
+		__entry->initializes_surfaces, __entry->swap_enabled,
+		__entry->visible_planes, __entry->status, __entry->init_committed)
+);
+
 TRACE_EVENT(iomfb_swap_submit,
 	    TP_PROTO(struct apple_dcp *dcp, u32 swap_id),
 	    TP_ARGS(dcp, swap_id),

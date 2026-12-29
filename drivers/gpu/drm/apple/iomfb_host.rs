@@ -223,6 +223,13 @@ extern "C" {
     );
     pub fn dcp_host_trace_cb(dcp: *mut c_void, tag: c_int, name: *const c_char);
     pub fn dcp_host_on_swap_start(dcp: *mut c_void, swap_id: u32);
+    pub fn dcp_host_trace_flush_encoded(
+        dcp: *mut c_void, sequence: u64, initializes: bool, flags: u32, visible: u32,
+    );
+    pub fn dcp_host_trace_flush_submitted(
+        dcp: *mut c_void, sequence: u64, swap_id: u32, initializes: bool,
+        flags: u32, visible: u32, status: u32, committed: bool,
+    );
     pub fn dcp_host_trace_swap_intent(dcp: *mut c_void, swap_id: u32, w: u32, h: u32);
     pub fn dcp_host_trace_abort_swap(dcp: *mut c_void, swap_id: u32);
     pub fn dcp_host_log_rpc_err(dcp: *mut c_void, kind: u32, ctx: u32, tag: i32, a: u32, b: u32);
