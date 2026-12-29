@@ -101,6 +101,12 @@ static bool dptx_tunnel_cleanup(u32 idx)
 	       idx == DPTX_APCALL_DID_CHANGE_LINK_CONFIG;
 }
 
+static bool dptx_tunnel_withdraw_reply(u32 idx)
+{
+	return idx == DPTX_APCALL_SET_TILED_DISPLAY_HINTS ||
+	       idx == DPTX_APCALL_INACTIVE_SINK_DETECTED;
+}
+
 /*
  * A captured host claim is rechecked for every cache read/publication. It is
  * not a wire epoch. Only pure baseline reply helpers are shared; generic PHY
@@ -128,7 +134,7 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
 			return -ESTALE;
 		if (!group)
 			trace_dptxport_apcall(port, idx, data_size);
-		if (!group && idx == DPTX_APCALL_SET_TILED_DISPLAY_HINTS) {
+		if (!group && dptx_tunnel_withdraw_reply(idx)) {
 			hint_watch = dcp->tunnel_watch;
 			hint_cookie = dcp->tunnel_cookie;
 		}
@@ -153,8 +159,8 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
 		memset(reply, 0, reply_size);
 		return 0;
 	}
-	/* A withdrawal hint ACK cannot acquire a clock claim or publish state. */
-	if (!claim && idx == DPTX_APCALL_SET_TILED_DISPLAY_HINTS) {
+	/* A withdrawal ACK cannot acquire a clock claim or publish state. */
+	if (!claim && dptx_tunnel_withdraw_reply(idx)) {
 		guard(spinlock_irqsave)(&dcp->link_lock);
 		if (service->cookie != port || port->service != service ||
 		    port != &dcp->dptxport[0] || dcp->tunnel_service != service ||
