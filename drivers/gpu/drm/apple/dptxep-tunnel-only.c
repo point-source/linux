@@ -104,7 +104,8 @@ static bool dptx_tunnel_cleanup(u32 idx)
 static bool dptx_tunnel_withdraw_reply(u32 idx)
 {
 	return idx == DPTX_APCALL_SET_TILED_DISPLAY_HINTS ||
-	       idx == DPTX_APCALL_INACTIVE_SINK_DETECTED;
+	       idx == DPTX_APCALL_INACTIVE_SINK_DETECTED ||
+	       idx == DPTX_APCALL_DEVICE_NOT_RESPONDING;
 }
 
 /*
@@ -159,6 +160,11 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
 		memset(reply, 0, reply_size);
 		return 0;
 	}
+	/* A source can disappear while a modeset still holds the HPD mutex. */
+	if (!claim && idx == DPTX_APCALL_DEVICE_NOT_RESPONDING &&
+	    !dptxep_tunnel_callback_closing(service, hint_watch, hint_cookie))
+		return -ESTALE;
+
 	/* A withdrawal ACK cannot acquire a clock claim or publish state. */
 	if (!claim && dptx_tunnel_withdraw_reply(idx)) {
 		guard(spinlock_irqsave)(&dcp->link_lock);

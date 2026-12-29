@@ -47,6 +47,7 @@ enum dptx_link_rate {
 };
 
 struct apple_epic_service;
+struct dptx_loss_watch;
 
 struct dptx_link {
 	u8 rate;
@@ -119,6 +120,8 @@ int dptxport_call(struct apple_epic_service *service, u16 group, u32 idx,
 bool dptxport_phy_bypassed(void);
 bool dptxport_tunnel_only(struct apple_dcp *dcp);
 u64 dptxep_tunnel_callback_claim(struct apple_epic_service *service);
+bool dptxep_tunnel_callback_closing(struct apple_epic_service *service,
+				     const struct dptx_loss_watch *expected, u64 claim);
 int dptxep_tunnel_clock_prepare(struct apple_epic_service *service, u64 claim);
 int dptxep_tunnel_clock_valid(struct apple_epic_service *service, u64 claim, u32 rate);
 /* Called with the display link_lock held immediately before committing SET state. */

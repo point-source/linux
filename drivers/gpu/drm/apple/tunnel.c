@@ -212,6 +212,39 @@ noinline u64 dptxep_tunnel_callback_claim(struct apple_epic_service *service)
 	return claim;
 }
 
+/*
+ * WITHDRAW also names a live, withdrawable route. Require actual closing or
+ * source retirement before accepting its informational error notification.
+ * The loss worker may still be waiting for a modeset to release HPD.
+ */
+bool dptxep_tunnel_callback_closing(struct apple_epic_service *service,
+				     const struct dptx_loss_watch *expected, u64 claim)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+	struct dptx_loss_watch *watch;
+	bool closing;
+
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		if (!expected || dcp->tunnel_watch != expected ||
+		    !dptx_clock_owned(service, claim) ||
+		    READ_ONCE(dcp->tunnel_phase) != DCP_TUNNEL_WITHDRAW)
+			return false;
+		watch = dcp->tunnel_watch;
+		kref_get(&watch->ref);
+		closing = watch->clock_closing;
+	}
+	/* Never nest the provider's source lock inside the display link lock. */
+	if (!closing)
+		closing = !tb_dp_source_is_current(watch->source, &watch->work);
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		closing = closing && dcp->tunnel_watch == watch &&
+			  dptx_clock_owned(service, claim) &&
+			  READ_ONCE(dcp->tunnel_phase) == DCP_TUNNEL_WITHDRAW;
+	}
+	kref_put(&watch->ref, dptx_watch_free);
+	return closing;
+}
+
 /* AFK can call while requestDisplay holds the lifecycle and HPD mutexes. */
 int dptxep_tunnel_clock_prepare(struct apple_epic_service *service, u64 claim)
 {
@@ -1140,6 +1173,12 @@ static void dptx_clock_close(struct apple_dcp *dcp)
 u64 dptxep_tunnel_callback_claim(struct apple_epic_service *service)
 {
 	return 0;
+}
+
+bool dptxep_tunnel_callback_closing(struct apple_epic_service *service,
+				     const struct dptx_loss_watch *expected, u64 claim)
+{
+	return false;
 }
 
 int dptxep_tunnel_clock_prepare(struct apple_epic_service *service, u64 claim)
