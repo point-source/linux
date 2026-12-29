@@ -77,6 +77,7 @@
  * and trigger some internal watchdog that will reset the entire SoC at worst.
  */
 
+#include <kunit/static_stub.h>
 #include <linux/bitfield.h>
 #include <linux/completion.h>
 #include <linux/interrupt.h>
@@ -493,6 +494,17 @@ static bool dp_tunnel;
 module_param(dp_tunnel, bool, 0444);
 MODULE_PARM_DESC(dp_tunnel, "Enable experimental USB4 DP tunneling on the j614c front-left port");
 
+/* PRIVATE comparison: both phases use the same source/provider framework. */
+static bool dp_clock_deferred;
+module_param(dp_clock_deferred, bool, 0444);
+MODULE_PARM_DESC(dp_clock_deferred, "PRIVATE: defer the initial source clock to SetActiveLanes(0)");
+
+static bool apple_dp_clock_deferred(void)
+{
+	KUNIT_STATIC_STUB_REDIRECT(apple_dp_clock_deferred);
+	return READ_ONCE(dp_clock_deferred);
+}
+
 static void apple_dp_input_init(struct platform_device *pdev, struct apple_cio *acio)
 {
 	struct resource *res;
@@ -558,7 +570,7 @@ static irqreturn_t apple_dp_hpd_irq(int irq, void *data)
 	for (i = 0; i < pds->num_pds; i++)
 		if (!pds->pd_links[i] || !pm_runtime_active(pds->pd_devs[i]))
 			goto unavailable;
-	if (!anhi->dp_source.cookie || !anhi->dp_source.armed || !anhi->dp_source.consumed)
+	if (!anhi->dp_source.cookie || !anhi->dp_source.armed || !anhi->dp_source.clock_ready)
 		goto unavailable;
 
 	events = readl(anhi->acio->dp_in0 + 4);
@@ -617,6 +629,7 @@ static void apple_dp_irq_fini(struct apple_nhi *anhi)
 }
 
 static int apple_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie);
+static int apple_dp_source_clock_configure(struct tb_nhi *nhi, u8 port, u64 cookie);
 static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 				   struct tb_dp_source_route *route);
 
@@ -672,6 +685,7 @@ static const struct tb_nhi_ops apple_nhi_ops = {
 	.dp_source = apple_dp_source_notify,
 	.dp_prepare = apple_dp_source_prepare,
 	.dp_validate = apple_dp_source_validate,
+	.dp_clock = apple_dp_source_clock_configure,
 #endif
 	.request_ring_irq = apple_nhi_request_irq,
 	.release_ring_irq = apple_nhi_release_irq,
@@ -971,46 +985,88 @@ static int apple_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie)
 
 	if (port != APPLE_DP_IN0_PORT || !cookie || source->cookie != cookie)
 		return -ESTALE;
-	if (!source->armed || !source->consumed)
+	if (!source->armed || (source->consumed && !source->clock_ready))
 		return -EAGAIN;
 
 	ret = apple_dp_read_link(anhi, &limits, &common);
 	if (ret)
 		return ret;
-	if (common & DP_COMMON_CAP_DPRX_DONE)
-		return -EALREADY;
 
 	/* The receiver may still reduce these limits after HPD. */
 	return apple_dp_source_matches(source, limits) ? 0 : -ENOLINK;
 }
 
-static int apple_dp_link(struct apple_nhi *anhi, enum apple_dp_step step, u64 cookie)
+static int apple_dp_arm(struct apple_nhi *anhi, u64 cookie)
 {
 	struct apple_dp_source *source = &anhi->dp_source;
 	struct apple_dp_limits limits;
 	u32 common;
 	int ret;
 
+	KUNIT_STATIC_STUB_REDIRECT(apple_dp_arm, anhi, cookie);
 	ret = apple_dp_read_link(anhi, &limits, &common);
 	if (ret)
 		return ret;
 	if (common & DP_COMMON_CAP_DPRX_DONE)
 		return -EALREADY;
 
-	if (step == APPLE_DP_ARM)
-		ret = apple_dp_source_begin(source, cookie, limits);
-	else if (step == APPLE_DP_CLOCK)
-		ret = apple_dp_source_clock(source, cookie, limits);
-	else
-		return -EINVAL;
+	ret = apple_dp_source_begin(source, cookie, limits);
 	if (ret)
 		return ret;
 
-	ret = apple_cio4_dp_prepare(anhi->acio->np, anhi->acio->dp_in0, step,
+	ret = apple_cio4_dp_prepare(anhi->acio->np, anhi->acio->dp_in0, APPLE_DP_ARM,
 				    limits.rate == 8100);
-	if (ret && step == APPLE_DP_ARM)
+	if (ret)
 		source->consumed = true;
 	return ret;
+}
+
+/* Keep USB4 running; preparation and callback share this ensure operation. */
+static noinline int apple_dp_source_clock_configure(struct tb_nhi *nhi, u8 port, u64 cookie)
+{
+	struct apple_nhi *anhi = nhi_to_anhi(nhi);
+	struct apple_dp_source *source = &anhi->dp_source;
+	struct apple_dp_limits limits;
+	u32 common;
+	int ret;
+
+	KUNIT_STATIC_STUB_REDIRECT(apple_dp_source_clock_configure, nhi, port, cookie);
+	lockdep_assert_held(&anhi->tb->lock);
+	if (port != APPLE_DP_IN0_PORT || !apple_dp_host(anhi) ||
+	    !cookie || source->cookie != cookie)
+		return -ESTALE;
+	if (!source->armed)
+		return -EAGAIN;
+	ret = apple_dp_read_link(anhi, &limits, &common);
+	if (ret) {
+		source->consumed = true;
+		source->clock_ready = false;
+		apple_dp_irq_disable(anhi);
+		return ret;
+	}
+	if (source->consumed) {
+		if (!source->clock_ready)
+			return -EALREADY;
+		if (apple_dp_source_matches(source, limits))
+			return 0;
+		source->clock_ready = false;
+		apple_dp_irq_disable(anhi);
+		return -ENOLINK;
+	}
+
+	ret = apple_dp_source_clock(source, cookie, limits);
+	if (ret)
+		return ret;
+	ret = apple_cio4_dp_prepare(anhi->acio->np, anhi->acio->dp_in0,
+				    APPLE_DP_CLOCK, limits.rate == 8100);
+	if (ret)
+		return ret;
+	source->clock_ready = true;
+	if (anhi->dp_irq > 0 && !anhi->dp_irq_enabled) {
+		anhi->dp_irq_enabled = true;
+		enable_irq(anhi->dp_irq);
+	}
+	return 0;
 }
 
 /* Complete the initial indication before clock setup, not as a sink IRQ. */
@@ -1019,6 +1075,7 @@ static noinline int apple_dp_ack_initial_hpd(struct apple_nhi *anhi, u64 cookie)
 	void __iomem *input = anhi->acio->dp_in0;
 	u32 events, status;
 
+	KUNIT_STATIC_STUB_REDIRECT(apple_dp_ack_initial_hpd, anhi, cookie);
 	lockdep_assert_held(&anhi->tb->lock);
 	events = readl(input + 4);
 	status = readl(input);
@@ -1035,6 +1092,26 @@ static noinline int apple_dp_ack_initial_hpd(struct apple_nhi *anhi, u64 cookie)
 
 	dev_dbg(anhi->dev, "DP input initial HPD indication acknowledged\n");
 	return 1;
+}
+
+/* Do not recurse into TB source lookup while preparation owns the domain. */
+static noinline int apple_dp_initial_prepare(struct tb_nhi *nhi, u8 port, u64 cookie)
+{
+	struct apple_nhi *anhi = nhi_to_anhi(nhi);
+	int ret;
+
+	lockdep_assert_held(&anhi->tb->lock);
+	ret = apple_dp_arm(anhi, cookie);
+	if (ret)
+		return ret;
+	ret = apple_dp_ack_initial_hpd(anhi, cookie);
+	if (ret < 0) {
+		anhi->dp_source.consumed = true;
+		return ret;
+	}
+	if (apple_dp_clock_deferred())
+		return 0;
+	return apple_dp_source_clock_configure(nhi, port, cookie);
 }
 
 static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
@@ -1054,18 +1131,7 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 	if (!connector)
 		return -ENODEV;
 
-	ret = apple_dp_link(anhi, APPLE_DP_ARM, cookie);
-	if (ret)
-		return ret;
-
-	ret = apple_dp_ack_initial_hpd(anhi, cookie);
-	if (ret < 0) {
-		anhi->dp_source.consumed = true;
-		return ret;
-	}
-
-	/* Recheck the route, power, both adapters and limits before clocking. */
-	ret = apple_dp_link(anhi, APPLE_DP_CLOCK, cookie);
+	ret = apple_dp_initial_prepare(nhi, port, cookie);
 	if (ret)
 		return ret;
 
@@ -1074,12 +1140,12 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 	route->input = 0;
 	route->max_rate = anhi->dp_source.limits.rate;
 	route->max_lanes = anhi->dp_source.limits.lanes;
-	if (anhi->dp_irq > 0) {
-		anhi->dp_irq_enabled = true;
-		enable_irq(anhi->dp_irq);
-	}
 	return 0;
 }
+
+#if IS_ENABLED(CONFIG_USB4_KUNIT_TEST)
+#include "tests/apple-clock-phase-test.c"
+#endif
 #endif
 
 static struct platform_driver apple_nhi_driver = {

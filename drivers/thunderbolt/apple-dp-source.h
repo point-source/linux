@@ -19,6 +19,7 @@ struct apple_dp_source {
 	struct apple_dp_limits limits;
 	bool armed;
 	bool consumed;
+	bool clock_ready;
 };
 
 #define APPLE_DP_IN_HPD_CHANGE BIT(0)

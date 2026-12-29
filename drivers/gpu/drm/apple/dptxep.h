@@ -4,6 +4,8 @@
 #include <linux/phy/phy.h>
 #include <linux/mux/consumer.h>
 
+struct apple_dcp;
+
 enum dptx_apcall {
 	DPTX_APCALL_ACTIVATE = 0,
 	DPTX_APCALL_DEACTIVATE = 1,
@@ -109,11 +111,18 @@ static inline void dptx_forget_idle_link(struct dptx_port *port)
 }
 
 #if IS_ENABLED(CONFIG_KUNIT)
+void dptxport_tunnel_call_captured(struct apple_epic_service *service, u64 claim);
 int dptxport_call(struct apple_epic_service *service, u16 group, u32 idx,
 		  const void *data, size_t data_size, void *reply, size_t reply_size);
 #endif
 
 bool dptxport_phy_bypassed(void);
+bool dptxport_tunnel_only(struct apple_dcp *dcp);
+u64 dptxep_tunnel_callback_claim(struct apple_epic_service *service);
+int dptxep_tunnel_clock_prepare(struct apple_epic_service *service, u64 claim);
+int dptxep_tunnel_clock_valid(struct apple_epic_service *service, u64 claim, u32 rate);
+/* Called with the display link_lock held immediately before committing SET state. */
+bool dptxep_tunnel_clock_current(struct apple_epic_service *service, u64 claim);
 u32 dptxport_target(u8 core, u8 atc, u8 die);
 int dptxport_validate_target(struct apple_epic_service *service, u32 word, u32 target);
 int dptxport_connect_target(struct apple_epic_service *service, u32 word, u32 target);

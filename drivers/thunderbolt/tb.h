@@ -780,6 +780,7 @@ struct kunit;
 
 struct tb *tb_test_alloc_domain(struct kunit *test, struct tb_switch *root,
 				struct list_head **tunnels);
+void tb_test_dp_clock_domain_lookup(struct tb *tb, u64 id);
 #endif
 
 extern const struct device_type tb_domain_type;

@@ -9,6 +9,7 @@
 #if IS_ENABLED(CONFIG_USB4_KUNIT_TEST)
 #include <kunit/test.h>
 #endif
+#include <kunit/static_stub.h>
 #include <linux/export.h>
 #include <linux/slab.h>
 #include <linux/errno.h>
@@ -800,6 +801,28 @@ static struct tb_tunnel *tb_dp_source_pending(struct tb *tb, u64 id,
 	return tunnel;
 }
 
+/* The initial source clock may be requested after DPRX has completed. */
+static struct tb_tunnel *tb_dp_source_prepared(struct tb *tb, u64 id,
+					       const struct work_struct *owner)
+{
+	struct tb_cm *tcm = tb_priv(tb);
+	struct tb_tunnel *tunnel;
+
+	lockdep_assert_held(&tb->lock);
+	scoped_guard(mutex, &tb_dp_sources_lock) {
+		tunnel = tb_dp_source_find(id);
+		if (!tunnel || tunnel->tb != tb || !owner || tunnel->dp_loss != owner)
+			return ERR_PTR(-ESTALE);
+	}
+	if (!tcm->hotplug_active)
+		return ERR_PTR(-EHOSTDOWN);
+	if (!tunnel->dp_prepare_started || !tunnel->dprx_started || tunnel->dprx_canceled ||
+	    (tunnel->state != TB_TUNNEL_ACTIVE && tunnel->state != TB_TUNNEL_ACTIVATING) ||
+	    tb_dp_tunnel_output(tb, tunnel->src_port) != tunnel->dst_port)
+		return ERR_PTR(-ENOLINK);
+	return tunnel;
+}
+
 /**
  * tb_dp_source_can_prepare() - Check an offer before waking a display engine
  * @id: Activation ID received by the display driver
@@ -873,6 +896,7 @@ static int tb_dp_source_prepare_locked(struct tb *tb, u64 id, struct work_struct
 	guard(mutex)(&tb_dp_sources_lock);
 	tunnel->dp_loss = loss;
 	tunnel->dp_hpd_irq = hpd_irq;
+	route->clock_on_callback = !!nhi->ops->dp_clock;
 	return 0;
 }
 
@@ -936,7 +960,8 @@ int tb_dp_source_validate(u64 id, const struct work_struct *loss)
 		return -ESTALE;
 
 	mutex_lock(&tb->lock);
-	tunnel = tb_dp_source_pending(tb, id, loss);
+	tunnel = tb->nhi->ops->dp_clock ? tb_dp_source_prepared(tb, id, loss) :
+		 tb_dp_source_pending(tb, id, loss);
 	if (IS_ERR(tunnel))
 		ret = PTR_ERR(tunnel);
 	else if (!tb->nhi->ops->dp_validate)
@@ -948,6 +973,56 @@ int tb_dp_source_validate(u64 id, const struct work_struct *loss)
 	return ret;
 }
 EXPORT_SYMBOL_GPL(tb_dp_source_validate);
+
+#if IS_ENABLED(CONFIG_USB4_KUNIT_TEST)
+/* Witness the lookup/domain-lock boundary without retaining a tunnel pointer. */
+void tb_test_dp_clock_domain_lookup(struct tb *tb, u64 id)
+{
+	KUNIT_STATIC_STUB_REDIRECT(tb_test_dp_clock_domain_lookup, tb, id);
+}
+#endif
+
+/**
+ * tb_dp_source_clock() - Ensure the initial clock of a prepared input
+ * @id: Prepared activation ID
+ * @loss: Work subscribed by the same display consumer
+ *
+ * Called without the domain or display callback locks. The provider may
+ * sleep but must not call firmware or reenter the display driver. Unwatch
+ * serializes with this operation through the domain mutex.
+ *
+ * Return: 0 for the same ready clock, or a negative error. An unsuccessful
+ * physical attempt is consumed by the provider and must not be replayed.
+ */
+int tb_dp_source_clock(u64 id, const struct work_struct *loss)
+{
+	struct tb_tunnel *tunnel;
+	struct tb *tb;
+	int ret;
+
+	KUNIT_STATIC_STUB_REDIRECT(tb_dp_source_clock, id, loss);
+	if (!id || !loss)
+		return -EINVAL;
+	tb = tb_dp_source_get_domain(id);
+	if (!tb)
+		return -ESTALE;
+
+#if IS_ENABLED(CONFIG_USB4_KUNIT_TEST)
+	tb_test_dp_clock_domain_lookup(tb, id);
+#endif
+	mutex_lock(&tb->lock);
+	tunnel = tb_dp_source_prepared(tb, id, loss);
+	if (IS_ERR(tunnel))
+		ret = PTR_ERR(tunnel);
+	else if (!tb->nhi->ops->dp_clock)
+		ret = -EOPNOTSUPP;
+	else
+		ret = tb->nhi->ops->dp_clock(tb->nhi, tunnel->src_port->port, id);
+	mutex_unlock(&tb->lock);
+	tb_domain_put(tb);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(tb_dp_source_clock);
 
 /**
  * tb_dp_source_is_current() - Check a prepared activation before advancing
@@ -961,6 +1036,7 @@ bool tb_dp_source_is_current(u64 id, const struct work_struct *loss)
 {
 	struct tb_tunnel *tunnel;
 
+	KUNIT_STATIC_STUB_REDIRECT(tb_dp_source_is_current, id, loss);
 	guard(mutex)(&tb_dp_sources_lock);
 	tunnel = tb_dp_source_find(id);
 	return tunnel && loss && tunnel->dp_loss == loss;
@@ -998,20 +1074,30 @@ EXPORT_SYMBOL_GPL(tb_dp_source_hpd_irq);
  * @loss: Work passed to tb_dp_source_prepare()
  * @hpd_irq: Optional status-interrupt work passed to tb_dp_source_prepare()
  *
- * Call without locks needed by the worker. Removal and queueing are
- * serialized so no new callback can be submitted after cancellation.
+ * Call without the domain mutex or locks needed by the worker. Removal
+ * serializes with source clock operations before either work is drained.
+ * No new callback can be submitted after cancellation.
  */
 void tb_dp_source_unwatch(u64 id, struct work_struct *loss, struct work_struct *hpd_irq)
 {
 	struct tb_tunnel *tunnel;
+	struct tb *tb = tb_dp_source_get_domain(id);
 
-	scoped_guard(mutex, &tb_dp_sources_lock) {
-		tunnel = tb_dp_source_find(id);
-		if (tunnel && tunnel->dp_loss == loss && tunnel->dp_hpd_irq == hpd_irq) {
-			tunnel->dp_loss = NULL;
-			tunnel->dp_hpd_irq = NULL;
+	/* A retired ID cannot have an in-flight operation under its domain lock. */
+	if (tb) {
+		mutex_lock(&tb->lock);
+		scoped_guard(mutex, &tb_dp_sources_lock) {
+			tunnel = tb_dp_source_find(id);
+			if (tunnel && tunnel->tb == tb && tunnel->dp_loss == loss &&
+			    tunnel->dp_hpd_irq == hpd_irq) {
+				tunnel->dp_loss = NULL;
+				tunnel->dp_hpd_irq = NULL;
+			}
 		}
+		mutex_unlock(&tb->lock);
+		tb_domain_put(tb);
 	}
+	/* Workers can take the domain mutex. Never drain them while holding it. */
 	cancel_work_sync(loss);
 	if (hpd_irq)
 		cancel_work_sync(hpd_irq);

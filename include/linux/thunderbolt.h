@@ -23,12 +23,14 @@ struct device;
  * @input: Local input index on that router
  * @max_rate: Maximum signaling rate in Mb/s per DP lane
  * @max_lanes: Maximum number of DP lanes
+ * @clock_on_callback: Configure the prepared source clock from the display callback
  */
 struct tb_dp_source_route {
 	struct fwnode_handle *connector;
 	unsigned int input;
 	unsigned int max_rate;
 	unsigned int max_lanes;
+	bool clock_on_callback;
 };
 
 #if IS_REACHABLE(CONFIG_USB4)
@@ -772,6 +774,7 @@ tb_dp_source_listen(struct fwnode_handle *connector, unsigned int input,
 		    void (*start)(void *data, u64 id), void *data);
 void tb_dp_source_unlisten(struct tb_dp_source_listener *listener);
 int tb_dp_source_validate(u64 id, const struct work_struct *loss);
+int tb_dp_source_clock(u64 id, const struct work_struct *loss);
 bool tb_dp_source_is_current(u64 id, const struct work_struct *loss);
 void tb_dp_source_unwatch(u64 id, struct work_struct *loss, struct work_struct *hpd_irq);
 

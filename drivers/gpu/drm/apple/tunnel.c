@@ -3,9 +3,11 @@
 
 #include <dt-bindings/phy/phy.h>
 #include <kunit/visibility.h>
+#include <kunit/static_stub.h>
 #include <linux/bitfield.h>
 #include <linux/device.h>
 #include <linux/gpio/consumer.h>
+#include <linux/kref.h>
 #include <linux/mux/apple-display-crossbar.h>
 #include <linux/mux/consumer.h>
 #include <linux/of.h>
@@ -20,6 +22,8 @@
 #include "dptxep.h"
 #include "retirement.h"
 
+static void dptx_clock_close(struct apple_dcp *dcp);
+
 /* Deselect releases the mux lock even on error. Never repeat it. */
 int dptxep_release_route(struct apple_dcp *dcp)
 {
@@ -27,6 +31,7 @@ int dptxep_release_route(struct apple_dcp *dcp)
 	int ret;
 
 	lockdep_assert_held(&dcp->hpd_mutex);
+	dptx_clock_close(dcp);
 	if (IS_ERR_OR_NULL(mux))
 		return PTR_ERR_OR_ZERO(mux);
 
@@ -73,6 +78,9 @@ static void dptx_set_tunnel_hpd(struct apple_dcp *dcp, bool on)
 }
 
 struct dptx_loss_watch {
+	struct kref ref;
+	/* Drain provider work before route close. */
+	struct mutex clock_mutex;
 	struct work_struct work;
 	struct work_struct irq;
 	struct apple_dcp *dcp;
@@ -81,7 +89,182 @@ struct dptx_loss_watch {
 	u64 claim;
 	bool attempted;
 	int result;
+	/* Protected by link_lock; identity fields above are immutable. */
+	bool clock_closing;
+	bool clock_on_callback;
+	bool clock_ready;
+	u8 clock_rate;
 };
+
+static void dptx_watch_free(struct kref *ref)
+{
+	struct dptx_loss_watch *watch = container_of(ref, struct dptx_loss_watch, ref);
+
+	KUNIT_STATIC_STUB_REDIRECT(dptx_watch_free, ref);
+	kfree(watch);
+}
+
+static void dptx_clock_closing(struct dptx_loss_watch *watch)
+{
+	KUNIT_STATIC_STUB_REDIRECT(dptx_clock_closing, watch);
+}
+
+/* Provider callbacks need neither lifecycle nor HPD locks while being drained. */
+static void dptx_clock_close(struct apple_dcp *dcp)
+{
+	struct dptx_loss_watch *watch;
+
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		watch = dcp->tunnel_watch;
+		if (!watch)
+			return;
+		watch->clock_closing = true;
+		kref_get(&watch->ref);
+	}
+	dptx_clock_closing(watch);
+	/* No accepted clock operation may outlive route deselection. */
+	mutex_lock(&watch->clock_mutex);
+	mutex_unlock(&watch->clock_mutex);
+	kref_put(&watch->ref, dptx_watch_free);
+}
+
+static bool dptx_clock_owned(struct apple_epic_service *service, u64 claim)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+	struct dptx_loss_watch *watch = dcp->tunnel_watch;
+
+	lockdep_assert_held(&dcp->link_lock);
+	return claim && watch && watch->claim == claim && dcp->tunnel_cookie == claim &&
+	       dcp->tunnel_service == service && watch->service == service &&
+	       dcp->dptxport[0].service == service && service->cookie == &dcp->dptxport[0];
+}
+
+bool dptxep_tunnel_clock_current(struct apple_epic_service *service, u64 claim)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+
+	KUNIT_STATIC_STUB_REDIRECT(dptxep_tunnel_clock_current, service, claim);
+	lockdep_assert_held(&dcp->link_lock);
+	return dptx_clock_owned(service, claim) && !dcp->tunnel_watch->clock_closing &&
+	       service->enabled && !service->torndown && dcp->dptxport[0].enabled &&
+	       READ_ONCE(dcp->active) && !READ_ONCE(dcp->unbinding) &&
+	       !READ_ONCE(dcp->crashed) && !IS_ERR_OR_NULL(READ_ONCE(dcp->tunnel_mux));
+}
+
+static int dptx_clock_status(struct apple_epic_service *service, u64 claim)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+
+	lockdep_assert_held(&dcp->link_lock);
+	if (!dptx_clock_owned(service, claim))
+		return -ESTALE;
+	if (dcp->tunnel_watch->clock_closing)
+		return -ESHUTDOWN;
+	return dptxep_tunnel_clock_current(service, claim) ? 0 : -ESTALE;
+}
+
+static struct dptx_loss_watch *dptx_clock_watch_get(struct apple_epic_service *service,
+						    u64 claim)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+	struct dptx_loss_watch *watch;
+
+	guard(spinlock_irqsave)(&dcp->link_lock);
+	if (!dptx_clock_owned(service, claim))
+		return NULL;
+	watch = dcp->tunnel_watch;
+	kref_get(&watch->ref);
+	return watch;
+}
+
+/* A host-current subscription snapshot, not a firmware message epoch. */
+noinline u64 dptxep_tunnel_callback_claim(struct apple_epic_service *service)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+	struct dptx_loss_watch *watch;
+	u64 claim;
+
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		claim = dcp->tunnel_cookie;
+		if (!dptxep_tunnel_clock_current(service, claim))
+			return 0;
+		watch = dcp->tunnel_watch;
+		kref_get(&watch->ref);
+	}
+	if (!tb_dp_source_is_current(watch->source, &watch->work))
+		claim = 0;
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		if (dcp->tunnel_watch != watch ||
+		    !dptxep_tunnel_clock_current(service, claim))
+			claim = 0;
+	}
+	kref_put(&watch->ref, dptx_watch_free);
+	return claim;
+}
+
+/* AFK can call while requestDisplay holds the lifecycle and HPD mutexes. */
+int dptxep_tunnel_clock_prepare(struct apple_epic_service *service, u64 claim)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+	struct dptx_loss_watch *watch;
+	int ret;
+
+	KUNIT_STATIC_STUB_REDIRECT(dptxep_tunnel_clock_prepare, service, claim);
+	watch = dptx_clock_watch_get(service, claim);
+	if (!watch)
+		return -ESTALE;
+	mutex_lock(&watch->clock_mutex);
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		ret = dptx_clock_status(service, claim);
+		if (ret)
+			goto unlock;
+	}
+	if (watch->clock_on_callback) {
+		ret = tb_dp_source_clock(watch->source, &watch->work);
+		/* Source retirement can precede its loss work obtaining HPD. */
+		if (!ret && !tb_dp_source_is_current(watch->source, &watch->work))
+			ret = -ESTALE;
+	} else {
+		ret = tb_dp_source_is_current(watch->source, &watch->work) ? 0 : -ESTALE;
+	}
+
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		int status = dptx_clock_status(service, claim);
+
+		if (status)
+			ret = status;
+		else
+			watch->clock_ready = !ret;
+	}
+unlock:
+	mutex_unlock(&watch->clock_mutex);
+	kref_put(&watch->ref, dptx_watch_free);
+	return ret;
+}
+
+int dptxep_tunnel_clock_valid(struct apple_epic_service *service, u64 claim, u32 rate)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+	struct dptx_loss_watch *watch;
+	int ret = 0;
+
+	KUNIT_STATIC_STUB_REDIRECT(dptxep_tunnel_clock_valid, service, claim, rate);
+	watch = dptx_clock_watch_get(service, claim);
+	if (!watch)
+		return -ESTALE;
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		if (!dptxep_tunnel_clock_current(service, claim))
+			ret = -ESTALE;
+		else if (!watch->clock_ready)
+			ret = -EAGAIN;
+		else if (watch->clock_on_callback && rate && rate != watch->clock_rate)
+			ret = -EOPNOTSUPP;
+	}
+	if (!ret && !tb_dp_source_is_current(watch->source, &watch->work))
+		ret = -ESTALE;
+	kref_put(&watch->ref, dptx_watch_free);
+	return ret;
+}
 
 static int dptx_tunnel_hpd(struct apple_dcp *dcp, struct apple_epic_service *service, bool on)
 {
@@ -144,6 +327,8 @@ static int dptx_tunnel_withdraw(struct apple_dcp *dcp, struct apple_epic_service
 	    dcp->dptxport[0].connected || watch->claim != dcp->tunnel_cookie ||
 	    service != dcp->tunnel_service || service != dcp->dptxport[0].service)
 		return -ENODEV;
+
+	dptx_clock_close(dcp);
 
 	if (dcp->tunnel_phase == DCP_TUNNEL_REQUESTED && !dcp->tunnel_port) {
 		/* The request completed but HPD was never asserted. */
@@ -347,6 +532,8 @@ static int dptx_prepare_source(struct apple_dcp *dcp, u64 id, u32 *target)
 	watch = kzalloc_obj(*watch);
 	if (!watch)
 		return -ENOMEM;
+	kref_init(&watch->ref);
+	mutex_init(&watch->clock_mutex);
 	INIT_WORK(&watch->work, dptx_source_lost);
 	INIT_WORK(&watch->irq, dptx_source_irq);
 	watch->dcp = dcp;
@@ -356,11 +543,15 @@ static int dptx_prepare_source(struct apple_dcp *dcp, u64 id, u32 *target)
 	/* A queued unplug must take hpd_mutex before examining this watch. */
 	ret = tb_dp_source_prepare(id, &watch->work, &watch->irq, &route);
 	if (ret) {
-		kfree(watch);
+		kref_put(&watch->ref, dptx_watch_free);
 		return ret;
 	}
+	watch->clock_on_callback = route.clock_on_callback;
+	watch->clock_rate = route.max_rate / 270;
+	watch->clock_ready = !route.clock_on_callback;
 	/* Even a failed selection must drain the registered work at release. */
-	dcp->tunnel_watch = watch;
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+		dcp->tunnel_watch = watch;
 	mux = dptx_tunnel_mux(dcp->xbar, &route, target);
 	fwnode_handle_put(route.connector);
 	if (IS_ERR(mux))
@@ -392,7 +583,7 @@ static void dptx_unwatch_source(struct dptx_loss_watch *watch)
 {
 	if (watch) {
 		tb_dp_source_unwatch(watch->source, &watch->work, &watch->irq);
-		kfree(watch);
+		kref_put(&watch->ref, dptx_watch_free);
 	}
 }
 
@@ -463,9 +654,9 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, u64 source)
 		return -EAGAIN;
 	if (retired)
 		return -EHOSTDOWN;
-	dcp->tunnel_cookie = cookie;
 	dcp->tunnel_phase = DCP_TUNNEL_CLAIMED;
 	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		dcp->tunnel_cookie = cookie;
 		dcp->tunnel_limit = (struct dptx_link){};
 		WRITE_ONCE(dcp->tunnel_service, service);
 	}
@@ -507,8 +698,12 @@ static int dptx_tunnel_change_owner(struct apple_dcp *dcp, u64 cookie, u64 sourc
 			ret = dptx_tunnel_claim(dcp, cookie, source);
 	}
 	if (!ret && !source) {
-		watch = dcp->tunnel_watch;
-		dcp->tunnel_watch = NULL;
+		scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+			watch = dcp->tunnel_watch;
+			if (watch)
+				watch->clock_closing = true;
+			dcp->tunnel_watch = NULL;
+		}
 	}
 	mutex_unlock(&dcp->hpd_mutex);
 	drm_modeset_unlock(&dcp->crtc->base.mutex);
@@ -569,8 +764,12 @@ void dptxep_fini_tunnel(struct apple_dcp *dcp)
 	/* Disconnect and commit callbacks can still run during shutdown. */
 	disable_work_sync(&dcp->tunnel_work);
 	mutex_lock(&dcp->hpd_mutex);
-	watch = dcp->tunnel_watch;
-	dcp->tunnel_watch = NULL;
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		watch = dcp->tunnel_watch;
+		if (watch)
+			watch->clock_closing = true;
+		dcp->tunnel_watch = NULL;
+	}
 	mutex_unlock(&dcp->hpd_mutex);
 	dptx_unwatch_source(watch);
 }
@@ -884,7 +1083,35 @@ void dptxep_unregister_inputs(struct drm_device *drm)
 	}
 }
 
+#if IS_ENABLED(CONFIG_DRM_APPLE_KUNIT_TEST)
+#include "tests/dcp-clock-test.c"
+#endif
+
 #else
+static void dptx_clock_close(struct apple_dcp *dcp)
+{
+}
+
+u64 dptxep_tunnel_callback_claim(struct apple_epic_service *service)
+{
+	return 0;
+}
+
+int dptxep_tunnel_clock_prepare(struct apple_epic_service *service, u64 claim)
+{
+	return -EOPNOTSUPP;
+}
+
+int dptxep_tunnel_clock_valid(struct apple_epic_service *service, u64 claim, u32 rate)
+{
+	return -EOPNOTSUPP;
+}
+
+bool dptxep_tunnel_clock_current(struct apple_epic_service *service, u64 claim)
+{
+	return false;
+}
+
 void dptxep_init_tunnel(struct apple_dcp *dcp)
 {
 }

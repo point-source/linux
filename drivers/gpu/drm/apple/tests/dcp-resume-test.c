@@ -127,6 +127,7 @@ static struct test_output *add_output(struct kunit *test, struct drm_device *drm
 		ep = kunit_kzalloc(test, sizeof(*ep), GFP_KERNEL);
 		KUNIT_ASSERT_NOT_NULL(test, ep);
 		ep->dcp = dcp;
+		dcp->tunnel_cookie = 1;
 		dcp->tunnel_service = &ep->services[0];
 		dcp->tunnel_service->ep = ep;
 		dcp->tunnel_port = &dcp->dptxport[0];
@@ -206,11 +207,35 @@ static int commit_outputs(struct test_display *display, enum display_request req
 	return ret;
 }
 
+/* This suite supplies a prepared source; watch/provider lifetime is separate. */
+static int resume_clock_prepare(struct apple_epic_service *service, u64 claim)
+{
+	return 0;
+}
+
+static int resume_clock_valid(struct apple_epic_service *service, u64 claim, u32 rate)
+{
+	return 0;
+}
+
+static bool resume_clock_current(struct apple_epic_service *service, u64 claim)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+
+	lockdep_assert_held(&dcp->link_lock);
+	return claim && claim == dcp->tunnel_cookie &&
+	       dcp->tunnel_service == service && dcp->tunnel_port == service->cookie;
+}
+
 static int setup_display(struct kunit *test)
 {
 	struct device *dev = drm_kunit_helper_alloc_device(test);
 	struct test_display *display;
 	struct drm_device *drm;
+
+	kunit_activate_static_stub(test, dptxep_tunnel_clock_prepare, resume_clock_prepare);
+	kunit_activate_static_stub(test, dptxep_tunnel_clock_valid, resume_clock_valid);
+	kunit_activate_static_stub(test, dptxep_tunnel_clock_current, resume_clock_current);
 
 	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, dev);
 	display = drm_kunit_helper_alloc_drm_device(test, dev, struct test_display, drm,

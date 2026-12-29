@@ -7,6 +7,7 @@
  */
 
 #include <kunit/test.h>
+#include <kunit/static_stub.h>
 #include <linux/idr.h>
 
 #include "apple-dp-source.h"
@@ -1838,6 +1839,23 @@ struct tb_test_dp_source {
 	struct work_struct reply;
 	unsigned int prepares;
 	unsigned int checks;
+	unsigned int clocks;
+	int clock_error;
+	bool clock_gate;
+	struct work_struct clock_work;
+	/* New clock-lookup race tests retain the requested ID across retirement. */
+	struct kunit *clock_test;
+	u64 clock_cookie;
+	u64 lookup_cookie;
+	unsigned int lookup_calls;
+	struct completion lookup_entered;
+	struct completion lookup_release;
+	struct work_struct unwatch_work;
+	struct completion clock_entered;
+	struct completion clock_release;
+	struct completion unwatch_entered;
+	struct completion unwatch_done;
+	int clock_result;
 	int check_error;
 	int prepare_error;
 	u64 reply_cookie;
@@ -1906,7 +1924,7 @@ static int tb_test_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
 	ret = apple_dp_source_begin(&source->state, cookie, limits);
 	if (ret || source->prepare_error)
 		return ret ?: source->prepare_error;
-	ret = apple_dp_source_clock(&source->state, cookie, limits);
+	ret = nhi->ops->dp_clock ? 0 : apple_dp_source_clock(&source->state, cookie, limits);
 	if (!ret) {
 		route->connector = NULL;
 		route->input = 1;
@@ -1924,6 +1942,52 @@ static int tb_test_dp_source_validate(struct tb_nhi *nhi, u8 port, u64 cookie)
 		return -ESTALE;
 	source->checks++;
 	return source->check_error;
+}
+
+static int tb_test_dp_source_clock(struct tb_nhi *nhi, u8 port, u64 cookie)
+{
+	struct tb_test_dp_source *source = container_of(nhi, typeof(*source), nhi);
+	const struct apple_dp_limits limits = { .rate = 8100, .lanes = 4 };
+	int ret;
+
+	if (port != source->port || cookie != source->state.cookie)
+		return -ESTALE;
+	if (source->state.consumed)
+		return source->state.clock_ready ? 0 : -EALREADY;
+	ret = apple_dp_source_clock(&source->state, cookie, limits);
+	if (ret)
+		return ret;
+	source->clocks++;
+	if (source->clock_gate) {
+		complete(&source->clock_entered);
+		if (!wait_for_completion_timeout(&source->clock_release, 2 * HZ))
+			return -ETIMEDOUT;
+	}
+	if (source->clock_error)
+		return source->clock_error;
+	source->state.clock_ready = true;
+	return 0;
+}
+
+static void tb_test_dp_clock_work(struct work_struct *work)
+{
+	struct tb_test_dp_source *source = container_of(work, typeof(*source), clock_work);
+
+	if (source->clock_test)
+		current->kunit_test = source->clock_test;
+	source->clock_result = tb_dp_source_clock(source->clock_cookie ?: source->state.cookie,
+						  &source->loss);
+	if (source->clock_test)
+		current->kunit_test = NULL;
+}
+
+static void tb_test_dp_clock_unwatch_work(struct work_struct *work)
+{
+	struct tb_test_dp_source *source = container_of(work, typeof(*source), unwatch_work);
+
+	complete(&source->unwatch_entered);
+	tb_dp_source_unwatch(source->state.cookie, &source->loss, NULL);
+	complete(&source->unwatch_done);
 }
 
 static const struct tb_nhi_ops tb_test_dp_source_ops = {
@@ -2634,6 +2698,231 @@ static void tb_test_dp_irq_after_detach(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, source->irqs, 1);
 	KUNIT_EXPECT_EQ(test, source->irq_acks, 2);
 	tb_test_dp_irq_cleanup(source);
+}
+
+static void tb_test_dp_clock_cleanup(struct tb_test_dp_source *source)
+{
+	struct tb_tunnel *tunnel = source->tunnel;
+	int i;
+
+	scoped_guard(mutex, &tunnel->tb->lock) {
+		tb_dp_source_stop(tunnel, NULL);
+		list_del_init(&tunnel->list);
+	}
+	tb_dp_source_unwatch(source->state.cookie, &source->loss, NULL);
+	tunnel->dprx_started = false;
+	tunnel->state = TB_TUNNEL_INACTIVE;
+	for (i = 0; i < tunnel->npaths; i++)
+		tunnel->paths[i]->activated = false;
+}
+
+static struct tb_test_dp_source *
+tb_test_alloc_clock_source(struct kunit *test)
+{
+	struct tb_test_dp_source *source;
+	struct list_head *tunnels;
+	struct tb_nhi_ops *ops;
+
+	source = tb_test_alloc_dp_source(test, &tunnels);
+	tb_test_dp_begin(test, source, tunnels);
+	ops = kunit_kzalloc(test, sizeof(*ops), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, ops);
+	*ops = tb_test_dp_source_ops;
+	ops->dp_clock = tb_test_dp_source_clock;
+	source->nhi.ops = ops;
+	INIT_WORK(&source->clock_work, tb_test_dp_clock_work);
+	INIT_WORK(&source->unwatch_work, tb_test_dp_clock_unwatch_work);
+	init_completion(&source->clock_entered);
+	init_completion(&source->clock_release);
+	init_completion(&source->lookup_entered);
+	init_completion(&source->lookup_release);
+	init_completion(&source->unwatch_entered);
+	init_completion(&source->unwatch_done);
+	return source;
+}
+
+static void tb_test_dp_callback_clock(struct kunit *test)
+{
+	struct tb_test_dp_source *source = tb_test_alloc_clock_source(test);
+	struct tb_dp_source_route route = {};
+	struct tb_tunnel *tunnel = source->tunnel;
+	u64 id = source->state.cookie;
+
+	KUNIT_EXPECT_EQ(test, tb_dp_source_clock(0, &source->loss), -EINVAL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_clock(id, NULL), -EINVAL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_clock(id, &source->loss), -ESTALE);
+	KUNIT_ASSERT_EQ(test, tb_dp_source_prepare(id, &source->loss, NULL, &route), 0);
+	KUNIT_EXPECT_TRUE(test, route.clock_on_callback);
+	KUNIT_EXPECT_TRUE(test, source->state.armed);
+	KUNIT_EXPECT_FALSE(test, source->state.consumed);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_clock(id, &source->reply), -ESTALE);
+
+	/* Receiver completion does not invalidate the prepared subscription. */
+	tunnel->state = TB_TUNNEL_ACTIVE;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_validate(id, &source->loss), 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_clock(id, &source->loss), 0);
+	KUNIT_EXPECT_TRUE(test, source->state.clock_ready);
+	KUNIT_EXPECT_EQ(test, source->clocks, 1);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_clock(id, &source->loss), 0);
+	KUNIT_EXPECT_EQ(test, source->clocks, 1);
+
+	tunnel->paths[0]->activated = false;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_clock(id, &source->loss), -ENOLINK);
+	tunnel->paths[0]->activated = true;
+	tunnel->dprx_canceled = true;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_clock(id, &source->loss), -ENOLINK);
+	tunnel->dprx_canceled = false;
+	tb_dp_source_unwatch(id, &source->loss, NULL);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_clock(id, &source->loss), -ESTALE);
+	tb_test_dp_clock_cleanup(source);
+}
+
+static void tb_test_dp_clock_failure(struct kunit *test)
+{
+	struct tb_test_dp_source *source = tb_test_alloc_clock_source(test);
+	struct tb_dp_source_route route = {};
+	u64 id = source->state.cookie;
+
+	KUNIT_ASSERT_EQ(test, tb_dp_source_prepare(id, &source->loss, NULL, &route), 0);
+	source->clock_error = -EIO;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_clock(id, &source->loss), -EIO);
+	KUNIT_EXPECT_FALSE(test, source->state.clock_ready);
+	KUNIT_EXPECT_TRUE(test, source->state.consumed);
+	source->clock_error = 0;
+	KUNIT_EXPECT_EQ(test, tb_dp_source_clock(id, &source->loss), -EALREADY);
+	KUNIT_EXPECT_EQ(test, source->clocks, 1);
+	tb_test_dp_clock_cleanup(source);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_clock(id, &source->loss), -ESTALE);
+}
+
+static void tb_test_dp_clock_unwatch(struct kunit *test)
+{
+	struct tb_test_dp_source *source = tb_test_alloc_clock_source(test);
+	struct tb_dp_source_route route = {};
+	u64 id = source->state.cookie;
+	unsigned long entered;
+
+	KUNIT_ASSERT_EQ(test, tb_dp_source_prepare(id, &source->loss, NULL, &route), 0);
+	source->clock_gate = true;
+	schedule_work(&source->clock_work);
+	entered = wait_for_completion_timeout(&source->clock_entered, HZ);
+	KUNIT_EXPECT_NE(test, entered, 0);
+	if (!entered)
+		goto done;
+	schedule_work(&source->unwatch_work);
+	entered = wait_for_completion_timeout(&source->unwatch_entered, HZ);
+	KUNIT_EXPECT_NE(test, entered, 0);
+	KUNIT_EXPECT_FALSE(test, completion_done(&source->unwatch_done));
+	/* The registry mutex must remain available during provider polling. */
+	KUNIT_EXPECT_TRUE(test, tb_dp_source_is_current(id, &source->loss));
+done:
+	complete_all(&source->clock_release);
+	flush_work(&source->clock_work);
+	flush_work(&source->unwatch_work);
+	KUNIT_EXPECT_EQ(test, source->clock_result, 0);
+	KUNIT_EXPECT_EQ(test, tb_dp_source_clock(id, &source->loss), -ESTALE);
+	tb_test_dp_clock_cleanup(source);
+}
+
+static void tb_test_dp_clock_lookup_witness(struct tb *tb, u64 id)
+{
+	struct kunit *test = kunit_get_current_test();
+	struct tb_test_dp_source *source = test->priv;
+
+	if (id != source->lookup_cookie)
+		return;
+	source->lookup_calls++;
+	KUNIT_EXPECT_PTR_EQ(test, tb, source->tunnel->tb);
+	lockdep_assert_not_held(&tb->lock);
+	KUNIT_EXPECT_FALSE(test, irqs_disabled());
+	complete(&source->lookup_entered);
+	/* The real domain reference is pinned; let unwatch/retirement win. */
+	KUNIT_EXPECT_NE(test, wait_for_completion_timeout(&source->lookup_release, 2 * HZ), 0);
+}
+
+static void tb_test_dp_clock_gate_lookup(struct kunit *test,
+					 struct tb_test_dp_source *source, u64 id)
+{
+	test->priv = source;
+	source->clock_test = test;
+	source->clock_cookie = id;
+	source->lookup_cookie = id;
+	source->clock_result = -EINPROGRESS;
+	kunit_activate_static_stub(test, tb_test_dp_clock_domain_lookup,
+				   tb_test_dp_clock_lookup_witness);
+	schedule_work(&source->clock_work);
+}
+
+static void tb_test_dp_clock_unwatch_before_domain(struct kunit *test)
+{
+	struct tb_test_dp_source *source = tb_test_alloc_clock_source(test);
+	struct tb_dp_source_route route = {};
+	u64 id = source->state.cookie;
+	unsigned long entered;
+	int ret;
+
+	ret = tb_dp_source_prepare(id, &source->loss, NULL, &route);
+	KUNIT_EXPECT_EQ(test, ret, 0);
+	if (ret)
+		goto cleanup;
+	tb_test_dp_clock_gate_lookup(test, source, id);
+	entered = wait_for_completion_timeout(&source->lookup_entered, HZ);
+	KUNIT_EXPECT_NE(test, entered, 0);
+	/* Public unwatch completes after lookup but before the clock takes tb->lock. */
+	tb_dp_source_unwatch(id, &source->loss, NULL);
+	KUNIT_EXPECT_FALSE(test, tb_dp_source_is_current(id, &source->loss));
+	complete_all(&source->lookup_release);
+	flush_work(&source->clock_work);
+	KUNIT_EXPECT_EQ(test, source->lookup_calls, 1);
+	KUNIT_EXPECT_EQ(test, source->clock_result, -ESTALE);
+	KUNIT_EXPECT_EQ(test, source->clocks, 0);
+	KUNIT_EXPECT_FALSE(test, source->state.consumed);
+cleanup:
+	tb_test_dp_clock_cleanup(source);
+}
+
+static void tb_test_dp_clock_replaced_before_domain(struct kunit *test)
+{
+	struct tb_test_dp_source *source = tb_test_alloc_clock_source(test);
+	struct tb_dp_source_route route = {};
+	struct tb_tunnel *tunnel = source->tunnel;
+	u64 first = source->state.cookie, next = 0;
+	unsigned long entered;
+	int ret;
+
+	ret = tb_dp_source_prepare(first, &source->loss, NULL, &route);
+	KUNIT_EXPECT_EQ(test, ret, 0);
+	if (ret)
+		goto cleanup;
+	tb_test_dp_clock_gate_lookup(test, source, first);
+	entered = wait_for_completion_timeout(&source->lookup_entered, HZ);
+	KUNIT_EXPECT_NE(test, entered, 0);
+	scoped_guard(mutex, &tunnel->tb->lock) {
+		tb_dp_source_stop(tunnel, NULL);
+		tb_dp_source_start(tunnel);
+		next = source->state.cookie;
+	}
+	KUNIT_EXPECT_NE(test, next, first);
+	KUNIT_EXPECT_NE(test, next, 0);
+	/* Drain the old subscription before legitimately reusing its work token. */
+	tb_dp_source_unwatch(first, &source->loss, NULL);
+	ret = tb_dp_source_prepare(next, &source->loss, NULL, &route);
+	KUNIT_EXPECT_EQ(test, ret, 0);
+	KUNIT_EXPECT_TRUE(test, tb_dp_source_is_current(next, &source->loss));
+	complete_all(&source->lookup_release);
+	flush_work(&source->clock_work);
+	KUNIT_EXPECT_EQ(test, source->lookup_calls, 1);
+	KUNIT_EXPECT_EQ(test, source->clock_result, -ESTALE);
+	KUNIT_EXPECT_EQ(test, source->clocks, 0);
+	KUNIT_EXPECT_FALSE(test, source->state.consumed);
+	/* The new ID remains usable; the old lookup cannot consume it. */
+	if (!ret) {
+		KUNIT_EXPECT_EQ(test, tb_dp_source_clock(next, &source->loss), 0);
+		KUNIT_EXPECT_EQ(test, source->clocks, 1);
+		KUNIT_EXPECT_TRUE(test, source->state.clock_ready);
+	}
+cleanup:
+	tb_test_dp_clock_cleanup(source);
 }
 
 static void tb_test_dp_source_caps(struct kunit *test)
@@ -4387,6 +4676,11 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_dp_source_limits),
 	KUNIT_CASE(tb_test_dp_irq_events),
 	KUNIT_CASE(tb_test_dp_initial_hpd),
+	KUNIT_CASE(tb_test_dp_callback_clock),
+	KUNIT_CASE(tb_test_dp_clock_failure),
+	KUNIT_CASE(tb_test_dp_clock_unwatch),
+	KUNIT_CASE(tb_test_dp_clock_unwatch_before_domain),
+	KUNIT_CASE(tb_test_dp_clock_replaced_before_domain),
 	KUNIT_CASE(tb_test_dp_source_irq),
 	KUNIT_CASE(tb_test_dp_irq_after_detach),
 	KUNIT_CASE(tb_test_dp_source_caps),

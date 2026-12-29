@@ -97,6 +97,9 @@ struct tb_nhi_ring_layout {
  *              once with the domain lock held, before receiver negotiation
  *              completes. Return a connector reference only on success.
  *              Do not enter the display driver from this hook.
+ * @dp_clock: Ensure the initial clock of a prepared source. Called with
+ *            the domain lock held; it must not enter the display driver
+ *            or repeat a completed clock operation.
  * @dp_validate: Recheck the prepared input before HPD with the domain
  *               lock held. This must not reprogram the source.
  */
@@ -121,6 +124,7 @@ struct tb_nhi_ops {
 	unsigned int (*dp_preferred_min_rate)(struct tb_nhi *nhi, u8 port);
 	void (*dp_source)(struct tb_nhi *nhi, u8 port, u64 cookie, bool active);
 	int (*dp_validate)(struct tb_nhi *nhi, u8 port, u64 cookie);
+	int (*dp_clock)(struct tb_nhi *nhi, u8 port, u64 cookie);
 	int (*dp_prepare)(struct tb_nhi *nhi, u8 port, u64 cookie,
 			  struct tb_dp_source_route *route);
 };
