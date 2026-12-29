@@ -1,0 +1,32 @@
+diff --git a/drivers/gpu/drm/apple/dptxep-tunnel-only.c b/drivers/gpu/drm/apple/dptxep-tunnel-only.c
+index 8e7ac9008c..f1a2b28f21 100644
+--- a/drivers/gpu/drm/apple/dptxep-tunnel-only.c
++++ b/drivers/gpu/drm/apple/dptxep-tunnel-only.c
+@@ -103,0 +104,6 @@ static bool dptx_tunnel_cleanup(u32 idx)
++static bool dptx_tunnel_withdraw_reply(u32 idx)
++{
++	return idx == DPTX_APCALL_SET_TILED_DISPLAY_HINTS ||
++	       idx == DPTX_APCALL_INACTIVE_SINK_DETECTED;
++}
++
+@@ -116 +122,2 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
+-	u64 claim;
++	struct dptx_loss_watch *hint_watch = NULL;
++	u64 claim, hint_cookie = 0;
+@@ -129,0 +137,4 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
++		if (!group && dptx_tunnel_withdraw_reply(idx)) {
++			hint_watch = dcp->tunnel_watch;
++			hint_cookie = dcp->tunnel_cookie;
++		}
+@@ -150,0 +162,11 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
++	/* A withdrawal ACK cannot acquire a clock claim or publish state. */
++	if (!claim && dptx_tunnel_withdraw_reply(idx)) {
++		guard(spinlock_irqsave)(&dcp->link_lock);
++		if (service->cookie != port || port->service != service ||
++		    port != &dcp->dptxport[0] || dcp->tunnel_service != service ||
++		    !hint_watch || dcp->tunnel_watch != hint_watch ||
++		    !hint_cookie || dcp->tunnel_cookie != hint_cookie ||
++		    READ_ONCE(dcp->tunnel_phase) != DCP_TUNNEL_WITHDRAW)
++			return -ESTALE;
++		return dptxport_reply_echo(data, data_size, reply, reply_size);
++	}

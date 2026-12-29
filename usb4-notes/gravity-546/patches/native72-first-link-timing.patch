@@ -1,0 +1,55 @@
+diff --git a/drivers/thunderbolt/apple.c b/drivers/thunderbolt/apple.c
+index 4bccc2ffa0..8a0680a93f 100644
+--- a/drivers/thunderbolt/apple.c
++++ b/drivers/thunderbolt/apple.c
+@@ -638,0 +639,10 @@ static int apple_dp_source_prepare(struct tb_nhi *nhi, u8 port, u64 cookie,
++/* Preserve the validated timing policy only on the original clocked host. */
++static bool apple_tmu_bidir_only(struct tb_nhi *nhi)
++{
++	struct device *dev = nhi->dev;
++
++	return apple_dp_host(nhi_to_anhi(nhi)) &&
++	       !strcmp(dev_name(dev), "389f00000.nhi") && dev->parent &&
++	       !strcmp(dev_name(dev->parent), "389ac0000.cio");
++}
++
+@@ -685,0 +696 @@ static const struct tb_nhi_ops apple_nhi_ops = {
++	.tmu_bidir_only = apple_tmu_bidir_only,
+diff --git a/drivers/thunderbolt/nhi.h b/drivers/thunderbolt/nhi.h
+index 55ed3d99aa..79bb723b4d 100644
+--- a/drivers/thunderbolt/nhi.h
++++ b/drivers/thunderbolt/nhi.h
+@@ -84,0 +85,3 @@ struct tb_nhi_ring_layout {
++ * @tmu_bidir_only: Require bidirectional TMU on the first USB4 link.
++ *                  The parent packet source must be stopped before that link
++ *                  starts bidirectional synchronization.
+@@ -122,0 +126 @@ struct tb_nhi_ops {
++	bool (*tmu_bidir_only)(struct tb_nhi *nhi);
+diff --git a/drivers/thunderbolt/tb.c b/drivers/thunderbolt/tb.c
+index e3f4be0857..debeb67d61 100644
+--- a/drivers/thunderbolt/tb.c
++++ b/drivers/thunderbolt/tb.c
+@@ -212,0 +213,9 @@ static void tb_discover_dp_resources(struct tb *tb)
++static bool tb_tmu_bidir_only(struct tb_switch *sw)
++{
++	struct tb_nhi *nhi = sw->tb->nhi;
++
++	return tb_switch_depth(sw) == 1 && tb_switch_is_usb4(sw) &&
++	       nhi->ops && nhi->ops->tmu_bidir_only &&
++	       nhi->ops->tmu_bidir_only(nhi);
++}
++
+@@ -236,0 +246,4 @@ static int tb_enable_clx(struct tb_switch *sw)
++	/* Bidirectional TMU and CL1 cannot be selected together. */
++	if (tb_tmu_bidir_only(sw))
++		return 0;
++
+@@ -390,0 +404,8 @@ static int tb_enable_tmu(struct tb_switch *sw, bool new_link)
++	/* Stop the host LowRes source before the child initiates HiFi-Bi. */
++	if (tb_tmu_bidir_only(sw) &&
++	    tb_switch_tmu_is_configured(sw, TB_SWITCH_TMU_MODE_HIFI_BI)) {
++		ret = tb_switch_tmu_disable(sw->tb->root_switch);
++		if (ret)
++			return ret;
++	}
++
