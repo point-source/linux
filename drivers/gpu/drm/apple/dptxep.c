@@ -239,6 +239,16 @@ int dptxport_hpd_irq(struct apple_epic_service *service)
 				reply, sizeof(reply), 16);
 }
 
+/* Opaque baseline ACK: bounded echo, with only the result word cleared. */
+static int dptxport_reply_echo(const void *data, size_t data_size,
+			      void *reply, size_t reply_size)
+{
+	memcpy(reply, data, min(reply_size, data_size));
+	if (reply_size >= sizeof(__le32))
+		memset(reply, 0, sizeof(__le32));
+	return 0;
+}
+
 static int
 dptxport_call_get_max_drive_settings(struct apple_epic_service *service,
 				     void *reply_, size_t reply_size)
@@ -750,9 +760,7 @@ dptxport_call_activate(struct apple_epic_service *service,
 	}
 	dev_info(dcp->dev, "DPTXPort: PHY activation returned: %d\n", ret);
 
-	memcpy(reply, data, min(reply_size, data_size));
-	if (reply_size >= 4)
-		memset(reply, 0, 4);
+	dptxport_reply_echo(data, data_size, reply, reply_size);
 
 	return ret;
 }
@@ -770,9 +778,7 @@ dptxport_call_deactivate(struct apple_epic_service *service,
 	if (!dptx_skip_phy(service) && !dcp_typec_managed(service->ep->dcp))
 		phy_set_mode_ext(dptx->atcphy, PHY_MODE_INVALID, 0);
 
-	memcpy(reply, data, min(reply_size, data_size));
-	if (reply_size >= 4)
-		memset(reply, 0, 4);
+	dptxport_reply_echo(data, data_size, reply, reply_size);
 
 	return 0;
 }
@@ -929,10 +935,7 @@ VISIBLE_IF_KUNIT int dptxport_call(struct apple_epic_service *service, u16 group
 		fallthrough;
 	case DPTX_APCALL_GET_DOWN_SPREAD:
 	case DPTX_APCALL_SET_DOWN_SPREAD:
-		memcpy(reply, data, min(reply_size, data_size));
-		if (reply_size >= 4)
-			memset(reply, 0, 4);
-		return 0;
+		return dptxport_reply_echo(data, data_size, reply, reply_size);
 	}
 }
 

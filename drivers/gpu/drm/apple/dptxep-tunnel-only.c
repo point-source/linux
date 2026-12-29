@@ -21,7 +21,7 @@ dptxport_tunnel_call_captured(struct apple_epic_service *service, u64 claim)
 
 static int dptx_tunnel_set(struct apple_epic_service *service,
 			   struct dptx_port *port, u64 claim, bool lanes,
-			 const void *data, size_t size, void *reply, size_t reply_size)
+			   const void *data, size_t size, void *reply, size_t reply_size)
 {
 	struct apple_dcp *dcp = service->ep->dcp;
 	union phy_configure_opts opts;
@@ -29,7 +29,7 @@ static int dptx_tunnel_set(struct apple_epic_service *service,
 	int ret = 0, code = 0;
 
 	if (size < 32 || reply_size < 32)
-		return -EINVAL;
+		return lanes ? -1 : -EINVAL;
 	value = lanes ? get_unaligned_le64(data + 16) : get_unaligned_le32(data + 16);
 	if (lanes ? (value != 0 && value != 1 && value != 2 && value != 4) :
 		    (value && !dptx_8b10b_rate(value)))
@@ -74,6 +74,8 @@ static int dptx_tunnel_set(struct apple_epic_service *service,
 				port->link_rate = value;
 				port->active_link.rate = value;
 			}
+		} else if (lanes) {
+			port->active_link.lanes = 0;
 		} else {
 			port->active_link = (struct dptx_link){};
 		}
@@ -84,14 +86,11 @@ static int dptx_tunnel_set(struct apple_epic_service *service,
 			complete(&port->linkcfg_completion);
 	}
 response:
-	memset(reply, 0, reply_size);
 	put_unaligned_le32(code, reply);
-	if (!code) {
-		if (lanes)
-			put_unaligned_le64(value, reply + 16);
-		else
-			put_unaligned_le32(value, reply + 16);
-	}
+	if (lanes)
+		put_unaligned_le64(code ? 0 : value, reply + 16);
+	else
+		put_unaligned_le32(code ? 0 : value, reply + 16);
 	return 0;
 }
 
@@ -104,12 +103,13 @@ static bool dptx_tunnel_cleanup(u32 idx)
 
 /*
  * A captured host claim is rechecked for every cache read/publication. It is
- * not a wire epoch. No legacy/Neo callback is reachable from this dispatcher.
+ * not a wire epoch. Only pure baseline reply helpers are shared; generic PHY
+ * and Neo hardware handlers are never reachable from this dispatcher.
  */
 static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service,
 					      u16 group, u32 idx,
-					    const void *data, size_t data_size,
-					    void *reply, size_t reply_size)
+					      const void *data, size_t data_size,
+					      void *reply, size_t reply_size)
 {
 	struct apple_dcp *dcp = service->ep->dcp;
 	struct dptx_port *port = service->cookie;
@@ -119,15 +119,24 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
 
 	if (port != &dcp->dptxport[0] && port != &dcp->dptxport[1])
 		return -ESTALE;
-	if (group)
+	if (group > 1 ||
+	    (group == 1 && of_device_is_compatible(dcp->dev->of_node, "apple,t8140-dcpext")))
 		return -ENOSYS;
 	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
 		if (service->cookie != port || port->service != service)
 			return -ESTALE;
-		trace_dptxport_apcall(port, idx, data_size);
+		if (!group)
+			trace_dptxport_apcall(port, idx, data_size);
 	}
 	claim = dptxep_tunnel_callback_claim(service);
 	dptxport_tunnel_call_captured(service, claim);
+
+	if (group == 1) {
+		guard(spinlock_irqsave)(&dcp->link_lock);
+		if (!dptx_tunnel_call_current(service, port, claim))
+			return -ESTALE;
+		return dptxport_call_group1(idx, data, data_size, reply, reply_size);
+	}
 
 	if (idx == DPTX_APCALL_SET_LINK_RATE || idx == DPTX_APCALL_SET_ACTIVE_LANE_COUNT)
 		return dptx_tunnel_set(service, port, claim,
@@ -153,25 +162,27 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
 		case DPTX_APCALL_GET_MAX_LINK_RATE:
 		case DPTX_APCALL_GET_LINK_RATE:
 		case DPTX_APCALL_GET_MAX_LANE_COUNT:
-		case DPTX_APCALL_GET_SUPPORTS_HPD:
-		case DPTX_APCALL_GET_SUPPORTS_DOWN_SPREAD:
 			if (reply_size < 32) {
 				ret = -EINVAL;
 				break;
 			}
-			memset(reply, 0, reply_size);
 			if (idx == DPTX_APCALL_GET_MAX_LINK_RATE) {
 				put_unaligned_le32(!dcp->tunnel_limit.rate, reply);
 				put_unaligned_le32(dcp->tunnel_limit.rate, reply + 16);
 			} else if (idx == DPTX_APCALL_GET_LINK_RATE) {
+				put_unaligned_le32(0, reply);
 				put_unaligned_le32(port->link_rate, reply + 16);
 			} else if (idx == DPTX_APCALL_GET_MAX_LANE_COUNT) {
 				port->lane_count = dcp->tunnel_limit.lanes;
 				put_unaligned_le32(!port->lane_count, reply);
 				put_unaligned_le64(port->lane_count, reply + 16);
-			} else if (idx == DPTX_APCALL_GET_SUPPORTS_HPD) {
-				put_unaligned_le32(dcp_typec_managed(dcp), reply + 16);
 			}
+			break;
+		case DPTX_APCALL_GET_SUPPORTS_HPD:
+			ret = dptxport_call_get_supports_hpd(service, reply, reply_size);
+			break;
+		case DPTX_APCALL_GET_SUPPORTS_DOWN_SPREAD:
+			ret = dptxport_call_get_supports_downspread(service, reply, reply_size);
 			break;
 		case DPTX_APCALL_WILL_CHANGE_LINKG_CONFIG:
 			port->changing_link = true;
@@ -201,13 +212,7 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
 			settle = true;
 			break;
 		case DPTX_APCALL_GET_MAX_DRIVE_SETTINGS:
-			if (reply_size < sizeof(struct dptxport_apcall_max_drive_settings)) {
-				ret = -EINVAL;
-				break;
-			}
-			memset(reply, 0, reply_size);
-			put_unaligned_le32(3, reply + 16);
-			put_unaligned_le32(3, reply + 20);
+			ret = dptxport_call_get_max_drive_settings(service, reply, reply_size);
 			break;
 		case DPTX_APCALL_GET_DRIVE_SETTINGS:
 		case DPTX_APCALL_SET_DRIVE_SETTINGS:
@@ -217,13 +222,13 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
 				break;
 			}
 			memcpy(reply, data, sizeof(struct dptxport_apcall_drive_settings));
-			memset(reply + sizeof(struct dptxport_apcall_drive_settings), 0,
-			       reply_size - sizeof(struct dptxport_apcall_drive_settings));
 			if (idx == DPTX_APCALL_SET_DRIVE_SETTINGS) {
 				port->drive_settings[0] = get_unaligned_le32(data + 32);
 				port->drive_settings[1] = get_unaligned_le32(data + 40);
 				put_unaligned_le32(0, reply);
 			} else {
+				memset(reply + sizeof(struct dptxport_apcall_drive_settings), 0,
+				       reply_size - sizeof(struct dptxport_apcall_drive_settings));
 				put_unaligned_le32(port->lane_count, reply);
 				put_unaligned_le32(port->drive_settings[0], reply + 32);
 				put_unaligned_le32(0, reply + 36);
@@ -238,13 +243,8 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
 		case DPTX_APCALL_ACTIVATE:
 		case DPTX_APCALL_GET_DOWN_SPREAD:
 		case DPTX_APCALL_SET_DOWN_SPREAD:
-			memset(reply, 0, reply_size);
-			memcpy(reply, data, min(data_size, reply_size));
-			if (reply_size >= sizeof(__le32))
-				put_unaligned_le32(0, reply);
-			break;
 		default:
-			ret = -ENOSYS;
+			ret = dptxport_reply_echo(data, data_size, reply, reply_size);
 			break;
 		}
 	}

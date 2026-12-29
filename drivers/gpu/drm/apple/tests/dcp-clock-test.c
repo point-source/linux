@@ -16,6 +16,7 @@ struct dcp_clock_fixture {
 	unsigned int generic_phy_calls, generic_validate_calls, generic_mode_calls;
 	bool restricted, replace_after_capture;
 	u64 captured_claim;
+	unsigned int parity_rows;
 	struct completion provider_entered, provider_release, closing_marked;
 	struct completion callback_done, close_done;
 	unsigned int provider_calls, physical_calls, current_calls, frees;
@@ -255,7 +256,7 @@ static void dcp_clock_test_exit(struct kunit *test)
 	}
 }
 
-static u32 dcp_clock_test_set(struct kunit *test, u32 command, u32 value)
+static noinline_for_stack u32 dcp_clock_test_set(struct kunit *test, u32 command, u32 value)
 {
 	struct dcp_clock_fixture *f = test->priv;
 	__le64 request[4] = {[2] = cpu_to_le64(value)}, reply[4] = {};
@@ -547,7 +548,7 @@ static void dcp_private_enable(struct kunit *test)
 	KUNIT_ASSERT_FALSE(test, dptxport_phy_bypassed());
 }
 
-static void dcp_private_no_generic(struct kunit *test)
+static noinline_for_stack void dcp_private_no_generic(struct kunit *test)
 {
 	struct dcp_clock_fixture *f = test->priv;
 
@@ -556,7 +557,7 @@ static void dcp_private_no_generic(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, f->generic_mode_calls, 0);
 }
 
-static int dcp_private_call(struct kunit *test, u16 group, u32 idx,
+static noinline_for_stack int dcp_private_call(struct kunit *test, u16 group, u32 idx,
 			    u64 value, size_t size)
 {
 	struct dcp_clock_fixture *f = test->priv;
@@ -590,7 +591,7 @@ static void dcp_private_no_owner_dispatch(struct kunit *test)
 	}
 	KUNIT_EXPECT_EQ(test, dcp_clock_test_set(test, DPTX_APCALL_SET_LINK_RATE, 0), 0);
 	KUNIT_EXPECT_EQ(test, dcp_clock_test_set(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 0), 0);
-	KUNIT_EXPECT_EQ(test, dcp_private_call(test, 1, 3, 0, 80), -ENOSYS);
+	KUNIT_EXPECT_EQ(test, dcp_private_call(test, 1, 3, 0, 80), -ESTALE);
 	KUNIT_EXPECT_EQ(test, dcp_private_call(test, 0, DPTX_APCALL_SET_LINK_RATE, 0, 0), -EINVAL);
 	dcp_private_snapshot(f, &after);
 	KUNIT_EXPECT_MEMEQ(test, &after, &before, sizeof(before));
@@ -632,7 +633,7 @@ static void dcp_private_current_and_opaque_dispatch(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, dcp_private_call(test, 0, DPTX_APCALL_SET_DRIVE_SETTINGS, 0, 80), 0);
 	KUNIT_EXPECT_EQ(test, dcp_private_call(test, 0, DPTX_APCALL_ACTIVATE, 0, 80), 0);
 	ret = dcp_private_call(test, 0, DPTX_APCALL_GET_ACTIVE_LANE_COUNT, 0, 80);
-	KUNIT_EXPECT_EQ(test, ret, -ENOSYS);
+	KUNIT_EXPECT_EQ(test, ret, 0);
 	f->dcp.dev->of_node = &node;
 	KUNIT_EXPECT_EQ(test, dcp_private_call(test, 1, 3, 0, 80), -ENOSYS);
 	KUNIT_EXPECT_EQ(test, dcp_private_call(test, 1, 4, 0, 80), -ENOSYS);
@@ -719,7 +720,7 @@ static void dcp_private_malformed_and_cookie_reject(struct kunit *test)
 	dcp_private_snapshot(f, &before);
 	KUNIT_EXPECT_EQ(test, dcp_private_call(test, 0, DPTX_APCALL_SET_LINK_RATE, 0, 0), -EINVAL);
 	ret = dcp_private_call(test, 0, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 0, 0);
-	KUNIT_EXPECT_EQ(test, ret, -EINVAL);
+	KUNIT_EXPECT_EQ(test, ret, -1);
 	KUNIT_EXPECT_EQ(test,
 			dcp_private_call(test, 0, DPTX_APCALL_SET_DRIVE_SETTINGS, 0, 0), -EINVAL);
 	service->cookie = NULL;
@@ -810,7 +811,347 @@ static void dcp_private_idle_budget_needs_mode_port(struct kunit *test)
 	dcp_private_no_generic(test);
 }
 
+/* Actual old/new dispatchers, with synthetic frames and nonzero reply tails. */
+static const size_t dcp_parity_lengths[] = {
+	0, 1, 3, 4, 15, 16, 19, 20, 31, 32, 33, 44, 45, 64, 80,
+};
+
+static void dcp_parity_restore(struct dcp_clock_fixture *f,
+			       const struct dcp_private_cache *cache)
+{
+	struct dptx_port *port = &f->dcp.dptxport[0];
+
+	guard(spinlock_irqsave)(&f->dcp.link_lock);
+	port->phy_ops = cache->opts;
+	port->active_link = cache->active;
+	port->idle_link = cache->idle;
+	port->lane_count = cache->lanes;
+	port->link_rate = cache->rate;
+	memcpy(port->drive_settings, cache->drive, sizeof(cache->drive));
+	memcpy(port->neo_drive, cache->neo, sizeof(cache->neo));
+	port->changing_link = cache->changing;
+	port->idle_pending = cache->idle_pending;
+	port->neo_drive_valid = cache->neo_valid;
+	reinit_completion(&port->linkcfg_completion);
+}
+
+enum dcp_parity_effect {
+	DCP_PARITY_STATELESS,
+	DCP_PARITY_CURRENT_CACHE,
+	DCP_PARITY_MALFORMED_NO_CACHE,
+};
+
+static bool dcp_parity_compare(struct kunit *test, u16 group, u32 idx,
+			       size_t in_len, size_t out_len, unsigned int pattern,
+			       enum dcp_parity_effect effect, bool scalar, u64 value)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_private_cache before, legacy_cache, private_cache;
+	u8 request[96], saved[96], seed[96], legacy[96], restricted[96];
+	int old_ret, new_ret;
+	bool legacy_done, private_done;
+
+	f->parity_rows++;
+	for (u32 i = 0; i < sizeof(request); i++) {
+		request[i] = (i * 37 + pattern * 73 + 19) & 0xff;
+		seed[i] = (i * 11 + pattern * 41 + 0xa5) & 0xff;
+	}
+	if (scalar)
+		put_unaligned_le64(value, request + 16);
+	memcpy(saved, request, sizeof(saved));
+	memcpy(legacy, seed, sizeof(seed));
+	memcpy(restricted, seed, sizeof(seed));
+	dcp_private_seed(f);
+	if (!group && idx == DPTX_APCALL_GET_MAX_LANE_COUNT)
+		f->dcp.dptxport[0].lane_count = 2;
+	dcp_private_snapshot(f, &before);
+	reinit_completion(&f->dcp.dptxport[0].linkcfg_completion);
+	f->restricted = false;
+	old_ret = dptxport_call(&f->ep.services[0], group, idx,
+				 request, in_len, legacy, out_len);
+	legacy_done = completion_done(&f->dcp.dptxport[0].linkcfg_completion);
+	dcp_private_snapshot(f, &legacy_cache);
+	dcp_parity_restore(f, &before);
+	f->restricted = true;
+	new_ret = dptxport_call(&f->ep.services[0], group, idx,
+				 request, in_len, restricted, out_len);
+	private_done = completion_done(&f->dcp.dptxport[0].linkcfg_completion);
+	dcp_private_snapshot(f, &private_cache);
+	if (old_ret != new_ret || memcmp(legacy, restricted, sizeof(legacy)) ||
+	    memcmp(request, saved, sizeof(saved)) ||
+	    memcmp(legacy + out_len, seed + out_len, sizeof(seed) - out_len) ||
+	    memcmp(restricted + out_len, seed + out_len, sizeof(seed) - out_len)) {
+		KUNIT_FAIL(test, "wire parity group=%u idx=%u in=%zu out=%zu pattern=%u old=%d new=%d",
+			   group, idx, in_len, out_len, pattern, old_ret, new_ret);
+		return false;
+	}
+	if (effect == DCP_PARITY_STATELESS &&
+	    (memcmp(&legacy_cache, &before, sizeof(before)) ||
+	     memcmp(&private_cache, &before, sizeof(before)) || legacy_done || private_done)) {
+		KUNIT_FAIL(test, "stateless mutation group=%u idx=%u in=%zu out=%zu", group, idx,
+			   in_len, out_len);
+		return false;
+	}
+	if (effect == DCP_PARITY_CURRENT_CACHE &&
+	    (memcmp(&legacy_cache, &private_cache, sizeof(before)) || legacy_done != private_done)) {
+		KUNIT_FAIL(test, "current cache parity group=%u idx=%u in=%zu out=%zu", group, idx,
+			   in_len, out_len);
+		return false;
+	}
+	if (effect == DCP_PARITY_MALFORMED_NO_CACHE &&
+	    (memcmp(&private_cache, &before, sizeof(before)) || private_done)) {
+		KUNIT_FAIL(test, "malformed private mutation idx=%u in=%zu out=%zu", idx,
+			   in_len, out_len);
+		return false;
+	}
+	return true;
+}
+
+static void dcp_parity_prepare(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+
+	dcp_private_enable(test);
+	/* A valid current source whose physical ensure operation is already done. */
+	f->watch->clock_ready = true;
+	f->consumed = true;
+	f->provider_ready = true;
+}
+
+static void dcp_parity_finish(struct kunit *test, u32 expected, u32 provider_calls)
+{
+	struct dcp_clock_fixture *f = test->priv;
+
+	kunit_info(test, "PARITY_MATRIX comparisons=%u expected=%u lengths=%zu canary=16",
+		   f->parity_rows, expected, ARRAY_SIZE(dcp_parity_lengths));
+	KUNIT_EXPECT_EQ(test, f->parity_rows, expected);
+	KUNIT_EXPECT_EQ(test, f->provider_calls, provider_calls);
+	dcp_private_no_generic(test);
+	KUNIT_EXPECT_EQ(test, f->physical_calls, 0);
+	KUNIT_EXPECT_EQ(test, refcount_read(&f->watch->ref.refcount), 1);
+}
+
+static void dcp_private_default_reply_parity(struct kunit *test)
+{
+	static const u32 commands[] = {
+		DPTX_APCALL_ACTIVATE, DPTX_APCALL_GET_ACTIVE_LANE_COUNT,
+		DPTX_APCALL_GET_DOWN_SPREAD, DPTX_APCALL_SET_DOWN_SPREAD,
+		16, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 31, 255, 0x10000, U32_MAX,
+	};
+
+	dcp_parity_prepare(test);
+	for (u32 c = 0; c < ARRAY_SIZE(commands); c++)
+		for (u32 i = 0; i < ARRAY_SIZE(dcp_parity_lengths); i++)
+			for (u32 o = 0; o < ARRAY_SIZE(dcp_parity_lengths); o++)
+				for (u32 p = 0; p < 2; p++)
+					if (!dcp_parity_compare(test, 0, commands[c],
+						dcp_parity_lengths[i], dcp_parity_lengths[o], p,
+						DCP_PARITY_STATELESS, false, 0))
+						return;
+	dcp_parity_finish(test, 8550, 0);
+}
+
+static void dcp_private_group_reply_parity(struct kunit *test)
+{
+	static const u16 groups[] = {1, 2, 8, U16_MAX};
+	static const u32 commands[] = {0, 1, 2, 3, 4, 26, U32_MAX};
+
+	dcp_parity_prepare(test);
+	for (u32 g = 0; g < ARRAY_SIZE(groups); g++)
+		for (u32 c = 0; c < ARRAY_SIZE(commands); c++)
+			for (u32 i = 0; i < ARRAY_SIZE(dcp_parity_lengths); i++)
+				for (u32 o = 0; o < ARRAY_SIZE(dcp_parity_lengths); o++)
+					for (u32 p = 0; p < 2; p++)
+						if (!dcp_parity_compare(test, groups[g], commands[c],
+							dcp_parity_lengths[i], dcp_parity_lengths[o], p,
+							DCP_PARITY_STATELESS, false, 0))
+							return;
+	dcp_parity_finish(test, 12600, 0);
+}
+
+static void dcp_private_getter_reply_parity(struct kunit *test)
+{
+	static const u32 commands[] = {
+		DPTX_APCALL_GET_MAX_DRIVE_SETTINGS, DPTX_APCALL_GET_MAX_LINK_RATE,
+		DPTX_APCALL_GET_LINK_RATE, DPTX_APCALL_GET_MAX_LANE_COUNT,
+		DPTX_APCALL_GET_SUPPORTS_DOWN_SPREAD, DPTX_APCALL_GET_SUPPORTS_HPD,
+	};
+
+	dcp_parity_prepare(test);
+	for (u32 c = 0; c < ARRAY_SIZE(commands); c++)
+		for (u32 i = 0; i < ARRAY_SIZE(dcp_parity_lengths); i++)
+			for (u32 o = 0; o < ARRAY_SIZE(dcp_parity_lengths); o++)
+				for (u32 p = 0; p < 2; p++)
+					if (!dcp_parity_compare(test, 0, commands[c],
+						dcp_parity_lengths[i], dcp_parity_lengths[o], p,
+						DCP_PARITY_CURRENT_CACHE, false, 0))
+						return;
+	dcp_parity_finish(test, 2700, 0);
+}
+
+static void dcp_private_drive_reply_parity(struct kunit *test)
+{
+	static const u32 commands[] = {DPTX_APCALL_SET_DRIVE_SETTINGS,
+		DPTX_APCALL_GET_DRIVE_SETTINGS};
+
+	dcp_parity_prepare(test);
+	for (u32 c = 0; c < ARRAY_SIZE(commands); c++)
+		for (u32 i = 0; i < ARRAY_SIZE(dcp_parity_lengths); i++)
+			for (u32 o = 0; o < ARRAY_SIZE(dcp_parity_lengths); o++)
+				for (u32 p = 0; p < 2; p++)
+					if (!dcp_parity_compare(test, 0, commands[c],
+						dcp_parity_lengths[i], dcp_parity_lengths[o], p,
+						DCP_PARITY_CURRENT_CACHE, false, 0))
+						return;
+	dcp_parity_finish(test, 900, 0);
+}
+
+static void dcp_private_set_reply_parity(struct kunit *test)
+{
+	static const u32 commands[] = {DPTX_APCALL_SET_LINK_RATE,
+		DPTX_APCALL_SET_ACTIVE_LANE_COUNT};
+	static const u64 rates[] = {0, DP_LINK_BW_1_62, DP_LINK_BW_2_7,
+		DP_LINK_BW_5_4, DP_LINK_BW_8_1, 31, 255};
+	static const u64 lanes[] = {0, 1, 2, 4, 3, 8};
+
+	dcp_parity_prepare(test);
+	for (u32 c = 0; c < ARRAY_SIZE(commands); c++) {
+		const u64 *values = c ? lanes : rates;
+		u32 nvalues = c ? ARRAY_SIZE(lanes) : ARRAY_SIZE(rates);
+
+		for (u32 v = 0; v < nvalues; v++)
+			for (u32 i = 0; i < ARRAY_SIZE(dcp_parity_lengths); i++)
+				for (u32 o = 0; o < ARRAY_SIZE(dcp_parity_lengths); o++) {
+					if (dcp_parity_lengths[i] < 32 || dcp_parity_lengths[o] < 32)
+						continue;
+					if (!dcp_parity_compare(test, 0, commands[c],
+						dcp_parity_lengths[i], dcp_parity_lengths[o], 1,
+						DCP_PARITY_CURRENT_CACHE, true, values[v]))
+						return;
+				}
+	}
+	dcp_parity_finish(test, 468, 72);
+}
+
+static void dcp_private_malformed_reply_parity(struct kunit *test)
+{
+	static const u32 commands[] = {DPTX_APCALL_SET_LINK_RATE,
+		DPTX_APCALL_SET_ACTIVE_LANE_COUNT};
+
+	dcp_parity_prepare(test);
+	for (u32 c = 0; c < ARRAY_SIZE(commands); c++)
+		for (u32 i = 0; i < ARRAY_SIZE(dcp_parity_lengths); i++)
+			for (u32 o = 0; o < ARRAY_SIZE(dcp_parity_lengths); o++) {
+				if (dcp_parity_lengths[i] >= 32 && dcp_parity_lengths[o] >= 32)
+					continue;
+				if (!dcp_parity_compare(test, 0, commands[c], dcp_parity_lengths[i],
+					dcp_parity_lengths[o], 1, DCP_PARITY_MALFORMED_NO_CACHE, true, 0))
+					return;
+			}
+	dcp_parity_finish(test, 378, 0);
+}
+
+static void dcp_private_opaque_owner_policy(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_private_cache before, after;
+	static const u16 groups[] = {0, 1};
+	static const u32 commands[] = {0, 10, 11, 14, 15, 16, 17, 19, 20, 24, 25, 26,
+		U32_MAX, 3, 4};
+
+	dcp_private_enable(test);
+	f->replace_after_capture = true;
+	for (u32 g = 0; g < ARRAY_SIZE(groups); g++)
+		for (u32 c = 0; c < ARRAY_SIZE(commands); c++) {
+			f->dcp.tunnel_cookie = 7;
+			dcp_private_seed(f);
+			f->dcp.dptxport[0].lane_count = 2;
+			dcp_private_snapshot(f, &before);
+			KUNIT_EXPECT_NE(test, dcp_private_call(test, groups[g], commands[c], 0, 80), 0);
+			dcp_private_snapshot(f, &after);
+			KUNIT_EXPECT_MEMEQ(test, &before, &after, sizeof(before));
+		}
+	f->replace_after_capture = false;
+	f->dcp.tunnel_service = NULL;
+	for (u32 g = 0; g < ARRAY_SIZE(groups); g++)
+		for (u32 c = 0; c < ARRAY_SIZE(commands); c++) {
+			dcp_private_snapshot(f, &before);
+			KUNIT_EXPECT_NE(test, dcp_private_call(test, groups[g], commands[c], 0, 80), 0);
+			dcp_private_snapshot(f, &after);
+			KUNIT_EXPECT_MEMEQ(test, &before, &after, sizeof(before));
+		}
+	KUNIT_EXPECT_EQ(test, f->provider_calls, 0);
+	dcp_private_no_generic(test);
+}
+
+static void dcp_private_sequence_reply_parity(struct kunit *test)
+{
+	static const u32 commands[] = {DPTX_APCALL_DEACTIVATE,
+		DPTX_APCALL_WILL_CHANGE_LINKG_CONFIG, DPTX_APCALL_DID_CHANGE_LINK_CONFIG};
+
+	dcp_parity_prepare(test);
+	for (u32 c = 0; c < ARRAY_SIZE(commands); c++)
+		for (u32 i = 0; i < ARRAY_SIZE(dcp_parity_lengths); i++)
+			for (u32 o = 0; o < ARRAY_SIZE(dcp_parity_lengths); o++)
+				for (u32 p = 0; p < 2; p++)
+					if (!dcp_parity_compare(test, 0, commands[c],
+						dcp_parity_lengths[i], dcp_parity_lengths[o], p,
+						DCP_PARITY_CURRENT_CACHE, false, 0))
+						return;
+	dcp_parity_finish(test, 1350, 0);
+}
+
+static void dcp_private_neo_group_is_excluded(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_private_cache before, after;
+	static const u32 commands[] = {0, 1, 2, 3, 4, 26, U32_MAX};
+	static const char compatible[] = "apple,t8140-dcpext";
+	struct property property = {.name = "compatible", .length = sizeof(compatible),
+		.value = (void *)compatible};
+	struct device_node node = {.name = "dcpext", .properties = &property};
+	struct {
+		u8 request[96], saved[96], reply[96], seed[96];
+	} *buffers = kunit_kmalloc(test, sizeof(*buffers), GFP_KERNEL);
+	u32 rows = 0;
+
+	KUNIT_ASSERT_NOT_NULL(test, buffers);
+	dcp_private_enable(test);
+	dcp_private_seed(f);
+	dcp_private_snapshot(f, &before);
+	memset(buffers->request, 0x5e, sizeof(buffers->request));
+	memcpy(buffers->saved, buffers->request, sizeof(buffers->saved));
+	memset(buffers->seed, 0xa5, sizeof(buffers->seed));
+	f->dcp.dev->of_node = &node;
+	for (u32 c = 0; c < ARRAY_SIZE(commands); c++)
+		for (u32 i = 0; i < ARRAY_SIZE(dcp_parity_lengths); i++)
+			for (u32 o = 0; o < ARRAY_SIZE(dcp_parity_lengths); o++) {
+				memcpy(buffers->reply, buffers->seed, sizeof(buffers->reply));
+				KUNIT_EXPECT_EQ(test, dptxport_call(&f->ep.services[0], 1, commands[c],
+					buffers->request, dcp_parity_lengths[i], buffers->reply, dcp_parity_lengths[o]), -ENOSYS);
+				KUNIT_EXPECT_MEMEQ(test, buffers->reply, buffers->seed, sizeof(buffers->reply));
+				KUNIT_EXPECT_MEMEQ(test, buffers->request, buffers->saved, sizeof(buffers->saved));
+				rows++;
+			}
+	f->dcp.dev->of_node = NULL;
+	dcp_private_snapshot(f, &after);
+	KUNIT_EXPECT_MEMEQ(test, &before, &after, sizeof(before));
+	KUNIT_EXPECT_EQ(test, rows, 1575);
+	KUNIT_EXPECT_EQ(test, f->provider_calls, 0);
+	dcp_private_no_generic(test);
+	kunit_info(test, "NEO_EXCLUSION comparisons=%u expected=1575", rows);
+}
+
 static struct kunit_case dcp_clock_cases[] = {
+	KUNIT_CASE(dcp_private_sequence_reply_parity),
+	KUNIT_CASE(dcp_private_neo_group_is_excluded),
+	KUNIT_CASE(dcp_private_default_reply_parity),
+	KUNIT_CASE(dcp_private_group_reply_parity),
+	KUNIT_CASE(dcp_private_getter_reply_parity),
+	KUNIT_CASE(dcp_private_drive_reply_parity),
+	KUNIT_CASE(dcp_private_set_reply_parity),
+	KUNIT_CASE(dcp_private_malformed_reply_parity),
+	KUNIT_CASE(dcp_private_opaque_owner_policy),
 	KUNIT_CASE(dcp_private_idle_budget_needs_mode_port),
 	KUNIT_CASE(dcp_private_no_owner_dispatch),
 	KUNIT_CASE(dcp_private_current_and_opaque_dispatch),
