@@ -47,9 +47,29 @@ zero throughout the cycle, with no disabling or nobody-cared messages. The
 fault handler was not exercised, so this cycle is not separate proof of its
 error-handling behavior.
 
-Connected-driver sleep remains pending. Native interrupt delivery and idle
-power remain production work. This trial uses standard polling as a functional
-comparison; the isolated per-host polling draft is not part of this kernel.
+The first connected-driver s2idle test completed about18.7seconds of actual
+sleep. Both displays and72Hz RGB10/PQ metadata returned. The full eight-second
+camera recording shows wallpaper for the final6.34seconds, with no decoded
+dark frame after the first visible image. Both initial KMS modesets returned
+success. The saved HBR3 four-lane idle budget survived shutdown/resume, and
+provider/clock ensure succeeded without another physical clock preparation.
+
+The overall dock resume test FAILED. Both xHCI controllers logged failed PCI
+power transitions and post-resume/async error-19. Exact source inspection
+identifies an all-ones USB status-register read, causing an immediate
+-ENODEV return and marking the USB controllers dead. Their PCI registrations,
+BARs and driver symlinks remained present, which does not prove functional
+resume. System suspend counters and supervisor exit0 do not override this
+failure. No recovery action has been taken as of this checkpoint.
+
+The first failed PCI power transition precedes the logged NHI restart. The
+resume dependency and tunnel-restoration phase are under review; this timing
+is a causal lead, not yet proof of a specific fix. The RTC alarm is empty,
+observers closed normally with zero trace loss, camera settings restored,
+and the seven Apple read-only guards still pass. There was no DART fault or
+disabling event. Native interrupt delivery and idle power remain production
+work. This trial uses standard polling as a functional comparison; the
+isolated per-host polling draft is not part of this kernel.
 
 No PR. macOS is untouched. Other physical ports, upstream-dock display routing
 and Dell still require their own hardware coverage.

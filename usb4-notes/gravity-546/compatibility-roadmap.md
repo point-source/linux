@@ -9,10 +9,10 @@ the harness observes activation. Coverage remains specific to tested hardware.
 | Area | Current evidence | Next step |
 | --- | --- | --- |
 | Video transport | Corrected fabric timing and guarded clock produce visible native video. Initial image acquisition takes several seconds. | Validate other ports, routers and sinks. |
-| Dock arrival/resources | Native76 automatically adds ten dock functions, assigns required memory BARs, and binds two xHCI controllers and Ethernet while retaining HDR. | Complete removal and resource reuse. |
-| Dock removal | Native77 standard polling automatically removes all ten functions; clean reinsertion returns resources, USB/Ethernet and HDR. The original OFF supervisor failed, with independent kernel postflight evidence retained. | Connected-driver sleep and scoped production policy; native IRQ delivery remains unresolved. |
+| Dock arrival/resources | Native77 automatically adds ten dock functions, assigns required memory BARs, and binds two xHCI controllers and Ethernet while retaining HDR. | Removal and clean reinsertion now verified on77; resolve connected-driver resume. |
+| Dock removal | Native77 standard polling automatically removes all ten functions; clean reinsertion returns resources, USB/Ethernet and HDR. The original OFF supervisor failed, with independent kernel postflight evidence retained. | Resolve PCIe tunnel/driver wake ordering and scoped production policy; native IRQ delivery remains unresolved. |
 | DART faults | Native77 maps the full128KiB apertures; no DART IRQ or disabling event occurred during its dock cycle. Prior Linux trials exercised the extended handler. | Preserve correct mapping; this cycle does not separately exercise fault handling. |
-| Retained-link sleep | Timed74/75 tests recovered both displays and HDR, with full optical evidence. | Cover the enumerated, driver-bound dock after removal/reinsert and IRQ health pass. Native76 has no such clearance. |
+| Retained-link sleep | Native77 recovers both displays and72Hz HDR with full optical evidence, but both dock xHCI controllers fail resume with-19. | Prove tunnel availability versus PCI power/USB callbacks; implement a generic PM dependency fix, then verify real USB operation. |
 | Idle power | Bridge runtime idling is disabled as an interim host policy. | Validate native wake/low power; polling adds latency and wakeups. |
 | Interrupted modeset |73 handles the retained retired-source notification, unwinds and reconnects. | Preserve claim/service lifetime checks in production. |
 | Other monitors/topologies | Direct LG is verified; Dell remains unavailable. | Recheck Dell, other physical ports and upstream-dock display routing. |
@@ -32,8 +32,10 @@ Its Apple tunneled-host scope includes other SoCs needing validation, and it
 retains standard startup delay/interval behavior. An event-triggered standard
 status recheck remains a later option requiring lifetime and locking work.
 
-Next: one bounded full-hierarchy sleep with the configured drivers attached;
-then other ports/topologies and scoped production integration. Keep storage unmounted and unwritten.
+Next: diagnose and fix the connected-driver wake ordering, using a scoped
+normal driver reprobe only if it answers whether the restored tunnel is
+usable. Then validate the fix, other ports/topologies and scoped production
+integration. Keep storage unmounted and unwritten.
 FireWire is disabled in this configuration; its assigned but unbound function
 is not a probe failure. FireWire and storage traffic need separate coverage.
 
