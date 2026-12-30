@@ -1,0 +1,139 @@
+diff --git a/drivers/pci/controller/pcie-apple.c b/drivers/pci/controller/pcie-apple.c
+index 58c0240926c3..d69bd326064c 100644
+--- a/drivers/pci/controller/pcie-apple.c
++++ b/drivers/pci/controller/pcie-apple.c
+@@ -1580,0 +1581 @@ static int apple_pcie_probe(struct platform_device *pdev)
++	bridge->reserve_hotplug_resources = hw->tunneled;
+@@ -1581,0 +1583,2 @@ static int apple_pcie_probe(struct platform_device *pdev)
++		/* Keep runtime events working until native tunnel wake is validated. */
++		bridge->no_bridge_runtime_pm = true;
+diff --git a/drivers/pci/pcie/portdrv.c b/drivers/pci/pcie/portdrv.c
+index 32fc623dd410..b8ab277e1045 100644
+--- a/drivers/pci/pcie/portdrv.c
++++ b/drivers/pci/pcie/portdrv.c
+@@ -634,0 +635,11 @@ __setup("pcie_ports=", pcie_port_setup);
++/*
++ * Keep this predicate constant from probe through removal so runtime PM
++ * references acquired by the port driver are always balanced.
++ */
++static bool pcie_port_runtime_pm_allowed(struct pci_dev *dev)
++{
++	struct pci_host_bridge *host = pci_find_host_bridge(dev->bus);
++
++	return !host->no_bridge_runtime_pm && pci_bridge_d3_possible(dev);
++}
++
+@@ -640 +651,2 @@ static int pcie_port_runtime_suspend(struct device *dev)
+-	if (!to_pci_dev(dev)->bridge_d3)
++	if (!to_pci_dev(dev)->bridge_d3 ||
++	    !pcie_port_runtime_pm_allowed(to_pci_dev(dev)))
+@@ -653 +665,2 @@ static int pcie_port_runtime_idle(struct device *dev)
+-	return to_pci_dev(dev)->bridge_d3 ? 0 : -EBUSY;
++	return to_pci_dev(dev)->bridge_d3 &&
++	       pcie_port_runtime_pm_allowed(to_pci_dev(dev)) ? 0 : -EBUSY;
+@@ -710 +723 @@ static int pcie_portdrv_probe(struct pci_dev *dev,
+-	if (pci_bridge_d3_possible(dev)) {
++	if (pcie_port_runtime_pm_allowed(dev)) {
+@@ -728 +741 @@ static void pcie_portdrv_remove(struct pci_dev *dev)
+-	if (pci_bridge_d3_possible(dev)) {
++	if (pcie_port_runtime_pm_allowed(dev)) {
+@@ -741 +754 @@ static void pcie_portdrv_shutdown(struct pci_dev *dev)
+-	if (pci_bridge_d3_possible(dev)) {
++	if (pcie_port_runtime_pm_allowed(dev)) {
+diff --git a/drivers/pci/setup-bus.c b/drivers/pci/setup-bus.c
+index ed16ef7c26fa..7f89f097d59a 100644
+--- a/drivers/pci/setup-bus.c
++++ b/drivers/pci/setup-bus.c
+@@ -2100,0 +2101,72 @@ static void pci_bridge_distribute_available_resources(struct pci_dev *bridge,
++/*
++ * A dedicated hotplug Root Port can retain the host apertures for devices
++ * which arrive later.  Do not resize an assigned window or take space from
++ * another Root Port.  The normal PCI allocator still checks address width,
++ * alignment and conflicting resource claims; unsuccessful requests fall back
++ * to the original bridge sizing.
++ */
++static bool pci_reserve_hotplug_bridge_resources(struct pci_dev *bridge,
++						 struct list_head *add_list)
++{
++	struct pci_bus *bus = bridge->bus;
++	struct pci_host_bridge *host = pci_find_host_bridge(bus);
++	bool reserved = false;
++	int i;
++
++	if (!host->reserve_hotplug_resources || !pci_is_root_bus(bus) ||
++	    !bridge->is_hotplug_bridge || !bridge->subordinate ||
++	    !list_is_singular(&bus->devices))
++		return false;
++
++	/* The Root Port's own BARs and ROM must be allocated first. */
++	for (i = 0; i < PCI_BRIDGE_RESOURCES; i++) {
++		struct resource *res = pci_resource_n(bridge, i);
++
++		if ((res->flags & IORESOURCE_MEM) && resource_size(res) &&
++		    !resource_assigned(res))
++			return false;
++	}
++
++	for (i = PCI_BRIDGE_MEM_WINDOW; i <= PCI_BRIDGE_PREF_MEM_WINDOW; i++) {
++		struct resource *res = pci_resource_n(bridge, i);
++		struct resource original = *res;
++		struct resource *parent;
++		resource_size_t align, granularity;
++
++		if (!(res->flags & IORESOURCE_MEM) || resource_assigned(res) ||
++		    res->child || (res->flags & IORESOURCE_PCI_FIXED))
++			continue;
++
++		align = pci_resource_alignment(bridge, res);
++		granularity = pci_min_window_alignment(bridge->subordinate, res->flags);
++		if (!align || !granularity)
++			continue;
++
++		pci_bus_for_each_resource(bus, parent) {
++			resource_size_t size;
++
++			if (!parent || (parent->flags &
++					(IORESOURCE_UNSET | IORESOURCE_DISABLED)))
++				continue;
++			if ((res->flags ^ parent->flags) & PCI_RES_TYPE_MASK)
++				continue;
++
++			size = ALIGN_DOWN(resource_size(parent), granularity);
++			if (size <= resource_size(&original))
++				continue;
++
++			resource_set_range(res, align, size);
++			res->flags &= ~IORESOURCE_DISABLED;
++			if (!pci_assign_resource(bridge, i)) {
++				if (add_list)
++					pci_dev_res_remove_from_list(add_list, res);
++				reserved = true;
++				break;
++			}
++			*res = original;
++		}
++	}
++
++	return reserved;
++}
++
+@@ -2129,0 +2202,9 @@ pci_root_bus_distribute_available_resources(struct pci_bus *bus,
++	if (pci_is_root_bus(bus) && list_is_singular(&bus->devices)) {
++		dev = list_first_entry(&bus->devices, struct pci_dev, bus_list);
++		if (pci_is_bridge(dev) &&
++		    pci_reserve_hotplug_bridge_resources(dev, add_list)) {
++			pci_bridge_distribute_available_resources(dev, add_list);
++			return;
++		}
++	}
++
+@@ -2277,0 +2359 @@ void pci_assign_unassigned_bridge_resources(struct pci_dev *bridge)
++		pci_reserve_hotplug_bridge_resources(bridge, &add_list);
+diff --git a/include/linux/pci.h b/include/linux/pci.h
+index 678f7c2eb151..a0b0ea003f01 100644
+--- a/include/linux/pci.h
++++ b/include/linux/pci.h
+@@ -662,0 +663 @@ struct pci_host_bridge {
++	unsigned int	no_bridge_runtime_pm:1; /* Keep hierarchy ports runtime active */
+@@ -671,0 +673 @@ struct pci_host_bridge {
++	unsigned int	reserve_hotplug_resources:1; /* Use dedicated root apertures */
