@@ -1,60 +1,43 @@
-# Gravity USB4 DisplayPort compatibility roadmap
+# For Humans: Gravity USB4 DisplayPort compatibility roadmap
 
-The current tested private kernel is75. Candidate76 is built and awaits
-physical boot validation. Direct LG on the tested T6041
-front-left port has working native EDID, HBR3x4,72Hz RGB10 SDR and normal
-72Hz PQ HDR selection, reconnect and retained-link sleep recovery. The
-interrupted-modeset source-loss fix was exercised on73 and is retained.
-These are concrete bring-up results, not universal compatibility.
+Native77 is the current physical kernel. Direct LG on the tested T6041
+front-left port has native EDID, HBR3 four-lane transport, 72 Hz RGB10 SDR,
+and normal desktop selection of 72 Hz PQ HDR. The camera visibly confirms
+the HDR badge. Attachment already activates the display in the kernel;
+the harness observes activation. Coverage remains specific to tested hardware.
 
 | Area | Current evidence | Next step |
 | --- | --- | --- |
-| Video transport |72 restored the missing fabric timing policy; visible video and normal modes work. | Validate other ports and monitor/router types. |
-| Source loss during modeset |73 acknowledges the retained retired-source notification, unwinds and reconnects. | Retain ownership/lifetime checks in the production integration. |
-| Retained-link sleep |74 preserves an ordered idle proposal and blanked recovery claim; both screens return after the full timed suspend at72Hz HDR. | Cover different chains and removal while asleep when the physical setup is available. |
-| Power policy | Retained-link s2idle is validated; full low-power and CLx behavior is not. | Validate idle power and normal PM before enabling production defaults. |
-| Normal reconnect |74 cleanly withdraws before a fresh source activation and returns to72Hz HDR. | Add the downstream OWC dock, then upstream-dock display routing. |
-| Desktop recovery metadata | Mutter50.7 source review finds no standard link-status recovery handling. | The isolated actual-code draft passes 21 tests and sanitizer/control runs; complete event/thread/renderer integration without a kernel GOOD reset. |
-| Generic monitor support | Direct LG is verified; Dell is currently unavailable. | Recheck Dell blackouts/lines on the fixed timing base and cover mode, format and capability differences. |
-| Dock/data coexistence | 75 restores missing host descriptions; late discovery depends on bridge runtime PM, and dock BARs need larger windows. | Observe router, cached PCI resources, IRQ, USB and display health during coordinated OWC attachment; then concurrent data traffic. |
-| HPD-IRQ | Initial acknowledgment and guarded source/teardown paths exist; recent captures did not exercise end-to-end sink IRQ forwarding. | Capture a real sink service event through normal driver paths. |
-| Production integration | Running code still uses private lab integration and explicit controls. | Align the source series with maintainer branches, resolve connector/route identity, remove lab dependencies and enable supported hardware through normal capability paths. |
-| Color and optional features | Firmware PQ presets and link-budget filtering work in the tested modes. | Complete generic metadata/format coverage; assess DSC, MST and audio where hardware/firmware support them. |
-| Regression checks | Native source/image/ABI/boot/rollback checks pass; focused fixture changes are queued. | The ARM64 clock suite passes 45 cases; validate the new PCI resource and runtime policy paths next. |
+| Video transport | Corrected fabric timing and guarded clock produce visible native video. Initial image acquisition takes several seconds. | Validate other ports, routers and sinks. |
+| Dock arrival/resources | Native76 automatically adds ten dock functions, assigns required memory BARs, and binds two xHCI controllers and Ethernet while retaining HDR. | Complete removal and resource reuse. |
+| Dock removal | Native77 standard polling automatically removes all ten functions; clean reinsertion returns resources, USB/Ethernet and HDR. The original OFF supervisor failed, with independent kernel postflight evidence retained. | Connected-driver sleep and scoped production policy; native IRQ delivery remains unresolved. |
+| DART faults | Native77 maps the full128KiB apertures; no DART IRQ or disabling event occurred during its dock cycle. Prior Linux trials exercised the extended handler. | Preserve correct mapping; this cycle does not separately exercise fault handling. |
+| Retained-link sleep | Timed74/75 tests recovered both displays and HDR, with full optical evidence. | Cover the enumerated, driver-bound dock after removal/reinsert and IRQ health pass. Native76 has no such clearance. |
+| Idle power | Bridge runtime idling is disabled as an interim host policy. | Validate native wake/low power; polling adds latency and wakeups. |
+| Interrupted modeset |73 handles the retained retired-source notification, unwinds and reconnects. | Preserve claim/service lifetime checks in production. |
+| Other monitors/topologies | Direct LG is verified; Dell remains unavailable. | Recheck Dell, other physical ports and upstream-dock display routing. |
+| HPD service IRQ | Initial acknowledgment and guarded forwarding exist; current captures did not exercise a real sink service event. | Capture actual end-to-end service through normal driver paths. |
+| Desktop recovery | Isolated Mutter50.7 draft passed full build,21 actual-code cases, sanitizers and regression controls; uninstalled. | Full compositor event/thread/renderer integration without overriding kernel link status. |
+| Production activation | Activation is automatic; private qualification flags and narrow route coverage remain. | Normalize clock phase and qualify dispatch by service/route lifetime. |
+| Other features | Tested RGB10 SDR and PQ HDR work. | Generic metadata/capabilities, audio, MST, DSC, more formats and simultaneous external displays. |
 
-Current topology is laptop -> LG -> OWC. Independent monitor and dock
-power controls permit unattended downstream testing. A/B/A comparison
-shows that automatic discovery returns while the LG bridges stay active
-and disappears again with their restored automatic suspended policy.
-One normal external-host PCI rescan separately proves the dock transport
-and exposes MMIO allocation failures. Ten new functions are involved,
-not eleven: six bridges and four endpoints.
+Native77 changes only three DART aperture sizes and its private build label.
+Its temporary entry uses existing one-second PCIe hotplug polling options.
+Historical Linux trials passed removal/reinsert with the larger mapping and
+polling. This is a functional control, not proof of the missing IRQ cause.
+No polling production default has been selected.
 
-Candidate76 combines independently reviewed runtime-only
-policy and generic dedicated-host aperture allocation. It is built and checked; source review and seven actual PCI-core allocation
-fixture cases pass. The next reboot
-awaits the owner's return; no physical rewiring is required for that phase.
-Upstream-dock display routing, other ports and other displays still need
-separate hardware coverage.
+A separate unintegrated per-host polling draft chooses controller mode once.
+Its Apple tunneled-host scope includes other SoCs needing validation, and it
+retains standard startup delay/interval behavior. An event-triggered standard
+status recheck remains a later option requiring lifetime and locking work.
 
-The next desk with Dell permits the first meaningful check of that
-monitor's old failure on the corrected transport base. Additional ports,
-mode changes, sleep/removal and dock topologies are separate functional
-coverage, not repeated long idle stability runs.
+Next: one bounded full-hierarchy sleep with the configured drivers attached;
+then other ports/topologies and scoped production integration. Keep storage unmounted and unwritten.
+FireWire is disabled in this configuration; its assigned but unbound function
+is not a probe failure. FireWire and storage traffic need separate coverage.
 
-The userspace proposal is unapplied and uninstalled. Full native-backend
-compilation, 21 isolated actual-code tests, sanitizer runs and regression
-controls pass; this does not exercise the complete compositor and kernel.
-The installed desktop remains unchanged. A connected-host75 RTC wake also passed with full camera recovery after
-a short acquisition delay. The earlier clock fixture passed
-45 ARM64 KUnit cases with a failing pre-fix control and is still separate
-from the native image. Preserve macOS guards and all consumed receipts.
-No PR until the owner confirms.
-
-
-The userspace finding is based on the exact installed release: the
-[Mutter50.7 connector property definitions](https://gitlab.gnome.org/GNOME/mutter/-/blob/50.7/src/backends/native/meta-kms-connector-private.h)
-and [atomic modeset implementation](https://gitlab.gnome.org/GNOME/mutter/-/blob/50.7/src/backends/native/meta-kms-impl-device-atomic.c).
-The private review also checks the matching Fedora source package.
-This is a separate compositor recovery gap; it does not justify a kernel
-property override or a transport-name workaround.
+Seven actual PCI-core allocation cases and the earlier45-case clock suite
+passed. Preserve native source/image/ABI/module/boot/rollback checks and all
+consumed receipts. Repeat long stability runs only when evidence warrants.
+Preserve macOS and the working display. No PR until the owner confirms.

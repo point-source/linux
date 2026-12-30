@@ -1,0 +1,21 @@
+diff --git a/arch/arm64/boot/dts/apple/t6041-usb4-atc1.dtsi b/arch/arm64/boot/dts/apple/t6041-usb4-atc1.dtsi
+index 9208c456af..280d42ad6f 100644
+--- a/arch/arm64/boot/dts/apple/t6041-usb4-atc1.dtsi
++++ b/arch/arm64/boot/dts/apple/t6041-usb4-atc1.dtsi
+@@ -161 +161 @@ usb4_1_pcie_dart: iommu@38c000000 {
+-			reg = <3 0x8c000000 0 0x4000>;
++			reg = <3 0x8c000000 0 0x20000>;
+diff --git a/arch/arm64/boot/dts/apple/t6041-usb4-right.dtsi b/arch/arm64/boot/dts/apple/t6041-usb4-right.dtsi
+index 05fc1dc434..d89b038ba6 100644
+--- a/arch/arm64/boot/dts/apple/t6041-usb4-right.dtsi
++++ b/arch/arm64/boot/dts/apple/t6041-usb4-right.dtsi
+@@ -162 +162 @@ usb4_2_pcie_dart: iommu@394000000 {
+-			reg = <3 0x94000000 0 0x4000>;
++			reg = <3 0x94000000 0 0x20000>;
+diff --git a/arch/arm64/boot/dts/apple/t6041-usb4.dtsi b/arch/arm64/boot/dts/apple/t6041-usb4.dtsi
+index c8e1cc7ccf..46f012c4d4 100644
+--- a/arch/arm64/boot/dts/apple/t6041-usb4.dtsi
++++ b/arch/arm64/boot/dts/apple/t6041-usb4.dtsi
+@@ -322 +322 @@ usb4_0_pcie_dart: iommu@384000000 {
+-			reg = <3 0x84000000 0 0x4000>;
++			reg = <3 0x84000000 0 0x20000>;
