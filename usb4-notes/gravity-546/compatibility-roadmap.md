@@ -11,8 +11,9 @@ These are concrete bring-up results, not universal compatibility.
 | Video transport |72 restored the missing fabric timing policy; visible video and normal modes work. | Validate other ports and monitor/router types. |
 | Source loss during modeset |73 acknowledges the retained retired-source notification, unwinds and reconnects. | Retain ownership/lifetime checks in the production integration. |
 | Retained-link sleep |74 preserves an ordered idle proposal and blanked recovery claim; both screens return after the full timed suspend at72Hz HDR. | Cover different chains and removal while asleep when the physical setup is available. |
+| Power policy | Retained-link s2idle is validated; full low-power and CLx behavior is not. | Validate idle power and normal PM before enabling production defaults. |
 | Normal reconnect |74 cleanly withdraws before a fresh source activation and returns to72Hz HDR. | Add the downstream OWC dock, then upstream-dock display routing. |
-| Desktop recovery metadata | Mutter50.7 source review finds no standard link-status recovery handling. | Review and validate a userspace proposal; do not add a blind kernel GOOD reset or transport relabeling. |
+| Desktop recovery metadata | Mutter50.7 source review finds no standard link-status recovery handling. | A source-reviewed userspace draft is prepared but unbuilt; validate it without a blind kernel GOOD reset or transport relabeling. |
 | Generic monitor support | Direct LG is verified; Dell is currently unavailable. | Recheck Dell blackouts/lines on the fixed timing base and cover mode, format and capability differences. |
 | Dock/data coexistence | Not revalidated on the fixed74 base. | Observe router, cached PCI resources, IRQ, USB and display health during coordinated OWC attachment; then concurrent data traffic. |
 | HPD-IRQ | Initial acknowledgment and guarded source/teardown paths exist; recent captures did not exercise end-to-end sink IRQ forwarding. | Capture a real sink service event through normal driver paths. |
