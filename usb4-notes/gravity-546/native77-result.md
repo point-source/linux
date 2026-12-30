@@ -47,29 +47,46 @@ zero throughout the cycle, with no disabling or nobody-cared messages. The
 fault handler was not exercised, so this cycle is not separate proof of its
 error-handling behavior.
 
-The first connected-driver s2idle test completed about18.7seconds of actual
-sleep. Both displays and72Hz RGB10/PQ metadata returned. The full eight-second
-camera recording shows wallpaper for the final6.34seconds, with no decoded
-dark frame after the first visible image. Both initial KMS modesets returned
-success. The saved HBR3 four-lane idle budget survived shutdown/resume, and
-provider/clock ensure succeeded without another physical clock preparation.
+The first connected-driver sleep failed despite recovered video. Both xHCI
+controllers reported inaccessible PCI configuration and resume error -19;
+the USB driver saw an all-ones status read and marked the controllers dead.
+PCI registrations and driver symlinks remained present. A complete late
+normal driver reprobe also failed on the first controller. The second
+controller was left alone.
 
-The overall dock resume test FAILED. Both xHCI controllers logged failed PCI
-power transitions and post-resume/async error-19. Exact source inspection
-identifies an all-ones USB status-register read, causing an immediate
--ENODEV return and marking the USB controllers dead. Their PCI registrations,
-BARs and driver symlinks remained present, which does not prove functional
-resume. System suspend counters and supervisor exit0 do not override this
-failure. No recovery action has been taken as of this checkpoint.
+A normal dock power-off removed the ten functions while retaining LG video.
+Fresh normal power-on/authorization returned the hierarchy. The recovery
+harness stopped on a route-output parsing assumption after the actual ON;
+a separate root-owned current-health receipt preserves that failure while
+proving real USB descriptor transactions and MSI progress on both controllers,
+Ethernet packet/IRQ traffic, HDR metadata and all guards. No completion marker
+was fabricated and no power action was repeated.
 
-The first failed PCI power transition precedes the logged NHI restart. The
-resume dependency and tunnel-restoration phase are under review; this timing
-is a causal lead, not yet proof of a specific fix. The RTC alarm is empty,
-observers closed normally with zero trace loss, camera settings restored,
-and the seven Apple read-only guards still pass. There was no DART fault or
-disabling event. Native interrupt delivery and idle power remain production
-work. This trial uses standard polling as a functional comparison; the
-isolated per-host polling draft is not part of this kernel.
+A source-qualified policy comparison then completed 18.79 seconds of actual
+suspend-to-idle. Standard per-device policy kept the eight occupied-path
+bridges in D0, proved by device-identified callback observations. The three
+configured endpoints still entered normal D3hot. Both xHCI PCI power-ups
+succeeded before NHI restart, then both USB resume callbacks returned zero.
+This establishes working config access with retained bridges without moving
+NHI ahead of PCI noirq restore.
 
-No PR. macOS is untouched. Other physical ports, upstream-dock display routing
-and Dell still require their own hardware coverage.
+The same pinned USB devices completed real 18-byte standard descriptor reads
+with MSI progress after wake. Ethernet separately passed three requests
+through its existing gateway with RX/TX and MSI progress and no new packet
+errors. All 17 PCI functions/resources and USB descendants remained; no new
+controller/PM errors or DART fault/disabling events occurred. The four
+temporary policies were restored and the owned RTC alarm was empty.
+
+Both displays recovered with 72 Hz RGB10/PQ/GOOD metadata. The complete
+16-second postwake clip shows wallpaper about 2.95 seconds after the normal
+wake request, then 13.62 seconds visible with no decoded dark frame after
+acquisition. Ten empty payloads are missing evidence. This finite 30 fps clip
+cannot exclude subframe tearing or interruptions between frames. Camera
+exit/restoration and zero-loss normal recorder closure passed.
+
+The result supports candidate78's conservative host bridge-D3 policy. Native
+bridge D3 recovery and native hotplug interrupt delivery remain open; this
+kernel still uses standard polling. The candidate retains normal endpoint
+PM and needs its own boot/full-hierarchy validation, including unused branches.
+Other ports, upstream-dock display routing and Dell need separate coverage.
+No PR. macOS is untouched.

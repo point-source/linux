@@ -1,0 +1,35 @@
+diff --git a/drivers/pci/controller/pcie-apple.c b/drivers/pci/controller/pcie-apple.c
+index d69bd32606..89bf86e53e 100644
+--- a/drivers/pci/controller/pcie-apple.c
++++ b/drivers/pci/controller/pcie-apple.c
+@@ -1583,2 +1583,2 @@ static int apple_pcie_probe(struct platform_device *pdev)
+-		/* Keep runtime events working until native tunnel wake is validated. */
+-		bridge->no_bridge_runtime_pm = true;
++		/* Keep tunnel bridges in D0 until native D3 recovery is supported. */
++		bridge->no_bridge_d3 = true;
+diff --git a/drivers/pci/pci.c b/drivers/pci/pci.c
+index 7c6f2aba81..b11be04b5a 100644
+--- a/drivers/pci/pci.c
++++ b/drivers/pci/pci.c
+@@ -3047,0 +3048,5 @@ bool pci_bridge_d3_possible(struct pci_dev *bridge)
++	struct pci_host_bridge *host = pci_find_host_bridge(bridge->bus);
++
++	if (host->no_bridge_d3)
++		return false;
++
+diff --git a/drivers/pci/pcie/portdrv.c b/drivers/pci/pcie/portdrv.c
+index b8ab277e10..8e0d8a1a91 100644
+--- a/drivers/pci/pcie/portdrv.c
++++ b/drivers/pci/pcie/portdrv.c
+@@ -641,3 +641 @@ static bool pcie_port_runtime_pm_allowed(struct pci_dev *dev)
+-	struct pci_host_bridge *host = pci_find_host_bridge(dev->bus);
+-
+-	return !host->no_bridge_runtime_pm && pci_bridge_d3_possible(dev);
++	return pci_bridge_d3_possible(dev);
+diff --git a/include/linux/pci.h b/include/linux/pci.h
+index a0b0ea003f..192321391f 100644
+--- a/include/linux/pci.h
++++ b/include/linux/pci.h
+@@ -663 +663 @@ struct pci_host_bridge {
+-	unsigned int	no_bridge_runtime_pm:1; /* Keep hierarchy ports runtime active */
++	unsigned int	no_bridge_d3:1;		/* Keep hierarchy bridges in D0 */
