@@ -159,7 +159,7 @@
 
 		usb4_2_pcie_dart: iommu@394000000 {
 			compatible = "apple,t6041-dart", "apple,t8110-dart";
-			reg = <3 0x94000000 0 0x4000>;
+			reg = <3 0x94000000 0 0x20000>;
 			interrupt-parent = <&aic>;
 			interrupts = <AIC_IRQ 1670 IRQ_TYPE_LEVEL_HIGH>;
 			#iommu-cells = <1>;
