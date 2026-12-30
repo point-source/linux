@@ -1312,9 +1312,6 @@ static void pci_enable_rrs_sv(struct pci_dev *pdev)
 	}
 }
 
-static unsigned int pci_scan_child_bus_extend(struct pci_bus *bus,
-					      unsigned int available_buses);
-
 void pbus_validate_busn(struct pci_bus *bus)
 {
 	struct pci_bus *upstream = bus->parent;
@@ -3087,8 +3084,8 @@ void __weak pcibios_fixup_bus(struct pci_bus *bus)
  * equally between hotplug-capable bridges to allow future extension of the
  * hierarchy.
  */
-static unsigned int pci_scan_child_bus_extend(struct pci_bus *bus,
-					      unsigned int available_buses)
+unsigned int pci_scan_child_bus_extend(struct pci_bus *bus,
+				       unsigned int available_buses)
 {
 	unsigned int used_buses, normal_bridges = 0, hotplug_bridges = 0;
 	unsigned int start = bus->busn_res.start;
@@ -3202,6 +3199,7 @@ static unsigned int pci_scan_child_bus_extend(struct pci_bus *bus,
 	dev_dbg(&bus->dev, "bus scan returning with max=%02x\n", max);
 	return max;
 }
+EXPORT_SYMBOL_GPL(pci_scan_child_bus_extend);
 
 /**
  * pci_scan_child_bus() - Scan devices below a bus
