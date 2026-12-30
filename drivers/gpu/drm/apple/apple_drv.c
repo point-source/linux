@@ -1051,16 +1051,13 @@ static u64 apple_tunnel_claim(struct apple_crtc *crtc)
 
 static void apple_save_tunnels(struct drm_device *drm)
 {
-	struct drm_atomic_commit *saved = drm->mode_config.suspend_state;
-	struct drm_crtc_state *state;
 	struct drm_crtc *crtc;
-	int i;
 
-	/* A blanked output has no active mode to recover. */
-	for_each_new_crtc_in_state(saved, crtc, state, i) {
+	/* A retained route can need reprobe even when its CRTC was blanked. */
+	drm_for_each_crtc(crtc, drm) {
 		struct apple_crtc *ac = to_apple_crtc(crtc);
 
-		ac->resume_claim = state->active ? apple_tunnel_claim(ac) : 0;
+		ac->resume_claim = apple_tunnel_claim(ac);
 	}
 }
 

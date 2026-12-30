@@ -26,6 +26,7 @@ static int dptx_tunnel_set(struct apple_epic_service *service,
 	struct apple_dcp *dcp = service->ep->dcp;
 	union phy_configure_opts opts;
 	u64 value;
+	bool idle_shutdown = false;
 	int ret = 0, code = 0;
 
 	if (size < 32 || reply_size < 32)
@@ -47,11 +48,15 @@ static int dptx_tunnel_set(struct apple_epic_service *service,
 		if (lanes ? value > dcp->tunnel_limit.lanes : value > dcp->tunnel_limit.rate)
 			code = 1;
 		opts = port->phy_ops;
+		/* WILL_CHANGE saved the accepted pair for this power-down. */
+		idle_shutdown = lanes && !value && port->changing_link &&
+				port->idle_pending && dptx_link_valid(port->idle_link);
 	}
 	if (!code) {
-		if (lanes)
-			ret = value ? dptxep_tunnel_clock_valid(service, claim, 0) :
-				      dptxep_tunnel_clock_prepare(service, claim);
+		if (lanes && value)
+			ret = dptxep_tunnel_clock_valid(service, claim, 0);
+		else if (lanes && !idle_shutdown)
+			ret = dptxep_tunnel_clock_prepare(service, claim);
 		else if (value)
 			ret = dptxep_tunnel_clock_valid(service, claim, value);
 		code = !!ret;
