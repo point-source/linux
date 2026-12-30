@@ -3045,6 +3045,11 @@ static const struct dmi_system_id bridge_d3_blacklist[] = {
  */
 bool pci_bridge_d3_possible(struct pci_dev *bridge)
 {
+	struct pci_host_bridge *host = pci_find_host_bridge(bridge->bus);
+
+	if (host->no_bridge_d3)
+		return false;
+
 	if (!pci_is_pcie(bridge))
 		return false;
 

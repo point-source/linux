@@ -638,9 +638,7 @@ __setup("pcie_ports=", pcie_port_setup);
  */
 static bool pcie_port_runtime_pm_allowed(struct pci_dev *dev)
 {
-	struct pci_host_bridge *host = pci_find_host_bridge(dev->bus);
-
-	return !host->no_bridge_runtime_pm && pci_bridge_d3_possible(dev);
+	return pci_bridge_d3_possible(dev);
 }
 
 /* global data */
