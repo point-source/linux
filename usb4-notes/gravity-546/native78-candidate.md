@@ -24,10 +24,19 @@ kernel claim.
 This conservative policy has a power cost. Native bridge D3 recovery remains
 future work. DT, DisplayPort/clock code, HBR3 budget, saved profiles and polling
 parameters are unchanged. Per-host polling remains a separate draft. Candidate78
-is building under a bounded user service; it is not installed, selected or booted.
+has passed the native build, 4,938 signed-module checks, all 16 probe ABI checks,
+byte-identical77 DT, exact source archive and protected 1,316-module initramfs
+checks. It is installed and selected for one first boot. Stock default and77
+rollback remain intact; all seven Apple read-only guards pass. It has not booted,
+so full-hierarchy native validation remains pending.
 
 The adjacent zero-context patch reviews four code paths against native77 source
 b3d20feffdcb2c645a94de1fe5bdcc8253bfbe0b and omits private build labels. Use
 --unidiff-zero only against the matching foundation after review. Native source,
 image/module/BTF/ABI/initramfs and rollback checks remain required. Original
 failure receipts stay private and intact. No PR or production-readiness claim.
+
+The owner will power down and move to the Dell configuration before the first
+boot. Automatic LG bench dispatch is held while original boot-file restoration
+and passive startup recording remain enabled. Next validation uses actual Dell
+ownership and capabilities; the LG/dock full-hierarchy test waits for its return.

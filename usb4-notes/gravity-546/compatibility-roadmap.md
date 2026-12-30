@@ -12,7 +12,7 @@ the harness observes activation. Coverage remains specific to tested hardware.
 | Dock arrival/resources | Native77 automatically adds ten dock functions, assigns required memory BARs, and binds two xHCI controllers and Ethernet while retaining HDR. | Removal and clean reinsertion now verified on77; resolve connected-driver resume. |
 | Dock removal | Native77 standard polling automatically removes all ten functions; clean reinsertion returns resources, USB/Ethernet and HDR. The original OFF supervisor failed, with independent kernel postflight evidence retained. | Resolve PCIe tunnel/driver wake ordering and scoped production policy; native IRQ delivery remains unresolved. |
 | DART faults | Native77 maps the full128KiB apertures; no DART IRQ or disabling event occurred during its dock cycle. Prior Linux trials exercised the extended handler. | Preserve correct mapping; this cycle does not separately exercise fault handling. |
-| Retained-link sleep | Native77 stock bridge PM fails dock USB. A real bridge-D0 comparison recovers USB transactions/MSI, Ethernet and video while endpoints still enter D3hot. | Build/boot candidate78 and verify all hierarchy branches plus real postwake data. |
+| Retained-link sleep | Native77 stock bridge PM fails dock USB. A real bridge-D0 comparison recovers USB transactions/MSI, Ethernet and video while endpoints still enter D3hot. | Boot checked/installed candidate78 and verify all hierarchy branches plus real postwake data. |
 | Idle power | Bridge runtime idling is disabled; the positive system-sleep comparison also retains occupied bridges in D0. | Implement native bridge D3 and hotplug interrupt/wake delivery; the conservative policy and polling have a power cost. |
 | Interrupted modeset |73 handles the retained retired-source notification, unwinds and reconnects. | Preserve claim/service lifetime checks in production. |
 | Other monitors/topologies | Direct LG is verified; Dell remains unavailable. | Recheck Dell, other physical ports and upstream-dock display routing. |
@@ -32,7 +32,7 @@ Its Apple tunneled-host scope includes other SoCs needing validation, and it
 retains standard startup delay/interval behavior. An event-triggered standard
 status recheck remains a later option requiring lifetime and locking work.
 
-Next: build/boot candidate78, then verify full-hierarchy bridge D0, endpoint
+Next: boot checked/installed candidate78, then verify full-hierarchy bridge D0, endpoint
 D3hot, real USB/Ethernet data and optical HDR recovery. The source extends the
 generic host capability and adds no monitor identity. Native bridge D3/IRQ
 delivery and other ports/topologies remain later work. Keep storage unmounted and unwritten.
