@@ -38,8 +38,34 @@ configuration disables FireWire; its memory resource is assigned. That
 optional driver needs separate coverage when enabled. Live HDR was retained
 and the observer closed with zero loss; full optical review is separate.
 
-Normal removal/reinsert and connected driver-covered sleep remain pending
-on native76. Runtime bridge
+The first normal dock power-off failed removal: the USB4 router and its
+PCIe tunnel disappeared, but all ten dock PCI functions stayed registered.
+The downstream hotplug IRQ count did not advance from its insertion count
+of two. This does not establish whether an MSI was generated or where it
+was lost. The DART fault IRQ separately reached 100,000 deliveries and was
+disabled as unhandled; xHCI and Ethernet later reported the lost hardware.
+The power controller's confirmation timed out, with OFF confirmed by a later
+status query. The two paired plug routes now use Wi-Fi during dock changes.
+
+After preserving that failure, one observed standard PCI-core removal of
+only the powered-off dock child subtree cleaned up its ten stale functions.
+The original seven bridges and HDR remained intact, with zero recorder loss
+and normal camera restoration. This was diagnostic cleanup, not a repair to
+normal hot-unplug. The disabled DART IRQ was not re-enabled. Reinsertion and
+connected driver-covered sleep are held until that host health is restored.
+
+Source review identifies a distinct DART description error. The 16 KiB
+mapping excludes the SID exception bitmap and disables the existing extended
+handler. That bitmap needs at least 16 KiB plus 32 bytes for 256 SIDs. The
+recorded 128 KiB hardware aperture fits before the next declared resource;
+earlier Linux trials using it handled those exceptions without the interrupt
+storm, while PCI devices still remained stale. These are separate failures.
+Those historical trials subsequently passed normal removal and reinsertion
+using standard one-second PCIe hotplug polling. Native77 is being prepared
+with corrected DART apertures and that existing polling option as a bounded
+functional comparison. Native IRQ delivery remains unresolved.
+
+Runtime bridge
 idling is intentionally disabled as an interim policy, with an idle-power
 cost. Other physical ports, upstream-dock display routing and Dell coverage
 are also pending. No claim of production readiness or universal display
