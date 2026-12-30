@@ -83,5 +83,15 @@ expected assertions. All direct libdrm imports are simulated or trapped,
 with host DRM, sysfs and session access blocked. The installed compositor
 is unchanged; full compositor/kernel integration remains untested.
 
-Next: run the actual PCI-core allocation fixtures, build the integrated
-kernel, and prepare the next boot for the owner's return. No PR is open.
+The connected-host native75 RTC baseline also completed: about21.3seconds
+elapsed,18.9actually suspended; both first wake modesets succeeded and
+the accepted HBR3 idle budget was retained without physical-clock setup.
+Full camera review shows wallpaper and LG OSD by about2.1seconds into
+the post-wake clip. The initial midpoint-frame black reading was too early;
+no recovery action was taken. A later passive capture also shows video.
+The newly discovered dock hierarchy causes a prepared-parent warning and
+PCI retraining during resume; its consequences remain separate coverage.
+
+The integrated76 kernel and all seven actual PCI-core allocation fixture
+cases now pass. Physical Apple/OWC validation awaits the next coordinated
+boot and normal owner sign-in. The running system remains75.

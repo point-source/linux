@@ -1,6 +1,7 @@
 # Gravity USB4 DisplayPort compatibility roadmap
 
-The current tested private kernel is75. Direct LG on the tested T6041
+The current tested private kernel is75. Candidate76 is built and awaits
+physical boot validation. Direct LG on the tested T6041
 front-left port has working native EDID, HBR3x4,72Hz RGB10 SDR and normal
 72Hz PQ HDR selection, reconnect and retained-link sleep recovery. The
 interrupted-modeset source-loss fix was exercised on73 and is retained.
@@ -29,9 +30,9 @@ One normal external-host PCI rescan separately proves the dock transport
 and exposes MMIO allocation failures. Ten new functions are involved,
 not eleven: six bridges and four endpoints.
 
-The next kernel candidate combines independently reviewed runtime-only
-policy and generic dedicated-host aperture allocation. It remains unbuilt
-until source review and actual PCI-core fixtures complete. The next reboot
+Candidate76 combines independently reviewed runtime-only
+policy and generic dedicated-host aperture allocation. It is built and checked; source review and seven actual PCI-core allocation
+fixture cases pass. The next reboot
 awaits the owner's return; no physical rewiring is required for that phase.
 Upstream-dock display routing, other ports and other displays still need
 separate hardware coverage.
@@ -44,7 +45,8 @@ coverage, not repeated long idle stability runs.
 The userspace proposal is unapplied and uninstalled. Full native-backend
 compilation, 21 isolated actual-code tests, sanitizer runs and regression
 controls pass; this does not exercise the complete compositor and kernel.
-The installed desktop remains unchanged. The earlier clock fixture passed
+The installed desktop remains unchanged. A connected-host75 RTC wake also passed with full camera recovery after
+a short acquisition delay. The earlier clock fixture passed
 45 ARM64 KUnit cases with a failing pre-fix control and is still separate
 from the native image. Preserve macOS guards and all consumed receipts.
 No PR until the owner confirms.
