@@ -1578,7 +1578,10 @@ static int apple_pcie_probe(struct platform_device *pdev)
 	pcie->dev = dev;
 	pcie->hw = hw;
 	pcie->axi = axi;
+	bridge->reserve_hotplug_resources = hw->tunneled;
 	if (hw->tunneled) {
+		/* Keep runtime events working until native tunnel wake is validated. */
+		bridge->no_bridge_runtime_pm = true;
 		ret = of_property_read_u32(dev->of_node, "apple,msi-vector-base",
 					   &pcie->msi_vector_base);
 		if (ret)

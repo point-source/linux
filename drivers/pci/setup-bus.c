@@ -2098,6 +2098,78 @@ static void pci_bridge_distribute_available_resources(struct pci_dev *bridge,
 					       add_list, available);
 }
 
+/*
+ * A dedicated hotplug Root Port can retain the host apertures for devices
+ * which arrive later.  Do not resize an assigned window or take space from
+ * another Root Port.  The normal PCI allocator still checks address width,
+ * alignment and conflicting resource claims; unsuccessful requests fall back
+ * to the original bridge sizing.
+ */
+static bool pci_reserve_hotplug_bridge_resources(struct pci_dev *bridge,
+						 struct list_head *add_list)
+{
+	struct pci_bus *bus = bridge->bus;
+	struct pci_host_bridge *host = pci_find_host_bridge(bus);
+	bool reserved = false;
+	int i;
+
+	if (!host->reserve_hotplug_resources || !pci_is_root_bus(bus) ||
+	    !bridge->is_hotplug_bridge || !bridge->subordinate ||
+	    !list_is_singular(&bus->devices))
+		return false;
+
+	/* The Root Port's own BARs and ROM must be allocated first. */
+	for (i = 0; i < PCI_BRIDGE_RESOURCES; i++) {
+		struct resource *res = pci_resource_n(bridge, i);
+
+		if ((res->flags & IORESOURCE_MEM) && resource_size(res) &&
+		    !resource_assigned(res))
+			return false;
+	}
+
+	for (i = PCI_BRIDGE_MEM_WINDOW; i <= PCI_BRIDGE_PREF_MEM_WINDOW; i++) {
+		struct resource *res = pci_resource_n(bridge, i);
+		struct resource original = *res;
+		struct resource *parent;
+		resource_size_t align, granularity;
+
+		if (!(res->flags & IORESOURCE_MEM) || resource_assigned(res) ||
+		    res->child || (res->flags & IORESOURCE_PCI_FIXED))
+			continue;
+
+		align = pci_resource_alignment(bridge, res);
+		granularity = pci_min_window_alignment(bridge->subordinate, res->flags);
+		if (!align || !granularity)
+			continue;
+
+		pci_bus_for_each_resource(bus, parent) {
+			resource_size_t size;
+
+			if (!parent || (parent->flags &
+					(IORESOURCE_UNSET | IORESOURCE_DISABLED)))
+				continue;
+			if ((res->flags ^ parent->flags) & PCI_RES_TYPE_MASK)
+				continue;
+
+			size = ALIGN_DOWN(resource_size(parent), granularity);
+			if (size <= resource_size(&original))
+				continue;
+
+			resource_set_range(res, align, size);
+			res->flags &= ~IORESOURCE_DISABLED;
+			if (!pci_assign_resource(bridge, i)) {
+				if (add_list)
+					pci_dev_res_remove_from_list(add_list, res);
+				reserved = true;
+				break;
+			}
+			*res = original;
+		}
+	}
+
+	return reserved;
+}
+
 static bool pci_bridge_resources_not_assigned(struct pci_dev *dev)
 {
 	const struct resource *r;
@@ -2126,6 +2198,15 @@ pci_root_bus_distribute_available_resources(struct pci_bus *bus,
 					    struct list_head *add_list)
 {
 	struct pci_dev *dev, *bridge = bus->self;
+
+	if (pci_is_root_bus(bus) && list_is_singular(&bus->devices)) {
+		dev = list_first_entry(&bus->devices, struct pci_dev, bus_list);
+		if (pci_is_bridge(dev) &&
+		    pci_reserve_hotplug_bridge_resources(dev, add_list)) {
+			pci_bridge_distribute_available_resources(dev, add_list);
+			return;
+		}
+	}
 
 	for_each_pci_bridge(dev, bus) {
 		struct pci_bus *b;
@@ -2275,6 +2356,7 @@ void pci_assign_unassigned_bridge_resources(struct pci_dev *bridge)
 		 * hotplug bridges below. This makes it possible to extend
 		 * the hierarchy later without running out of resources.
 		 */
+		pci_reserve_hotplug_bridge_resources(bridge, &add_list);
 		pci_bridge_distribute_available_resources(bridge, &add_list);
 
 		__pci_bridge_assign_resources(bridge, &add_list, &fail_head);

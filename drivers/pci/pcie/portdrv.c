@@ -632,12 +632,24 @@ static int __init pcie_port_setup(char *str)
 }
 __setup("pcie_ports=", pcie_port_setup);
 
+/*
+ * Keep this predicate constant from probe through removal so runtime PM
+ * references acquired by the port driver are always balanced.
+ */
+static bool pcie_port_runtime_pm_allowed(struct pci_dev *dev)
+{
+	struct pci_host_bridge *host = pci_find_host_bridge(dev->bus);
+
+	return !host->no_bridge_runtime_pm && pci_bridge_d3_possible(dev);
+}
+
 /* global data */
 
 #ifdef CONFIG_PM
 static int pcie_port_runtime_suspend(struct device *dev)
 {
-	if (!to_pci_dev(dev)->bridge_d3)
+	if (!to_pci_dev(dev)->bridge_d3 ||
+	    !pcie_port_runtime_pm_allowed(to_pci_dev(dev)))
 		return -EBUSY;
 
 	return pcie_port_device_runtime_suspend(dev);
@@ -650,7 +662,8 @@ static int pcie_port_runtime_idle(struct device *dev)
 	 * should be good to go to D3.  Everything else, including moving
 	 * the port to D3, is handled by the PCI core.
 	 */
-	return to_pci_dev(dev)->bridge_d3 ? 0 : -EBUSY;
+	return to_pci_dev(dev)->bridge_d3 &&
+	       pcie_port_runtime_pm_allowed(to_pci_dev(dev)) ? 0 : -EBUSY;
 }
 
 static const struct dev_pm_ops pcie_portdrv_pm_ops = {
@@ -707,7 +720,7 @@ static int pcie_portdrv_probe(struct pci_dev *dev,
 	dev_pm_set_driver_flags(&dev->dev, DPM_FLAG_NO_DIRECT_COMPLETE |
 					   DPM_FLAG_SMART_SUSPEND);
 
-	if (pci_bridge_d3_possible(dev)) {
+	if (pcie_port_runtime_pm_allowed(dev)) {
 		/*
 		 * Keep the port resumed 100ms to make sure things like
 		 * config space accesses from userspace (lspci) will not
@@ -725,7 +738,7 @@ static int pcie_portdrv_probe(struct pci_dev *dev,
 
 static void pcie_portdrv_remove(struct pci_dev *dev)
 {
-	if (pci_bridge_d3_possible(dev)) {
+	if (pcie_port_runtime_pm_allowed(dev)) {
 		pm_runtime_forbid(&dev->dev);
 		pm_runtime_get_noresume(&dev->dev);
 		pm_runtime_dont_use_autosuspend(&dev->dev);
@@ -738,7 +751,7 @@ static void pcie_portdrv_remove(struct pci_dev *dev)
 
 static void pcie_portdrv_shutdown(struct pci_dev *dev)
 {
-	if (pci_bridge_d3_possible(dev)) {
+	if (pcie_port_runtime_pm_allowed(dev)) {
 		pm_runtime_forbid(&dev->dev);
 		pm_runtime_get_noresume(&dev->dev);
 		pm_runtime_dont_use_autosuspend(&dev->dev);
