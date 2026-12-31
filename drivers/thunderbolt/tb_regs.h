@@ -245,7 +245,9 @@ enum usb4_switch_op {
 #define TMU_RTR_CS_0				0x00
 #define TMU_RTR_CS_0_FREQ_WIND_MASK		GENMASK(26, 16)
 #define TMU_RTR_CS_0_TD				BIT(27)
+#define TMU_RTR_CS_0_TSNS				BIT(29)
 #define TMU_RTR_CS_0_UCAP			BIT(30)
+#define TMU_RTR_CS_0_IDE				BIT(31)
 #define TMU_RTR_CS_1				0x01
 #define TMU_RTR_CS_1_LOCAL_TIME_NS_MASK		GENMASK(31, 16)
 #define TMU_RTR_CS_1_LOCAL_TIME_NS_SHIFT	16
@@ -324,6 +326,8 @@ struct tb_regs_port_header {
 /* TMU adapter registers */
 #define TMU_ADP_CS_3				0x03
 #define TMU_ADP_CS_3_UDM			BIT(29)
+#define TMU_ADP_CS_3_IDTR			BIT(30)
+#define TMU_ADP_CS_3_IDTI			BIT(31)
 #define TMU_ADP_CS_6				0x06
 #define TMU_ADP_CS_6_DTS			BIT(1)
 #define TMU_ADP_CS_8				0x08

@@ -38,6 +38,23 @@ static const struct {
 	},
 };
 
+/* Record uncertainty before the attempted write, including a failed write. */
+static int tb_switch_tmu_write(struct tb_switch *sw, const void *buffer,
+			       enum tb_cfg_space space, u32 offset, u32 length)
+{
+	if (sw->tmu.update_mutated)
+		*sw->tmu.update_mutated = true;
+	return tb_sw_write(sw, buffer, space, offset, length);
+}
+
+static int tb_port_tmu_write_raw(struct tb_port *port, const void *buffer,
+				 enum tb_cfg_space space, u32 offset, u32 length)
+{
+	if (port->sw->tmu.update_mutated)
+		*port->sw->tmu.update_mutated = true;
+	return tb_port_write(port, buffer, space, offset, length);
+}
+
 static const char *tmu_mode_name(enum tb_switch_tmu_mode mode)
 {
 	switch (mode) {
@@ -78,8 +95,8 @@ static int tb_switch_set_tmu_mode_params(struct tb_switch *sw,
 	val &= ~TMU_RTR_CS_0_FREQ_WIND_MASK;
 	val |= FIELD_PREP(TMU_RTR_CS_0_FREQ_WIND_MASK, freq);
 
-	ret = tb_sw_write(sw, &val, TB_CFG_SWITCH,
-			  sw->tmu.cap + TMU_RTR_CS_0, 1);
+	ret = tb_switch_tmu_write(sw, &val, TB_CFG_SWITCH,
+				  sw->tmu.cap + TMU_RTR_CS_0, 1);
 	if (ret)
 		return ret;
 
@@ -97,8 +114,8 @@ static int tb_switch_set_tmu_mode_params(struct tb_switch *sw,
 		FIELD_PREP(TMU_RTR_CS_15_OFFSET_AVG_MASK, avg) |
 		FIELD_PREP(TMU_RTR_CS_15_ERROR_AVG_MASK, avg);
 
-	ret = tb_sw_write(sw, &val, TB_CFG_SWITCH,
-			 sw->tmu.cap + TMU_RTR_CS_15, 1);
+	ret = tb_switch_tmu_write(sw, &val, TB_CFG_SWITCH,
+				  sw->tmu.cap + TMU_RTR_CS_15, 1);
 	if (ret)
 		return ret;
 
@@ -113,8 +130,8 @@ static int tb_switch_set_tmu_mode_params(struct tb_switch *sw,
 		val &= ~TMU_RTR_CS_18_DELTA_AVG_CONST_MASK;
 		val |= FIELD_PREP(TMU_RTR_CS_18_DELTA_AVG_CONST_MASK, delta_avg);
 
-		ret = tb_sw_write(sw, &val, TB_CFG_SWITCH,
-				  sw->tmu.cap + TMU_RTR_CS_18, 1);
+		ret = tb_switch_tmu_write(sw, &val, TB_CFG_SWITCH,
+					  sw->tmu.cap + TMU_RTR_CS_18, 1);
 	}
 
 	return ret;
@@ -160,8 +177,8 @@ static int tb_switch_tmu_rate_write(struct tb_switch *sw, int rate)
 	val &= ~TMU_RTR_CS_3_TS_PACKET_INTERVAL_MASK;
 	val |= rate << TMU_RTR_CS_3_TS_PACKET_INTERVAL_SHIFT;
 
-	return tb_sw_write(sw, &val, TB_CFG_SWITCH,
-			   sw->tmu.cap + TMU_RTR_CS_3, 1);
+	return tb_switch_tmu_write(sw, &val, TB_CFG_SWITCH,
+				   sw->tmu.cap + TMU_RTR_CS_3, 1);
 }
 
 static int tb_port_tmu_write(struct tb_port *port, u8 offset, u32 mask,
@@ -177,8 +194,8 @@ static int tb_port_tmu_write(struct tb_port *port, u8 offset, u32 mask,
 	data &= ~mask;
 	data |= value;
 
-	return tb_port_write(port, &data, TB_CFG_PORT,
-			     port->cap_tmu + offset, 1);
+	return tb_port_tmu_write_raw(port, &data, TB_CFG_PORT,
+				     port->cap_tmu + offset, 1);
 }
 
 static int tb_port_tmu_set_unidirectional(struct tb_port *port,
@@ -248,8 +265,8 @@ static int tb_port_tmu_enhanced_enable(struct tb_port *port, bool enable)
 	else
 		val &= ~TMU_ADP_CS_8_EUDM;
 
-	return tb_port_write(port, &val, TB_CFG_PORT,
-			     port->cap_tmu + TMU_ADP_CS_8, 1);
+	return tb_port_tmu_write_raw(port, &val, TB_CFG_PORT,
+				     port->cap_tmu + TMU_ADP_CS_8, 1);
 }
 
 static int tb_port_set_tmu_mode_params(struct tb_port *port,
@@ -273,8 +290,8 @@ static int tb_port_set_tmu_mode_params(struct tb_port *port,
 	val |= FIELD_PREP(TMU_ADP_CS_8_REPL_TIMEOUT_MASK, repl_timeout);
 	val |= FIELD_PREP(TMU_ADP_CS_8_REPL_THRESHOLD_MASK, repl_threshold);
 
-	ret = tb_port_write(port, &val, TB_CFG_PORT,
-			    port->cap_tmu + TMU_ADP_CS_8, 1);
+	ret = tb_port_tmu_write_raw(port, &val, TB_CFG_PORT,
+				    port->cap_tmu + TMU_ADP_CS_8, 1);
 	if (ret)
 		return ret;
 
@@ -288,8 +305,8 @@ static int tb_port_set_tmu_mode_params(struct tb_port *port,
 	val |= FIELD_PREP(TMU_ADP_CS_9_REPL_N_MASK, repl_n);
 	val |= FIELD_PREP(TMU_ADP_CS_9_DIRSWITCH_N_MASK, dirswitch_n);
 
-	return tb_port_write(port, &val, TB_CFG_PORT,
-			     port->cap_tmu + TMU_ADP_CS_9, 1);
+	return tb_port_tmu_write_raw(port, &val, TB_CFG_PORT,
+				     port->cap_tmu + TMU_ADP_CS_9, 1);
 }
 
 /* Can be called to non-v2 lane adapters too */
@@ -309,8 +326,8 @@ static int tb_port_tmu_rate_write(struct tb_port *port, int rate)
 	val &= ~TMU_ADP_CS_9_ADP_TS_INTERVAL_MASK;
 	val |= FIELD_PREP(TMU_ADP_CS_9_ADP_TS_INTERVAL_MASK, rate);
 
-	return tb_port_write(port, &val, TB_CFG_PORT,
-			     port->cap_tmu + TMU_ADP_CS_9, 1);
+	return tb_port_tmu_write_raw(port, &val, TB_CFG_PORT,
+				     port->cap_tmu + TMU_ADP_CS_9, 1);
 }
 
 static int tb_port_tmu_time_sync(struct tb_port *port, bool time_sync)
@@ -330,7 +347,7 @@ static int tb_port_tmu_time_sync_enable(struct tb_port *port)
 	return tb_port_tmu_time_sync(port, false);
 }
 
-static int tb_switch_tmu_set_time_disruption(struct tb_switch *sw, bool set)
+static int __tb_switch_tmu_set_time_disruption(struct tb_switch *sw, bool set)
 {
 	u32 val, offset, bit;
 	int ret;
@@ -352,7 +369,188 @@ static int tb_switch_tmu_set_time_disruption(struct tb_switch *sw, bool set)
 	else
 		val &= ~bit;
 
-	return tb_sw_write(sw, &val, TB_CFG_SWITCH, offset, 1);
+	return tb_switch_tmu_write(sw, &val, TB_CFG_SWITCH, offset, 1);
+}
+
+static int tb_switch_tmu_set_time_disruption(struct tb_switch *sw, bool set)
+{
+	/* An inner enable or time posting must not release the CM's hold. */
+	if (!set && sw->tmu.disruption_held)
+		return 0;
+	return __tb_switch_tmu_set_time_disruption(sw, set);
+}
+
+static int tb_switch_tmu_read_status(struct tb_switch *sw, u32 *val)
+{
+	int ret;
+
+	lockdep_assert_held(&sw->tb->lock);
+	if (!tb_switch_is_usb4(sw) || !sw->tmu.cap)
+		return -EOPNOTSUPP;
+	ret = tb_sw_read(sw, val, TB_CFG_SWITCH,
+			 sw->tmu.cap + TMU_RTR_CS_0, 1);
+	if (ret)
+		return ret;
+	if (*val & TMU_RTR_CS_0_IDE)
+		return -EOPNOTSUPP;
+	/* Do not adopt and subsequently clear unexplained disruption. */
+	return *val & TMU_RTR_CS_0_TD ? -EBUSY : 0;
+}
+
+static int tb_switch_tmu_update_check(struct tb_switch *sw, u32 *val)
+{
+	int ret;
+
+	lockdep_assert_held(&sw->tb->lock);
+	if (sw->tmu.disruption_held)
+		return -EBUSY;
+	ret = tb_switch_tmu_read_status(sw, val);
+	if (ret)
+		return ret;
+	return *val & TMU_RTR_CS_0_TSNS ? -EOPNOTSUPP : 0;
+}
+
+/*
+ * Return 1 only for an unsupported peer with its parent's timing disabled.
+ * The caller must first qualify the router as an off-path peripheral leaf.
+ */
+int tb_switch_tmu_check_nonparticipant(struct tb_switch *sw)
+{
+	struct tb_port *down;
+	u32 val;
+	int ret;
+
+	if (!tb_route(sw))
+		return -EOPNOTSUPP;
+	ret = tb_switch_tmu_read_status(sw, &val);
+	if (ret)
+		return ret;
+	if (!(val & TMU_RTR_CS_0_TSNS))
+		return 0;
+	down = tb_switch_downstream_port(sw);
+	if (!down || !down->cap_tmu)
+		return -EOPNOTSUPP;
+	if (down->xdomain || down->remote != tb_upstream_port(sw) ||
+	    tb_upstream_port(sw)->remote != down)
+		return -ENOTCONN;
+	ret = tb_port_tmu_check_intra_domain(tb_upstream_port(sw));
+	if (ret)
+		return ret;
+	ret = tb_port_tmu_check_intra_domain(down);
+	if (ret)
+		return ret;
+	ret = tb_port_read(down, &val, TB_CFG_PORT,
+			   down->cap_tmu + TMU_ADP_CS_6, 1);
+	if (ret)
+		return ret;
+	/* USB4 chapter 7: do not enable the DFP connected to a TSNS router. */
+	return val & TMU_ADP_CS_6_DTS ? 1 : -EIO;
+}
+
+int tb_port_tmu_check_intra_domain(struct tb_port *port)
+{
+	u32 val;
+	int ret;
+
+	lockdep_assert_held(&port->sw->tb->lock);
+	if (!tb_switch_is_usb4(port->sw) || !port->cap_tmu)
+		return -EOPNOTSUPP;
+	ret = tb_port_read(port, &val, TB_CFG_PORT,
+			   port->cap_tmu + TMU_ADP_CS_3, 1);
+	if (ret)
+		return ret;
+	/* USB4 Table 8-11: IDE=0 does not exclude an IDTR time source. */
+	return val & (TMU_ADP_CS_3_IDTR | TMU_ADP_CS_3_IDTI) ? -EOPNOTSUPP : 0;
+}
+
+int tb_switch_tmu_check_update(struct tb_switch *sw)
+{
+	u32 val;
+
+	return tb_switch_tmu_update_check(sw, &val);
+}
+
+/**
+ * tb_switch_tmu_begin_update() - Hold disruption for an intra-domain update
+ * @sw: USB4 router participating in the update
+ *
+ * The caller holds the domain lock and a runtime reference. Ownership begins
+ * immediately before the write; a failed inspection leaves no new hold.
+ */
+int tb_switch_tmu_begin_update(struct tb_switch *sw)
+{
+	u32 val;
+	int ret;
+
+	ret = tb_switch_tmu_update_check(sw, &val);
+	if (ret)
+		return ret;
+	sw->tmu.disruption_held = true;
+	val |= TMU_RTR_CS_0_TD;
+	return tb_switch_tmu_write(sw, &val, TB_CFG_SWITCH,
+				   sw->tmu.cap + TMU_RTR_CS_0, 1);
+}
+
+int tb_switch_tmu_complete_update(struct tb_switch *sw)
+{
+	int ret;
+
+	lockdep_assert_held(&sw->tb->lock);
+	if (!sw->tmu.disruption_held)
+		return -EINVAL;
+	ret = __tb_switch_tmu_set_time_disruption(sw, false);
+	if (!ret)
+		sw->tmu.disruption_held = false;
+	return ret;
+}
+
+int tb_switch_tmu_quiesce_held(struct tb_switch *sw)
+{
+	struct tb_port *down, *up;
+	int ret;
+
+	lockdep_assert_held(&sw->tb->lock);
+	if (!tb_route(sw))
+		return -EINVAL;
+	down = tb_switch_downstream_port(sw);
+	up = tb_upstream_port(sw);
+	if (!sw->tmu.disruption_held || !down ||
+	    !down->cap_tmu || !up->cap_tmu)
+		return -EINVAL;
+	ret = tb_port_tmu_time_sync_disable(up);
+	if (ret)
+		return ret;
+	return tb_port_tmu_time_sync_disable(down);
+}
+
+int tb_switch_tmu_restart_held(struct tb_switch *sw)
+{
+	struct tb_port *down, *up;
+	int ret;
+
+	lockdep_assert_held(&sw->tb->lock);
+	if (!tb_route(sw))
+		return -EINVAL;
+	down = tb_switch_downstream_port(sw);
+	up = tb_upstream_port(sw);
+	if (!sw->tmu.disruption_held || !down ||
+	    !down->cap_tmu || !up->cap_tmu)
+		return -EINVAL;
+	/* Changed ordinary modes already restart both ends in enable(). */
+	if (!tb_switch_tmu_is_enabled(sw))
+		return tb_switch_tmu_enable(sw);
+
+	/* Restart unchanged links too: the mode cache does not describe DTS. */
+	if (sw->tmu.mode == TB_SWITCH_TMU_MODE_HIFI_BI) {
+		ret = tb_port_tmu_time_sync_enable(down);
+		if (ret)
+			return ret;
+		return tb_port_tmu_time_sync_enable(up);
+	}
+	ret = tb_port_tmu_time_sync_enable(up);
+	if (ret)
+		return ret;
+	return tb_port_tmu_time_sync_enable(down);
 }
 
 static int tmu_mode_init(struct tb_switch *sw)
@@ -421,12 +619,35 @@ int tb_switch_tmu_init(struct tb_switch *sw)
 	if (ret > 0)
 		sw->tmu.cap = ret;
 
+	if (tb_switch_is_usb4(sw)) {
+		u32 val;
+
+		if (ret <= 0)
+			return ret ?: -ENODEV;
+
+		ret = tb_sw_read(sw, &val, TB_CFG_SWITCH,
+				 sw->tmu.cap + TMU_RTR_CS_0, 1);
+		if (ret)
+			return ret;
+
+		/* Only replace a prior capability result after a checked read. */
+		sw->tmu.unsupported = val & TMU_RTR_CS_0_TSNS;
+	}
+
 	tb_switch_for_each_port(sw, port) {
 		int cap;
 
 		cap = tb_port_find_cap(port, TB_PORT_CAP_TIME1);
 		if (cap > 0)
 			port->cap_tmu = cap;
+	}
+
+	if (sw->tmu.unsupported) {
+		/* Non-TSP peripherals may have read-only default TMU registers. */
+		sw->tmu.has_ucap = false;
+		sw->tmu.mode = TB_SWITCH_TMU_MODE_OFF;
+		sw->tmu.mode_request = TB_SWITCH_TMU_MODE_OFF;
+		return 0;
 	}
 
 	ret = tmu_mode_init(sw);
@@ -453,6 +674,9 @@ int tb_switch_tmu_post_time(struct tb_switch *sw)
 	u64 hi, mid, lo, local_time, post_time;
 	int i, ret, err, retries = 100;
 	u32 gm_local_time[3];
+
+	if (sw->tmu.unsupported)
+		return -EOPNOTSUPP;
 
 	if (!tb_route(sw))
 		return 0;
@@ -494,8 +718,8 @@ int tb_switch_tmu_post_time(struct tb_switch *sw)
 	 * Write the Grandmaster time to the Post Local Time registers
 	 * of the new switch.
 	 */
-	ret = tb_sw_write(sw, &local_time, TB_CFG_SWITCH,
-			  post_local_time_offset, 2);
+	ret = tb_switch_tmu_write(sw, &local_time, TB_CFG_SWITCH,
+				  post_local_time_offset, 2);
 	if (ret)
 		goto out;
 
@@ -509,12 +733,12 @@ int tb_switch_tmu_post_time(struct tb_switch *sw)
 	 */
 	post_time = 0xffffffff00000001ULL;
 
-	ret = tb_sw_write(sw, &post_time, TB_CFG_SWITCH, post_time_offset, 2);
+	ret = tb_switch_tmu_write(sw, &post_time, TB_CFG_SWITCH, post_time_offset, 2);
 	if (ret)
 		goto out;
 
-	ret = tb_sw_write(sw, &post_time_high, TB_CFG_SWITCH,
-			  post_time_high_offset, 1);
+	ret = tb_switch_tmu_write(sw, &post_time_high, TB_CFG_SWITCH,
+				  post_time_high_offset, 1);
 	if (ret)
 		goto out;
 
@@ -559,12 +783,38 @@ static int disable_enhanced(struct tb_port *up, struct tb_port *down)
  * tb_switch_tmu_disable() - Disable TMU of a switch
  * @sw: Switch whose TMU to disable
  *
- * Turns off TMU of @sw if it is enabled. If not enabled does nothing.
+ * Turns off TMU of @sw if it is enabled. For a non-TSP peripheral, only
+ * disables time synchronization on the connected parent downstream port.
  *
  * Return: %0 on success, negative errno otherwise.
  */
 int tb_switch_tmu_disable(struct tb_switch *sw)
 {
+	if (sw->tmu.unsupported) {
+		struct tb_switch *parent;
+		struct tb_port *down;
+
+		if (!tb_route(sw))
+			return -EOPNOTSUPP;
+		if (!sw->dev.parent)
+			return -ENODEV;
+		parent = tb_switch_parent(sw);
+		if (!parent)
+			return -ENODEV;
+		if (!tb_switch_is_usb4(parent))
+			return -EOPNOTSUPP;
+
+		down = tb_switch_downstream_port(sw);
+		if (!tb_port_is_null(down) || !down->cap_usb4 ||
+		    tb_is_upstream_port(down))
+			return -EOPNOTSUPP;
+		if (!down->cap_tmu)
+			return -ENODEV;
+
+		/* USB4 section 7: never enable TMU toward a non-TSP peer. */
+		return tb_port_tmu_time_sync_disable(down);
+	}
+
 	/* Already disabled? */
 	if (sw->tmu.mode == TB_SWITCH_TMU_MODE_OFF)
 		return 0;
@@ -720,10 +970,14 @@ out:
  */
 int tb_switch_tmu_start_bi(struct tb_switch *sw)
 {
-	struct tb_port *down = tb_switch_downstream_port(sw);
-	struct tb_port *up = tb_upstream_port(sw);
+	struct tb_port *down, *up;
 	int ret, err;
 
+	if (sw->tmu.unsupported)
+		return -EOPNOTSUPP;
+
+	down = tb_switch_downstream_port(sw);
+	up = tb_upstream_port(sw);
 	if (!down->cap_tmu || !up->cap_tmu || !sw->tmu.cap ||
 	    !sw->tb->root_switch->tmu.cap)
 		return -ENODEV;
@@ -775,8 +1029,8 @@ static int tb_switch_tmu_disable_objections(struct tb_switch *sw)
 
 	val &= ~TB_TIME_VSEC_3_CS_9_TMU_OBJ_MASK;
 
-	ret = tb_sw_write(sw, &val, TB_CFG_SWITCH,
-			  sw->cap_vsec_tmu + TB_TIME_VSEC_3_CS_9, 1);
+	ret = tb_switch_tmu_write(sw, &val, TB_CFG_SWITCH,
+				  sw->cap_vsec_tmu + TB_TIME_VSEC_3_CS_9, 1);
 	if (ret)
 		return ret;
 
@@ -1014,6 +1268,9 @@ int tb_switch_tmu_enable(struct tb_switch *sw)
 
 	KUNIT_STATIC_STUB_REDIRECT(tb_switch_tmu_enable, sw);
 
+	if (sw->tmu.unsupported)
+		return -EOPNOTSUPP;
+
 	if (tb_switch_tmu_is_enabled(sw))
 		return 0;
 
@@ -1097,6 +1354,9 @@ int tb_switch_tmu_enable(struct tb_switch *sw)
  */
 int tb_switch_tmu_configure(struct tb_switch *sw, enum tb_switch_tmu_mode mode)
 {
+	if (sw->tmu.unsupported && mode != TB_SWITCH_TMU_MODE_OFF)
+		return -EOPNOTSUPP;
+
 	switch (mode) {
 	case TB_SWITCH_TMU_MODE_OFF:
 		break;

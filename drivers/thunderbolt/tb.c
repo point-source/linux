@@ -10,10 +10,12 @@
 #include <kunit/test.h>
 #endif
 #include <kunit/static_stub.h>
+#include <kunit/visibility.h>
 #include <linux/export.h>
 #include <linux/slab.h>
 #include <linux/errno.h>
 #include <linux/delay.h>
+#include <linux/list_sort.h>
 #include <linux/pm_runtime.h>
 #include <linux/property.h>
 #include <linux/platform_data/x86/apple.h>
@@ -368,11 +370,263 @@ static int tb_increase_tmu_accuracy(struct tb *tb, bool *changed)
 				    tb_increase_switch_tmu_accuracy);
 }
 
-static int tb_prepare_dp_tmu(struct tb *tb)
+struct tb_dp_tmu_router {
+	struct list_head list;
+	struct tb_switch *sw;
+	enum tb_switch_tmu_mode mode;
+	enum tb_switch_tmu_mode saved_request;
+	unsigned int clx;
+	bool participant;
+};
+
+struct tb_dp_tmu_plan {
+	struct list_head routers;
+	struct tb_switch *required[2 * TB_PATH_MAX_HOPS];
+	unsigned int nr_required;
+	unsigned int nr_found;
+	bool changed;
+	bool incomplete;
+	bool usb4_incomplete;
+	bool path_incomplete;
+	bool compatibility;
+	bool tracking;
+	bool mutated;
+};
+
+static bool tb_dp_tmu_required(struct tb_dp_tmu_plan *plan, struct tb_switch *sw)
+{
+	unsigned int i;
+
+	for (i = 0; i < plan->nr_required; i++) {
+		if (plan->required[i] == sw)
+			return true;
+	}
+	return false;
+}
+
+static int tb_dp_tmu_require(struct tb *tb, struct tb_dp_tmu_plan *plan,
+			     struct tb_switch *sw)
+{
+	unsigned int depth = 0;
+
+	for (; sw && depth <= TB_SWITCH_MAX_DEPTH; sw = tb_switch_parent(sw), depth++) {
+		if (sw->tb != tb || sw->is_unplugged)
+			return -ENODEV;
+		if (!tb_dp_tmu_required(plan, sw)) {
+			if (plan->nr_required == ARRAY_SIZE(plan->required))
+				return -EINVAL;
+			plan->required[plan->nr_required++] = sw;
+		}
+		if (sw == tb->root_switch)
+			return 0;
+	}
+	return -EINVAL;
+}
+
+static int tb_dp_tmu_require_path(struct tb *tb, struct tb_dp_tmu_plan *plan,
+				  struct tb_port *in, struct tb_port *out)
+{
+	struct tb_port *port;
+	unsigned int n = 0;
+	int ret;
+
+	if (!in || !out || in->sw->tb != tb || out->sw->tb != tb)
+		return -EINVAL;
+	tb_for_each_port_on_path(in, out, port) {
+		if (++n > 2 * TB_PATH_MAX_HOPS)
+			return -EINVAL;
+		ret = tb_dp_tmu_require(tb, plan, port->sw);
+		if (ret)
+			return ret;
+		if (port == out)
+			return 0;
+	}
+	return -ENOTCONN;
+}
+
+static int tb_dp_tmu_has_child(struct device *dev, void *unused)
+{
+	struct tb_switch *sw = tb_to_switch(dev);
+
+	return sw && !sw->is_unplugged;
+}
+
+static int tb_dp_tmu_nonparticipant(struct tb_dp_tmu_plan *plan,
+				    struct tb_switch *sw)
+{
+	struct tb_port *port;
+
+	if (!tb_switch_is_usb4(sw) || !tb_route(sw) ||
+	    tb_dp_tmu_required(plan, sw) || sw->tmu.disruption_held ||
+	    sw->tmu.update_mutated || sw->tmu.mode != TB_SWITCH_TMU_MODE_OFF ||
+	    sw->tmu.mode_request != TB_SWITCH_TMU_MODE_OFF)
+		return 0;
+	if (device_for_each_child(&sw->dev, NULL, tb_dp_tmu_has_child))
+		return 0;
+	tb_switch_for_each_port(sw, port) {
+		if (port->xdomain)
+			return 0;
+		if (port->config.type == TB_TYPE_INACTIVE ||
+		    (tb_port_is_null(port) && tb_is_upstream_port(port)) ||
+		    tb_port_is_usb3_up(port))
+			continue;
+		/* Keep downstream, DP and unqualified PCIe/other adapters in scope. */
+		return 0;
+	}
+	return tb_switch_tmu_check_nonparticipant(sw);
+}
+
+static int tb_dp_tmu_collect(struct device *dev, void *data)
+{
+	struct tb_dp_tmu_plan *plan = data;
+	struct tb_switch *sw = tb_to_switch(dev);
+	struct tb_dp_tmu_router *router;
+	struct tb_port *port;
+	int ret;
+
+	if (!sw)
+		return 0;
+	if (sw->is_unplugged)
+		return tb_route(sw) ? 0 : -ENODEV;
+	router = kzalloc_obj(*router);
+	if (!router)
+		return -ENOMEM;
+	get_device(dev);
+	ret = tb_dp_pm_get(sw);
+	if (ret < 0) {
+		put_device(dev);
+		kfree(router);
+		return ret;
+	}
+	router->sw = sw;
+	router->clx = sw->clx;
+	router->mode = sw->tmu.mode_request;
+	router->saved_request = sw->tmu.mode_request;
+	list_add_tail(&router->list, &plan->routers);
+	if (tb_dp_tmu_required(plan, sw)) {
+		plan->nr_found++;
+		if (tb_switch_is_usb4(sw) && !sw->tmu.cap)
+			return -EOPNOTSUPP;
+	}
+	if (!tb_switch_is_usb4(sw))
+		plan->compatibility = true;
+	tb_switch_for_each_port(sw, port) {
+		if (port->xdomain)
+			plan->compatibility = true;
+	}
+	ret = tb_dp_tmu_nonparticipant(plan, sw);
+	if (ret < 0)
+		return ret;
+	router->participant = !ret;
+	if (!router->participant)
+		return 0;
+	if (sw->tmu.disruption_held || sw->tmu.update_mutated)
+		return -EBUSY;
+	if (tb_route(sw) && sw->tmu.cap && !tb_switch_tmu_is_enabled(sw)) {
+		plan->incomplete = true;
+		plan->usb4_incomplete |= tb_switch_is_usb4(sw);
+		plan->path_incomplete |= tb_dp_tmu_required(plan, sw);
+	}
+	if (tb_route(sw) && sw->tmu.mode == TB_SWITCH_TMU_MODE_LOWRES) {
+		/* Select policy before temporarily inhibiting CLx. */
+		router->mode = router->clx & TB_CL1 ?
+			TB_SWITCH_TMU_MODE_HIFI_UNI : TB_SWITCH_TMU_MODE_HIFI_BI;
+		plan->changed = true;
+	}
+	return device_for_each_child(dev, plan, tb_dp_tmu_collect);
+}
+
+static int tb_dp_tmu_validate(struct tb_dp_tmu_plan *plan)
+{
+	struct tb_dp_tmu_router *router;
+
+	list_for_each_entry(router, &plan->routers, list) {
+		struct tb_switch *sw = router->sw;
+		struct tb_port *port;
+		int ret;
+
+		if (!router->participant)
+			continue;
+		if (!tb_switch_is_usb4(sw)) {
+			tb_switch_for_each_port(sw, port) {
+				if (port->xdomain)
+					return -EOPNOTSUPP;
+			}
+			continue;
+		}
+		if (!sw->tmu.cap)
+			return -EOPNOTSUPP;
+		ret = tb_switch_tmu_check_update(sw);
+		if (ret)
+			return ret;
+		tb_switch_for_each_port(sw, port) {
+			if (!tb_port_is_null(port) && !port->xdomain)
+				continue;
+			ret = tb_port_tmu_check_intra_domain(port);
+			if (ret)
+				return ret;
+		}
+		if (tb_route(sw) && usb4_switch_version(sw) > 1 &&
+		    usb4_switch_version(tb_switch_parent(sw)) > 1 &&
+		    router->mode != TB_SWITCH_TMU_MODE_MEDRES_ENHANCED_UNI)
+			return -EOPNOTSUPP;
+	}
+
+	/* USB4 adapter prerequisites still apply in a mixed legacy tree. */
+	list_for_each_entry(router, &plan->routers, list) {
+		struct tb_switch *sw = router->sw;
+		struct tb_port *port;
+
+		if (!router->participant || !tb_route(sw) || !tb_switch_is_usb4(sw))
+			continue;
+		port = tb_switch_downstream_port(sw);
+		if (!port || !port->cap_tmu || !tb_upstream_port(sw)->cap_tmu)
+			return -EOPNOTSUPP;
+	}
+	return 0;
+}
+
+static int tb_dp_tmu_depth_cmp(void *priv, const struct list_head *a,
+			       const struct list_head *b)
+{
+	const struct tb_dp_tmu_router *ra = list_entry(a, typeof(*ra), list);
+	const struct tb_dp_tmu_router *rb = list_entry(b, typeof(*rb), list);
+	int da = tb_switch_depth(ra->sw);
+	int db = tb_switch_depth(rb->sw);
+
+	return da - db;
+}
+
+static int tb_dp_tmu_compatibility(struct tb *tb, struct tb_dp_tmu_plan *plan,
+				   bool *changed)
+{
+	struct tb_dp_tmu_router *router;
+	int ret;
+
+	list_for_each_entry(router, &plan->routers, list) {
+		if (!router->participant || !tb_route(router->sw) ||
+		    tb_switch_parent(router->sw) != tb->root_switch)
+			continue;
+		ret = tb_increase_switch_tmu_accuracy(&router->sw->dev, changed);
+		if (ret)
+			return ret;
+	}
+	return 0;
+}
+
+VISIBLE_IF_KUNIT void tb_dp_tmu_wait(struct tb *tb)
+{
+	KUNIT_STATIC_STUB_REDIRECT(tb_dp_tmu_wait, tb);
+	/* CM Guide 7.4.3.4: active handshakes settle before TD release. */
+	msleep(50);
+}
+
+static int tb_prepare_dp_tmu(struct tb *tb, struct tb_port *in, struct tb_port *out)
 {
 	struct tb_cm *tcm = tb_priv(tb);
+	struct tb_dp_tmu_plan plan = { .routers = LIST_HEAD_INIT(plan.routers) };
+	struct tb_dp_tmu_router *router, *next;
 	struct tb_tunnel *existing;
-	bool changed = false;
 	int ret;
 
 	lockdep_assert_held(&tb->lock);
@@ -385,29 +639,133 @@ static int tb_prepare_dp_tmu(struct tb *tb)
 		if (tb_tunnel_is_dp(existing))
 			return 0;
 	}
-
-	ret = tb_increase_tmu_accuracy(tb, &changed);
-	if (ret) {
-		/*
-		 * An enable failure may restore a shared parent rate while another
-		 * child's cache still says HiFi. Do not accept a later cache-only
-		 * success. Reprobing the domain rebuilds this state from hardware.
-		 */
-		tcm->dp_tmu_failed = true;
-		tb_warn(tb, "failed to prepare DP timing: %d\n", ret);
+	ret = tb_dp_tmu_require_path(tb, &plan, in, out);
+	if (ret)
 		return ret;
-	}
 
-	/* CM Guide 7.4.3: converge before setting up the first full DP path. */
-	if (changed)
-		msleep(50);
-	return 0;
+	ret = tb_dp_tmu_collect(&tb->root_switch->dev, &plan);
+	if (ret)
+		goto out;
+	if (plan.nr_found != plan.nr_required) {
+		ret = -ENODEV;
+		goto out;
+	}
+	if (!plan.changed && !plan.incomplete)
+		goto out;
+	ret = tb_dp_tmu_validate(&plan);
+	if (ret)
+		goto out;
+	if (plan.incomplete && (!plan.compatibility || plan.usb4_incomplete ||
+				plan.path_incomplete)) {
+		ret = -EIO;
+		goto out;
+	}
+	list_for_each_entry(router, &plan.routers, list) {
+		if (plan.compatibility && router->participant &&
+		    tb_switch_depth(router->sw) > 1 &&
+		    router->sw->tmu.mode == TB_SWITCH_TMU_MODE_LOWRES) {
+			ret = -EOPNOTSUPP;
+			goto out;
+		}
+	}
+	list_for_each_entry(router, &plan.routers, list) {
+		if (router->participant)
+			router->sw->tmu.update_mutated = &plan.mutated;
+	}
+	plan.tracking = true;
+	if (plan.compatibility) {
+		bool changed = false;
+
+		/* Preserve first-depth promotion without inter-domain coordination. */
+		ret = tb_dp_tmu_compatibility(tb, &plan, &changed);
+		if (!ret && changed)
+			tb_dp_tmu_wait(tb);
+		goto out;
+	}
+	list_sort(NULL, &plan.routers, tb_dp_tmu_depth_cmp);
+
+	/* Mark every dependent router before touching the shared source. */
+	list_for_each_entry_reverse(router, &plan.routers, list) {
+		if (!router->participant)
+			continue;
+		ret = tb_switch_tmu_begin_update(router->sw);
+		if (ret)
+			goto out;
+	}
+	list_for_each_entry_reverse(router, &plan.routers, list) {
+		if (!router->participant)
+			continue;
+		if (router->sw->clx)
+			plan.mutated = true;
+		ret = tb_switch_clx_disable(router->sw);
+		if (ret < 0)
+			goto out;
+		if (router->sw->clx) {
+			ret = -EOPNOTSUPP;
+			goto out;
+		}
+		if (tb_route(router->sw)) {
+			ret = tb_switch_tmu_quiesce_held(router->sw);
+			if (ret)
+				goto out;
+		}
+	}
+	list_for_each_entry(router, &plan.routers, list) {
+		if (!router->participant || !tb_route(router->sw))
+			continue;
+		ret = tb_switch_tmu_configure(router->sw, router->mode);
+		if (!ret)
+			ret = tb_switch_tmu_restart_held(router->sw);
+		if (ret)
+			goto out;
+	}
+	tb_dp_tmu_wait(tb);
+	list_for_each_entry(router, &plan.routers, list) {
+		if (!router->participant)
+			continue;
+		if (router->clx)
+			plan.mutated = true;
+		ret = tb_switch_clx_enable(router->sw, router->clx);
+		if (ret)
+			goto out;
+		if (router->sw->clx != router->clx) {
+			ret = -EIO;
+			goto out;
+		}
+	}
+	list_for_each_entry_reverse(router, &plan.routers, list) {
+		if (!router->participant)
+			continue;
+		ret = tb_switch_tmu_complete_update(router->sw);
+		if (ret)
+			goto out;
+	}
+out:
+	if (ret) {
+		/* Only this update's attempted writes can poison later admission. */
+		if (plan.mutated)
+			tcm->dp_tmu_failed = true;
+		tb_warn(tb, "failed to prepare DP timing: %d\n", ret);
+	}
+	list_for_each_entry_safe(router, next, &plan.routers, list) {
+		if (plan.tracking && router->participant) {
+			router->sw->tmu.update_mutated = NULL;
+			if (ret && !plan.mutated)
+				router->sw->tmu.mode_request = router->saved_request;
+		}
+		pm_runtime_mark_last_busy(&router->sw->dev);
+		pm_runtime_put_autosuspend(&router->sw->dev);
+		put_device(&router->sw->dev);
+		list_del(&router->list);
+		kfree(router);
+	}
+	return ret;
 }
 
 #if IS_ENABLED(CONFIG_USB4_KUNIT_TEST)
-int tb_test_prepare_dp_tmu(struct tb *tb)
+int tb_test_prepare_dp_tmu(struct tb *tb, struct tb_port *in, struct tb_port *out)
 {
-	return tb_prepare_dp_tmu(tb);
+	return tb_prepare_dp_tmu(tb, in, out);
 }
 #endif
 
@@ -432,6 +790,9 @@ static bool tb_tmu_hifi_uni_required(struct tb *tb)
 static int tb_enable_tmu(struct tb_switch *sw, bool new_link)
 {
 	int ret;
+
+	if (sw->tmu.unsupported)
+		return tb_switch_tmu_disable(sw);
 
 	/*
 	 * If both routers at the end of the link are v2 we simply
@@ -499,6 +860,13 @@ static int tb_enable_tmu(struct tb_switch *sw, bool new_link)
 
 	return tb_switch_tmu_enable(sw);
 }
+
+#if IS_ENABLED(CONFIG_USB4_KUNIT_TEST)
+int tb_test_enable_tmu(struct tb_switch *sw, bool new_link)
+{
+	return tb_enable_tmu(sw, new_link);
+}
+#endif
 
 static void tb_switch_discover_tunnels(struct tb_switch *sw,
 				       struct list_head *list,
@@ -2811,7 +3179,7 @@ static bool tb_tunnel_one_dp(struct tb *tb, struct tb_port *in,
 	tb_dbg(tb, "available bandwidth for new DP tunnel %u/%u Mb/s\n",
 	       available_up, available_down);
 
-	ret = tb_prepare_dp_tmu(tb);
+	ret = tb_prepare_dp_tmu(tb, in, out);
 	if (ret)
 		goto err_reclaim_usb;
 
