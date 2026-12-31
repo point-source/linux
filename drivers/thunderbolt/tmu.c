@@ -791,12 +791,23 @@ static int disable_enhanced(struct tb_port *up, struct tb_port *down)
 int tb_switch_tmu_disable(struct tb_switch *sw)
 {
 	if (sw->tmu.unsupported) {
+		struct tb_switch *parent;
 		struct tb_port *down;
 
 		if (!tb_route(sw))
 			return -EOPNOTSUPP;
+		if (!sw->dev.parent)
+			return -ENODEV;
+		parent = tb_switch_parent(sw);
+		if (!parent)
+			return -ENODEV;
+		if (!tb_switch_is_usb4(parent))
+			return -EOPNOTSUPP;
 
 		down = tb_switch_downstream_port(sw);
+		if (!tb_port_is_null(down) || !down->cap_usb4 ||
+		    tb_is_upstream_port(down))
+			return -EOPNOTSUPP;
 		if (!down->cap_tmu)
 			return -ENODEV;
 

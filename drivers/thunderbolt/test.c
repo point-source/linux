@@ -2645,6 +2645,31 @@ static void tb_test_tmu_non_tsp_init_error(struct kunit *test)
 	tb_test_tmu_startup_off(test, sw);
 }
 
+static void tb_test_tmu_non_tsp_legacy_parent(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+	struct tb_port *down = tb_switch_downstream_port(sw);
+
+	ctx->legacy_compat = true;
+	tb_test_tmu_startup_regs(ctx, ctx->root, false, 0);
+	tb_test_tmu_startup_regs(ctx, sw, true, 2);
+	KUNIT_ASSERT_EQ(test, tb_switch_tmu_init(ctx->root), 0);
+	KUNIT_ASSERT_EQ(test, tb_switch_tmu_init(sw), 0);
+	KUNIT_EXPECT_EQ(test, tb_test_enable_tmu(sw, true), -EOPNOTSUPP);
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_disable(sw), -EOPNOTSUPP);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
+	tb_test_tmu_startup_off(test, sw);
+
+	ctx->root->config.thunderbolt_version = FIELD_PREP(USB4_VERSION_MAJOR_MASK, 1);
+	down->cap_usb4 = 0;
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_disable(sw), -EOPNOTSUPP);
+	down->cap_usb4 = TB_TEST_USB4_CAP;
+	down->config.type = TB_TYPE_PCIE_DOWN;
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_disable(sw), -EOPNOTSUPP);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
+}
+
 static void tb_test_tmu_non_tsp_enumeration_admission(struct kunit *test)
 {
 	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
@@ -6333,6 +6358,7 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE_PARAM(tb_test_tmu_non_tsp_startup, tb_test_tmu_startup_gen_params),
 	KUNIT_CASE(tb_test_tmu_non_tsp_startup_error),
 	KUNIT_CASE(tb_test_tmu_non_tsp_init_error),
+	KUNIT_CASE(tb_test_tmu_non_tsp_legacy_parent),
 	KUNIT_CASE(tb_test_tmu_non_tsp_enumeration_admission),
 	KUNIT_CASE_PARAM(tb_test_tmu_supported_startup, tb_test_tmu_startup_gen_params),
 	KUNIT_CASE(tb_test_tmu_legacy_startup),
