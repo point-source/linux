@@ -1,21 +1,17 @@
 # Gravity USB4 DisplayPort roadmap
 
-Audience: For LLMs. Source and offline evidence are distinguished from working hardware support.
-
-Read the [provenance notice](provenance-hold.md). The withdrawn native #80 resource additions and external-influenced audio/private-interface work remain excluded. Independent work does not certify or rehabilitate those changes.
+Audience: For LLMs. Read the [provenance notice](provenance-hold.md); excluded resource/audio work remains held. No PR.
 
 | Area | Current evidence | Next functional step |
 | --- | --- | --- |
-| First DP attachment | Generic early-promotion source 410b42c, 77 KUnit cases, production objects and native #81 build complete. Current saved left-back logs end in LowRes, making this a relevant hypothesis. | One fresh #81 attachment with continuous timing/provider/AUX/training/video observations. Confirm actual mode changes and outcomes. |
-| Domain timing and compatibility | Separate generic source bc72e494 passes 147 ARM64 KUnit cases and production object builds. It fixes required-path validation, legacy participant handling, zero-write retries and real non-TSP startup. | Native qualification after the smaller #81 experiment; retain the same resource description for comparisons. |
-| T6041 resources and ports | Independent Gravity J616c hardware facts support an optional SoC include; default J614c DT remains unchanged. An explicit private wrapper and both DTBs build. | Qualify target provider/route behavior on one port, then compare ports. Original target metadata and board-routing questions remain separate. |
-| Existing video | Earlier experimental front-left records contain 72 Hz PQ HDR. They do not establish all-port or generic monitor compatibility. | Recover this through the independent source and normal kernel startup, then test other sinks and docks. |
-| Wake and low power | Source audit distinguishes ordinary suspend, retained CL2/ALPM, new Enhanced startup and hibernation. Ordinary suspend removes tracked DP; hibernation can restore retained DP directly. | Observe one ordinary wake, then fix the demonstrated stage. New Enhanced enable, discovery and S4 need checked ordering/quiescence; no blanket delay is justified. |
-| Dock/data and PCIe | Earlier experimental records include USB/Ethernet and hotplug. Efficient bridge power and native IRQ behavior remain open. | Qualify dock topology and resource/error handling after direct video works. |
-| Service IRQ, formats and concurrent displays | Partial experimental coverage only. | Check native HPD service, teardown, mixed/legacy paths, multiple DP streams, HDR/color limits and audio independently. |
-| Audio | Disabled; excluded draft remains quarantined. | Derive resources and the complete role/activation contract from admissible evidence before implementation. |
-| Contribution readiness | Independent topics and sanitized evidence are pushed. No PR is open. | Hardware qualification, focused cleanup, bindings/review and broader regressions after functional gaps close; owner confirmation before PR. |
+| Direct video | Native81 left-back accepted HBR3x4 and72Hz/30Hz SDR modesets, then lost HPD. Front-left accepted configuration/HPD but had no EDID/mode. No current visible-video success. | Native82 whole-domain synchronization comparison on unchanged resources; fix the demonstrated failed dependency. |
+| Domain timing | Generic147-case source has a native82 build and4,938-module package. | New82 boot, actual observer qualification and held-domain ordering/video observations. |
+| Resources/ports | Independent sibling Gravity facts support optional resources; target default DT unchanged. Port behavior differs. | Resolve target provider/routing with admissible evidence; original target metadata is missing. |
+| Modes/HDR/IRQ | Earlier experiments reached72Hz PQ HDR. Current independent81 selected SDR before HPD loss; profile identity mismatch is separate. | Recover video, then normal HDR and HPD service/teardown; other sinks and simultaneous displays remain unqualified. |
+| Wake/power | Source audit distinguishes ordinary suspend teardown from retained S4 restore; observed wake failures remain unresolved. | Observe the failed resume stage after direct video works; no blanket delay. |
+| Dock/data/PCIe | Earlier experimental USB/Ethernet/hotplug evidence, not complete current-source qualification. | Dock topology/resource/error handling and efficient native IRQ/bridge power. |
+| Audio | Disabled; excluded draft held. | Admissible resource and activation contract. |
+| Unattended iteration | Visible same-session autostart/automatic login configured; dummy TTY/auth test passed. | Validate next real82 reboot; Git keyring may need owner unlock. |
+| Contribution | Independent topics/results pushed, failures preserved. | Functionality, broader regressions, focused cleanup/bindings/review; owner confirmation before PR. |
 
-Native #81 boot and original-bundle restoration verify. Its first attachment reaches EDID/72Hz but has no visible-video success; see [the actual result](native81-initial1.md). The147-case topic remains uninstalled. See [the build checkpoint](independent-preparation-81.md), [the generic transaction topic](held-tmu-timing-draft.md) and [the restoration audit](generic-resume-audit.md).
-
-The matched-color30Hz control also lost HPD and video; see [result](native81-mode30.md). Next is the front-left same-kernel port control after one physical cable move. Preserve both macOS installations, original boot bundles, stock default and #79 rollback. Never replay a consumed attempt or use an old tracing-readiness receipt.
+See [initial attachment](native81-initial1.md), [30Hz control](native81-mode30.md), [front-left control](native81-frontleft1.md), [native82 preparation](native82-preparation.md) and [visible resume](visible-session-resume.md). Native82 is a bounded hypothesis test. Preserve macOS, stock default and exact rollback. Never reuse consumed actors or readiness receipts.
