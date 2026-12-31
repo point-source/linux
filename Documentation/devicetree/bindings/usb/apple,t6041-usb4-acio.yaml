@@ -101,6 +101,10 @@ patternProperties:
     type: object
     description: Native host interface
 
+  "^pcie@[0-9a-f]+$":
+    type: object
+    description: Tunneled PCIe host bridge
+
 required:
   - compatible
   - reg
