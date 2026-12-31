@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Optional T6041 input 0 resource proposal; no board includes this by default.
+ *
+ * DP input bases/IRQs: GravityLinux/adt-collection, 26.6.2/t6041-j616c.txt,
+ * commit 101cd25419798c5fdabe94fc2ca07aac38d3323d. RC/SRAM tuples and the
+ * 16-byte aperture retain the existing Linux provider contract. Peer-instance clock
+ * behavior, IRQ semantics and board routing still require validation.
+ */
+
+&usb4_0_acio {
+	reg = <3 0x81ac0000 0 0xc000>,
+	      <3 0x81080000 0 0x20000>,
+	      <3 0x81e50000 0 0x10>;
+	reg-names = "rc", "sram", "dp-in0";
+	interrupt-parent = <&aic>;
+	interrupts = <AIC_IRQ 1786 IRQ_TYPE_LEVEL_HIGH>;
+	interrupt-names = "dp-in0";
+};
+
+&usb4_1_acio {
+	reg = <3 0x89ac0000 0 0xc000>,
+	      <3 0x89080000 0 0x20000>,
+	      <3 0x89e50000 0 0x10>;
+	reg-names = "rc", "sram", "dp-in0";
+	interrupt-parent = <&aic>;
+	interrupts = <AIC_IRQ 1834 IRQ_TYPE_LEVEL_HIGH>;
+	interrupt-names = "dp-in0";
+};
+
+&usb4_2_acio {
+	reg = <3 0x91ac0000 0 0xc000>,
+	      <3 0x91080000 0 0x20000>,
+	      <3 0x91e50000 0 0x10>;
+	reg-names = "rc", "sram", "dp-in0";
+	interrupt-parent = <&aic>;
+	interrupts = <AIC_IRQ 1882 IRQ_TYPE_LEVEL_HIGH>;
+	interrupt-names = "dp-in0";
+};
