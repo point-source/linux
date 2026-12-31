@@ -141,7 +141,7 @@ static int pciehp_disable_slot(struct controller *ctrl, bool safe_removal);
 void pciehp_request(struct controller *ctrl, int action)
 {
 	atomic_or(action, &ctrl->pending_events);
-	if (!pciehp_poll_mode)
+	if (!ctrl->poll_mode)
 		irq_wake_thread(ctrl->pcie->irq, ctrl);
 }
 

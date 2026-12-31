@@ -663,6 +663,7 @@ struct pci_host_bridge {
 	unsigned int	no_bridge_d3:1;		/* Keep hierarchy bridges in D0 */
 	unsigned int	native_aer:1;		/* OS may use PCIe AER */
 	unsigned int	native_pcie_hotplug:1;	/* OS may use PCIe hotplug */
+	unsigned int	native_hotplug_poll:1;	/* Poll native PCIe hotplug events */
 	unsigned int	native_shpc_hotplug:1;	/* OS may use SHPC hotplug */
 	unsigned int	native_pme:1;		/* OS may use PCIe PME */
 	unsigned int	native_ltr:1;		/* OS may use PCIe LTR */

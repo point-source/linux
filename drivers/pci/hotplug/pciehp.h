@@ -67,8 +67,8 @@ extern int pciehp_poll_time;
  * @notification_enabled: whether the IRQ was requested successfully
  * @power_fault_detected: whether a power fault was detected by the hardware
  *	that has not yet been cleared by the user
- * @poll_thread: thread to poll for slot events if no IRQ is available,
- *	enabled with pciehp_poll_mode module parameter
+ * @poll_mode: polling policy selected once during controller initialization
+ * @poll_thread: thread to poll for slot events if @poll_mode is set
  * @state: current state machine position
  * @state_lock: protects reads and writes of @state;
  *	protects scheduling, execution and cancellation of @button_work
@@ -103,6 +103,7 @@ struct controller {
 
 	atomic_t pending_events;		/* event handling */
 	unsigned int notification_enabled:1;
+	unsigned int poll_mode:1;
 	unsigned int power_fault_detected;
 	struct task_struct *poll_thread;
 

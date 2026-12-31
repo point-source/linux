@@ -1579,6 +1579,7 @@ static int apple_pcie_probe(struct platform_device *pdev)
 	pcie->hw = hw;
 	pcie->axi = axi;
 	bridge->reserve_hotplug_resources = hw->tunneled;
+	bridge->native_hotplug_poll = hw->tunneled;
 	if (hw->tunneled) {
 		/* Keep tunnel bridges in D0 until native D3 recovery is supported. */
 		bridge->no_bridge_d3 = true;
