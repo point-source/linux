@@ -413,6 +413,8 @@ static int tb_dp_tmu_collect(struct device *dev, void *data)
 	router->mode = sw->tmu.mode_request;
 	router->saved_request = sw->tmu.mode_request;
 	list_add_tail(&router->list, &plan->routers);
+	if (sw->tmu.disruption_held || sw->tmu.update_mutated)
+		return -EBUSY;
 	if (!tb_switch_is_usb4(sw))
 		plan->legacy = true;
 	if (tb_route(sw) && sw->tmu.cap && !tb_switch_tmu_is_enabled(sw))
@@ -435,10 +437,6 @@ static int tb_dp_tmu_validate(struct tb_dp_tmu_plan *plan)
 		struct tb_port *port;
 		int ret;
 
-		if (!sw->tmu.cap)
-			return -EOPNOTSUPP;
-		if (sw->tmu.update_mutated)
-			return -EBUSY;
 		tb_switch_for_each_port(sw, port) {
 			if (port->xdomain)
 				return -EOPNOTSUPP;
@@ -447,6 +445,8 @@ static int tb_dp_tmu_validate(struct tb_dp_tmu_plan *plan)
 			plan->legacy = true;
 			continue;
 		}
+		if (!sw->tmu.cap)
+			return -EOPNOTSUPP;
 		ret = tb_switch_tmu_check_update(sw);
 		if (ret)
 			return ret;

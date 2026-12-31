@@ -2162,7 +2162,8 @@ static void tb_test_dp_tmu_prepare_scope(struct kunit *test)
 		ctx->root->ports[2].xdomain = xd;
 		break;
 	}
-	if (param == TB_TEST_TMU_XDOMAIN || param == TB_TEST_TMU_V2_ORDINARY ||
+	if (param == TB_TEST_TMU_NO_CAP || param == TB_TEST_TMU_XDOMAIN ||
+	    param == TB_TEST_TMU_V2_ORDINARY ||
 	    param == TB_TEST_TMU_NO_ADAPTER_CAP) {
 		struct tb_switch *legacy = tb_test_tmu_child(test, ctx, 3);
 
@@ -2197,6 +2198,64 @@ static void tb_test_dp_tmu_legacy_sibling(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, sw->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_UNI);
 	KUNIT_EXPECT_EQ(test, legacy->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_BI);
 	KUNIT_EXPECT_EQ(test, ctx->waits, 1);
+	tb_test_tmu_balanced(test, ctx);
+}
+
+static void tb_test_dp_tmu_legacy_no_cap_sibling(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+	struct tb_switch *legacy = tb_test_tmu_child(test, ctx, 3);
+
+	ctx->legacy_compat = true;
+	legacy->config.thunderbolt_version = 0;
+	legacy->tmu.cap = 0;
+	legacy->tmu.mode = TB_SWITCH_TMU_MODE_OFF;
+	legacy->tmu.mode_request = legacy->tmu.mode;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, sw->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_UNI);
+	KUNIT_EXPECT_EQ(test, legacy->tmu.mode, TB_SWITCH_TMU_MODE_OFF);
+	KUNIT_EXPECT_EQ(test, ctx->attempts, 1);
+	KUNIT_EXPECT_EQ(test, ctx->waits, 1);
+	tb_test_tmu_balanced(test, ctx);
+}
+
+static void tb_test_dp_tmu_legacy_held_sibling(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+	struct tb_switch *legacy = tb_test_tmu_child(test, ctx, 3);
+
+	ctx->legacy_compat = true;
+	legacy->config.thunderbolt_version = 0;
+	legacy->tmu.mode = TB_SWITCH_TMU_MODE_HIFI_BI;
+	legacy->tmu.mode_request = legacy->tmu.mode;
+	legacy->tmu.disruption_held = true;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EBUSY);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
+	KUNIT_EXPECT_EQ(test, ctx->waits, 0);
+	KUNIT_EXPECT_TRUE(test, legacy->tmu.disruption_held);
+	legacy->tmu.disruption_held = false;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, sw->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_UNI);
+	tb_test_tmu_balanced(test, ctx);
+}
+
+static void tb_test_dp_tmu_legacy_held_noop(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *legacy = tb_test_tmu_child(test, ctx, 1);
+
+	legacy->config.thunderbolt_version = 0;
+	legacy->tmu.mode = TB_SWITCH_TMU_MODE_HIFI_BI;
+	legacy->tmu.mode_request = legacy->tmu.mode;
+	legacy->tmu.disruption_held = true;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EBUSY);
+	KUNIT_EXPECT_TRUE(test, legacy->tmu.disruption_held);
+	legacy->tmu.disruption_held = false;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
+	KUNIT_EXPECT_EQ(test, ctx->waits, 0);
 	tb_test_tmu_balanced(test, ctx);
 }
 
@@ -5593,6 +5652,9 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_dp_tmu_prepare_pm_error),
 	KUNIT_CASE(tb_test_dp_tmu_prepare_missing_host),
 	KUNIT_CASE(tb_test_dp_tmu_legacy_sibling),
+	KUNIT_CASE(tb_test_dp_tmu_legacy_no_cap_sibling),
+	KUNIT_CASE(tb_test_dp_tmu_legacy_held_sibling),
+	KUNIT_CASE(tb_test_dp_tmu_legacy_held_noop),
 	KUNIT_CASE(tb_test_dp_tmu_legacy_deep_cache),
 	KUNIT_CASE(tb_test_dp_tmu_legacy_noop),
 	KUNIT_CASE(tb_test_dp_tmu_read_retry),
