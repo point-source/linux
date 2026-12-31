@@ -2,16 +2,17 @@
 
 Audience: For LLMs. Read the [provenance notice](provenance-hold.md); excluded resource/audio work remains held. No PR.
 
-| Area | Current evidence | Next functional step |
+| Area | Evidence now | Next functional step |
 | --- | --- | --- |
-| Direct video | Native81 left-back accepted HBR3x4 and72Hz/30Hz SDR modesets before HPD loss. Front-left accepted configuration/HPD but had no EDID/mode. No current visible-video success. | Native82 whole-domain synchronization comparison on unchanged resources; fix the demonstrated dependency. |
-| Domain timing | Generic147-case source has a native82 build,4,938-module package and reviewed installed/armed first boot. | One82 boot, actual observer qualification and held-domain ordering/video observations. |
-| Resources/ports | Independent sibling Gravity facts support optional resources; target default DT unchanged. Port behavior differs. | Resolve target provider/routing with admissible evidence; original target metadata is missing. |
-| Modes/HDR/IRQ | Earlier experiments reached72Hz PQ HDR. Current independent81 selected SDR before HPD loss; profile identity mismatch is separate. | Recover video, then HDR and HPD service/teardown; other sinks and simultaneous displays remain unqualified. |
-| Wake/power | Ordinary suspend teardown differs from retained S4 restore; observed wake failures remain unresolved. | Observe the failed resume stage after direct video works; no blanket delay. |
-| Dock/data/PCIe | Earlier experimental USB/Ethernet/hotplug evidence, not complete current-source qualification. | Dock topology/resource/error handling and efficient native IRQ/bridge power. |
-| Audio | Disabled; excluded draft held. | Admissible resource and activation contract. |
-| Unattended iteration | Visible same-session autostart/automatic login configured and source-reviewed; dummy TTY/auth passed. | Validate next real82 reboot; Git keyring may need owner unlock. |
-| Contribution | Independent topics/results pushed, failures preserved. | Functionality, broader regressions, focused cleanup/bindings/review; owner confirmation before PR. |
+| Direct video | Independent native82 fresh front-left attachment produces visible5120x2160~72Hz RGB10 SDR with native EDID/linkGOOD. | Ordinary same-port teardown/reattach; then other ports/sinks/docks. |
+| HDR | Standard temporary compositor request selects unchanged72Hz RGB10 BT.2020/PQ; metadata/link/EDID persist and camera shows output. | Saved preference identity and reattachment behavior; no calibrated HDR/badge claim. |
+| Domain timing | Generic147-case topic built/installed. Actual82 uses HiFi-Bi startup/no-change admission; held-update code was not exercised. | Qualify required startup/promotion convergence separately; do not credit unexecuted code for video recovery. |
+| Lifecycle | Prior mixed-port81 stalled before DPRX completion. Source audit found request/release asymmetry, but no stale completion fault proved. | Minimum ordinary same-port reconnect to distinguish retained firmware state; patch only justified behavior. |
+| Resources/ports | Independent sibling Gravity facts support optional resources, default target DT unchanged. | Resolve target provider/routing with admissible evidence; original target metadata still missing. |
+| Wake/power | Suspend teardown differs from retained S4 restore; historical wake failures unresolved. | Observe/fix demonstrated resume stage after direct lifecycle works. |
+| Dock/data/PCIe | Earlier experimental evidence, not full current-source qualification. | Dock topology/resource/error handling, native IRQ and efficient bridge power. |
+| Audio/concurrent sinks | Audio disabled/excluded draft held; broad multi-sink coverage absent. | Admissible resource/activation contract and broader functional hardware coverage. |
+| Unattended iteration | Real82 boot verified automatic login/visible saved-session TTY, restoration and guards. | Git keyring unlock still needed for publication. |
+| Contribution | Independent topics and previous sanitized results pushed; current results queued locally. | Functionality/regressions, focused cleanup/bindings/review; owner confirmation before PR. |
 
-See [front-left result](native81-frontleft1.md), [82 preparation](native82-preparation.md), [actual boot readiness](native82-boot-readiness.md) and [visible resume](visible-session-resume.md). Native82 is a hypothesis test. Preserve macOS, stock default and rollback. Never replay consumed actors, install/boot attempts or readiness receipts.
+See [actual82 attachment](native82-first-attachment.md), [normal HDR](native82-hdr72.md) and [visible resume](visible-session-resume.md). These short functional results do not establish all-monitor compatibility, absence of fast artifacts or standards conformance. Preserve macOS, stock default and rollback; never replay consumed scopes or readiness.
