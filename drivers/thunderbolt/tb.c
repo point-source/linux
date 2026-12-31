@@ -15,6 +15,7 @@
 #include <linux/slab.h>
 #include <linux/errno.h>
 #include <linux/delay.h>
+#include <linux/ktime.h>
 #include <linux/list_sort.h>
 #include <linux/pm_runtime.h>
 #include <linux/property.h>
@@ -26,6 +27,7 @@
 #include "nhi.h"
 
 #define TB_TIMEOUT		100	/* ms */
+#define TB_TMU_CONVERGE_TIME	50	/* ms */
 #define TB_RELEASE_BW_TIMEOUT	10000	/* ms */
 
 /*
@@ -787,9 +789,13 @@ static bool tb_tmu_hifi_uni_required(struct tb *tb)
 				     tb_switch_tmu_hifi_uni_required) == 1;
 }
 
-static int tb_enable_tmu(struct tb_switch *sw, bool new_link)
+static int tb_enable_tmu(struct tb_switch *sw, bool new_link,
+			 ktime_t *startup_deadline)
 {
 	int ret;
+
+	if (startup_deadline)
+		*startup_deadline = 0;
 
 	if (sw->tmu.unsupported)
 		return tb_switch_tmu_disable(sw);
@@ -847,8 +853,14 @@ static int tb_enable_tmu(struct tb_switch *sw, bool new_link)
 	if (new_link && sw->link_width >= TB_LINK_WIDTH_DUAL &&
 	    sw->tmu.mode == TB_SWITCH_TMU_MODE_OFF &&
 	    tb_switch_tmu_is_configured(sw, TB_SWITCH_TMU_MODE_HIFI_BI) &&
-	    tb_switch_is_usb4(sw) && tb_switch_is_usb4(tb_switch_parent(sw)))
-		return tb_switch_tmu_start_bi(sw);
+	    tb_switch_is_usb4(sw) && tb_switch_is_usb4(tb_switch_parent(sw))) {
+		ret = tb_switch_tmu_start_bi(sw);
+		/* Let the scan overlap initial convergence with retimer work. */
+		if (!ret && startup_deadline)
+			*startup_deadline = ktime_add_ms(ktime_get(),
+							 TB_TMU_CONVERGE_TIME);
+		return ret;
+	}
 
 	ret = tb_switch_tmu_disable(sw);
 	if (ret)
@@ -864,9 +876,21 @@ static int tb_enable_tmu(struct tb_switch *sw, bool new_link)
 #if IS_ENABLED(CONFIG_USB4_KUNIT_TEST)
 int tb_test_enable_tmu(struct tb_switch *sw, bool new_link)
 {
-	return tb_enable_tmu(sw, new_link);
+	return tb_enable_tmu(sw, new_link, NULL);
 }
 #endif
+
+static void tb_wait_tmu_startup(ktime_t deadline)
+{
+	s64 remaining;
+
+	/* CM Guide 7.4.3.1: initial convergence precedes Path Setup. */
+	while ((remaining = ktime_to_ns(ktime_sub(deadline, ktime_get()))) > 0) {
+		unsigned long usecs = DIV_ROUND_UP_ULL(remaining, NSEC_PER_USEC);
+
+		usleep_range(usecs, usecs + 100);
+	}
+}
 
 static void tb_switch_discover_tunnels(struct tb_switch *sw,
 				       struct list_head *list,
@@ -2409,6 +2433,7 @@ static void tb_scan_port(struct tb_port *port)
 	struct tb_port *upstream_port;
 	bool discovery = false;
 	struct tb_switch *sw;
+	ktime_t startup_deadline;
 
 	if (tb_is_upstream_port(port))
 		return;
@@ -2514,7 +2539,7 @@ static void tb_scan_port(struct tb_port *port)
 	else if (tb_enable_clx(sw))
 		tb_sw_warn(sw, "failed to enable CL states\n");
 
-	if (tb_enable_tmu(sw, !discovery))
+	if (tb_enable_tmu(sw, !discovery, &startup_deadline))
 		tb_sw_warn(sw, "failed to enable TMU\n");
 
 	/*
@@ -2525,6 +2550,9 @@ static void tb_scan_port(struct tb_port *port)
 
 	/* Scan upstream retimers */
 	tb_retimer_scan(upstream_port, true);
+
+	/* Retimer work can consume the fresh link's initial convergence time. */
+	tb_wait_tmu_startup(startup_deadline);
 
 	/*
 	 * Create USB 3.x tunnels only when the switch is plugged to the
@@ -4371,7 +4399,7 @@ static void tb_restore_children(struct tb_switch *sw)
 	if (tb_enable_clx(sw))
 		tb_sw_warn(sw, "failed to re-enable CL states\n");
 
-	if (tb_enable_tmu(sw, false))
+	if (tb_enable_tmu(sw, false, NULL))
 		tb_sw_warn(sw, "failed to restore TMU configuration\n");
 
 	tb_switch_configuration_valid(sw);

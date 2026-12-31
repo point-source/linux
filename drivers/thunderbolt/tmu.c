@@ -729,7 +729,7 @@ int tb_switch_tmu_post_time(struct tb_switch *sw)
 	 * Post Time High register.
 	 * 2) write 0 to Post Time High register and then wait for
 	 * the completion of the post_time register becomes 0.
-	 * This means the time has been converged properly.
+	 * This completes time posting, not subsequent handshake convergence.
 	 */
 	post_time = 0xffffffff00000001ULL;
 
