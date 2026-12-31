@@ -102,6 +102,7 @@ enum tb_switch_tmu_mode {
  * @mode_request: TMU mode requested to set. Related to upstream router.
  *		   Don't care for host router.
  * @disruption_held: CM owns time disruption until its transaction completes
+ * @update_mutated: Optional CM write-attempt tracker, protected by the domain lock
  */
 struct tb_switch_tmu {
 	int cap;
@@ -109,6 +110,7 @@ struct tb_switch_tmu {
 	enum tb_switch_tmu_mode mode;
 	enum tb_switch_tmu_mode mode_request;
 	bool disruption_held;
+	bool *update_mutated;
 };
 
 /**
@@ -1068,6 +1070,7 @@ int tb_switch_tmu_post_time(struct tb_switch *sw);
 int tb_switch_tmu_disable(struct tb_switch *sw);
 int tb_switch_tmu_enable(struct tb_switch *sw);
 int tb_switch_tmu_configure(struct tb_switch *sw, enum tb_switch_tmu_mode mode);
+int tb_switch_tmu_check_update(struct tb_switch *sw);
 int tb_switch_tmu_begin_update(struct tb_switch *sw);
 int tb_switch_tmu_quiesce_held(struct tb_switch *sw);
 int tb_switch_tmu_restart_held(struct tb_switch *sw);

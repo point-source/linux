@@ -374,12 +374,17 @@ struct tb_dp_tmu_router {
 	struct list_head list;
 	struct tb_switch *sw;
 	enum tb_switch_tmu_mode mode;
+	enum tb_switch_tmu_mode saved_request;
 	unsigned int clx;
 };
 
 struct tb_dp_tmu_plan {
 	struct list_head routers;
 	bool changed;
+	bool incomplete;
+	bool legacy;
+	bool tracking;
+	bool mutated;
 };
 
 static int tb_dp_tmu_collect(struct device *dev, void *data)
@@ -406,9 +411,12 @@ static int tb_dp_tmu_collect(struct device *dev, void *data)
 	router->sw = sw;
 	router->clx = sw->clx;
 	router->mode = sw->tmu.mode_request;
+	router->saved_request = sw->tmu.mode_request;
 	list_add_tail(&router->list, &plan->routers);
+	if (!tb_switch_is_usb4(sw))
+		plan->legacy = true;
 	if (tb_route(sw) && sw->tmu.cap && !tb_switch_tmu_is_enabled(sw))
-		return -EIO;
+		plan->incomplete = true;
 	if (tb_route(sw) && sw->tmu.mode == TB_SWITCH_TMU_MODE_LOWRES) {
 		/* Select policy before temporarily inhibiting CLx. */
 		router->mode = router->clx & TB_CL1 ?
@@ -425,20 +433,36 @@ static int tb_dp_tmu_validate(struct tb_dp_tmu_plan *plan)
 	list_for_each_entry(router, &plan->routers, list) {
 		struct tb_switch *sw = router->sw;
 		struct tb_port *port;
+		int ret;
 
-		/* No new legacy or inter-domain timing algorithm is implied. */
-		if (!tb_switch_is_usb4(sw) || !sw->tmu.cap)
+		if (!sw->tmu.cap)
 			return -EOPNOTSUPP;
+		if (sw->tmu.update_mutated)
+			return -EBUSY;
 		tb_switch_for_each_port(sw, port) {
 			if (port->xdomain)
 				return -EOPNOTSUPP;
 		}
-		if (!tb_route(sw))
+		if (!tb_switch_is_usb4(sw)) {
+			plan->legacy = true;
 			continue;
-		if (usb4_switch_version(sw) > 1 &&
+		}
+		ret = tb_switch_tmu_check_update(sw);
+		if (ret)
+			return ret;
+		if (tb_route(sw) && usb4_switch_version(sw) > 1 &&
 		    usb4_switch_version(tb_switch_parent(sw)) > 1 &&
 		    router->mode != TB_SWITCH_TMU_MODE_MEDRES_ENHANCED_UNI)
 			return -EOPNOTSUPP;
+	}
+
+	/* USB4 adapter prerequisites still apply in a mixed legacy tree. */
+	list_for_each_entry(router, &plan->routers, list) {
+		struct tb_switch *sw = router->sw;
+		struct tb_port *port;
+
+		if (!tb_route(sw) || !tb_switch_is_usb4(sw))
+			continue;
 		port = tb_switch_downstream_port(sw);
 		if (!port || !port->cap_tmu || !tb_upstream_port(sw)->cap_tmu)
 			return -EOPNOTSUPP;
@@ -484,11 +508,29 @@ static int tb_prepare_dp_tmu(struct tb *tb)
 	}
 
 	ret = tb_dp_tmu_collect(&tb->root_switch->dev, &plan);
-	if (ret || !plan.changed)
+	if (ret)
+		goto out;
+	if (plan.incomplete && !plan.legacy) {
+		ret = -EIO;
+		goto out;
+	}
+	if (!plan.changed && !plan.incomplete)
 		goto out;
 	ret = tb_dp_tmu_validate(&plan);
 	if (ret)
 		goto out;
+	list_for_each_entry(router, &plan.routers, list)
+		router->sw->tmu.update_mutated = &plan.mutated;
+	plan.tracking = true;
+	if (plan.legacy) {
+		bool changed = false;
+
+		/* Preserve first-depth legacy promotion, including its limits. */
+		ret = tb_increase_tmu_accuracy(tb, &changed);
+		if (!ret && changed)
+			tb_dp_tmu_wait(tb);
+		goto out;
+	}
 	list_sort(NULL, &plan.routers, tb_dp_tmu_depth_cmp);
 
 	/* Mark every dependent router before touching the shared source. */
@@ -498,6 +540,8 @@ static int tb_prepare_dp_tmu(struct tb *tb)
 			goto out;
 	}
 	list_for_each_entry_reverse(router, &plan.routers, list) {
+		if (router->sw->clx)
+			plan.mutated = true;
 		ret = tb_switch_clx_disable(router->sw);
 		if (ret < 0)
 			goto out;
@@ -522,6 +566,8 @@ static int tb_prepare_dp_tmu(struct tb *tb)
 	}
 	tb_dp_tmu_wait(tb);
 	list_for_each_entry(router, &plan.routers, list) {
+		if (router->clx)
+			plan.mutated = true;
 		ret = tb_switch_clx_enable(router->sw, router->clx);
 		if (ret)
 			goto out;
@@ -537,11 +583,17 @@ static int tb_prepare_dp_tmu(struct tb *tb)
 	}
 out:
 	if (ret) {
-		/* No cache-based retry or unverified in-place recovery. */
-		tcm->dp_tmu_failed = true;
+		/* Only this update's attempted writes can poison later admission. */
+		if (plan.mutated)
+			tcm->dp_tmu_failed = true;
 		tb_warn(tb, "failed to prepare DP timing: %d\n", ret);
 	}
 	list_for_each_entry_safe(router, next, &plan.routers, list) {
+		if (plan.tracking) {
+			router->sw->tmu.update_mutated = NULL;
+			if (ret && !plan.mutated)
+				router->sw->tmu.mode_request = router->saved_request;
+		}
 		pm_runtime_mark_last_busy(&router->sw->dev);
 		pm_runtime_put_autosuspend(&router->sw->dev);
 		put_device(&router->sw->dev);

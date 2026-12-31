@@ -38,6 +38,23 @@ static const struct {
 	},
 };
 
+/* Record uncertainty before the attempted write, including a failed write. */
+static int tb_switch_tmu_write(struct tb_switch *sw, const void *buffer,
+			       enum tb_cfg_space space, u32 offset, u32 length)
+{
+	if (sw->tmu.update_mutated)
+		*sw->tmu.update_mutated = true;
+	return tb_sw_write(sw, buffer, space, offset, length);
+}
+
+static int tb_port_tmu_write_raw(struct tb_port *port, const void *buffer,
+				 enum tb_cfg_space space, u32 offset, u32 length)
+{
+	if (port->sw->tmu.update_mutated)
+		*port->sw->tmu.update_mutated = true;
+	return tb_port_write(port, buffer, space, offset, length);
+}
+
 static const char *tmu_mode_name(enum tb_switch_tmu_mode mode)
 {
 	switch (mode) {
@@ -78,8 +95,8 @@ static int tb_switch_set_tmu_mode_params(struct tb_switch *sw,
 	val &= ~TMU_RTR_CS_0_FREQ_WIND_MASK;
 	val |= FIELD_PREP(TMU_RTR_CS_0_FREQ_WIND_MASK, freq);
 
-	ret = tb_sw_write(sw, &val, TB_CFG_SWITCH,
-			  sw->tmu.cap + TMU_RTR_CS_0, 1);
+	ret = tb_switch_tmu_write(sw, &val, TB_CFG_SWITCH,
+				  sw->tmu.cap + TMU_RTR_CS_0, 1);
 	if (ret)
 		return ret;
 
@@ -97,8 +114,8 @@ static int tb_switch_set_tmu_mode_params(struct tb_switch *sw,
 		FIELD_PREP(TMU_RTR_CS_15_OFFSET_AVG_MASK, avg) |
 		FIELD_PREP(TMU_RTR_CS_15_ERROR_AVG_MASK, avg);
 
-	ret = tb_sw_write(sw, &val, TB_CFG_SWITCH,
-			 sw->tmu.cap + TMU_RTR_CS_15, 1);
+	ret = tb_switch_tmu_write(sw, &val, TB_CFG_SWITCH,
+				  sw->tmu.cap + TMU_RTR_CS_15, 1);
 	if (ret)
 		return ret;
 
@@ -113,8 +130,8 @@ static int tb_switch_set_tmu_mode_params(struct tb_switch *sw,
 		val &= ~TMU_RTR_CS_18_DELTA_AVG_CONST_MASK;
 		val |= FIELD_PREP(TMU_RTR_CS_18_DELTA_AVG_CONST_MASK, delta_avg);
 
-		ret = tb_sw_write(sw, &val, TB_CFG_SWITCH,
-				  sw->tmu.cap + TMU_RTR_CS_18, 1);
+		ret = tb_switch_tmu_write(sw, &val, TB_CFG_SWITCH,
+					  sw->tmu.cap + TMU_RTR_CS_18, 1);
 	}
 
 	return ret;
@@ -160,8 +177,8 @@ static int tb_switch_tmu_rate_write(struct tb_switch *sw, int rate)
 	val &= ~TMU_RTR_CS_3_TS_PACKET_INTERVAL_MASK;
 	val |= rate << TMU_RTR_CS_3_TS_PACKET_INTERVAL_SHIFT;
 
-	return tb_sw_write(sw, &val, TB_CFG_SWITCH,
-			   sw->tmu.cap + TMU_RTR_CS_3, 1);
+	return tb_switch_tmu_write(sw, &val, TB_CFG_SWITCH,
+				   sw->tmu.cap + TMU_RTR_CS_3, 1);
 }
 
 static int tb_port_tmu_write(struct tb_port *port, u8 offset, u32 mask,
@@ -177,8 +194,8 @@ static int tb_port_tmu_write(struct tb_port *port, u8 offset, u32 mask,
 	data &= ~mask;
 	data |= value;
 
-	return tb_port_write(port, &data, TB_CFG_PORT,
-			     port->cap_tmu + offset, 1);
+	return tb_port_tmu_write_raw(port, &data, TB_CFG_PORT,
+				     port->cap_tmu + offset, 1);
 }
 
 static int tb_port_tmu_set_unidirectional(struct tb_port *port,
@@ -248,8 +265,8 @@ static int tb_port_tmu_enhanced_enable(struct tb_port *port, bool enable)
 	else
 		val &= ~TMU_ADP_CS_8_EUDM;
 
-	return tb_port_write(port, &val, TB_CFG_PORT,
-			     port->cap_tmu + TMU_ADP_CS_8, 1);
+	return tb_port_tmu_write_raw(port, &val, TB_CFG_PORT,
+				     port->cap_tmu + TMU_ADP_CS_8, 1);
 }
 
 static int tb_port_set_tmu_mode_params(struct tb_port *port,
@@ -273,8 +290,8 @@ static int tb_port_set_tmu_mode_params(struct tb_port *port,
 	val |= FIELD_PREP(TMU_ADP_CS_8_REPL_TIMEOUT_MASK, repl_timeout);
 	val |= FIELD_PREP(TMU_ADP_CS_8_REPL_THRESHOLD_MASK, repl_threshold);
 
-	ret = tb_port_write(port, &val, TB_CFG_PORT,
-			    port->cap_tmu + TMU_ADP_CS_8, 1);
+	ret = tb_port_tmu_write_raw(port, &val, TB_CFG_PORT,
+				    port->cap_tmu + TMU_ADP_CS_8, 1);
 	if (ret)
 		return ret;
 
@@ -288,8 +305,8 @@ static int tb_port_set_tmu_mode_params(struct tb_port *port,
 	val |= FIELD_PREP(TMU_ADP_CS_9_REPL_N_MASK, repl_n);
 	val |= FIELD_PREP(TMU_ADP_CS_9_DIRSWITCH_N_MASK, dirswitch_n);
 
-	return tb_port_write(port, &val, TB_CFG_PORT,
-			     port->cap_tmu + TMU_ADP_CS_9, 1);
+	return tb_port_tmu_write_raw(port, &val, TB_CFG_PORT,
+				     port->cap_tmu + TMU_ADP_CS_9, 1);
 }
 
 /* Can be called to non-v2 lane adapters too */
@@ -309,8 +326,8 @@ static int tb_port_tmu_rate_write(struct tb_port *port, int rate)
 	val &= ~TMU_ADP_CS_9_ADP_TS_INTERVAL_MASK;
 	val |= FIELD_PREP(TMU_ADP_CS_9_ADP_TS_INTERVAL_MASK, rate);
 
-	return tb_port_write(port, &val, TB_CFG_PORT,
-			     port->cap_tmu + TMU_ADP_CS_9, 1);
+	return tb_port_tmu_write_raw(port, &val, TB_CFG_PORT,
+				     port->cap_tmu + TMU_ADP_CS_9, 1);
 }
 
 static int tb_port_tmu_time_sync(struct tb_port *port, bool time_sync)
@@ -352,7 +369,7 @@ static int __tb_switch_tmu_set_time_disruption(struct tb_switch *sw, bool set)
 	else
 		val &= ~bit;
 
-	return tb_sw_write(sw, &val, TB_CFG_SWITCH, offset, 1);
+	return tb_switch_tmu_write(sw, &val, TB_CFG_SWITCH, offset, 1);
 }
 
 static int tb_switch_tmu_set_time_disruption(struct tb_switch *sw, bool set)
@@ -363,17 +380,8 @@ static int tb_switch_tmu_set_time_disruption(struct tb_switch *sw, bool set)
 	return __tb_switch_tmu_set_time_disruption(sw, set);
 }
 
-/**
- * tb_switch_tmu_begin_update() - Hold disruption for an intra-domain update
- * @sw: USB4 router participating in the update
- *
- * The caller serializes the complete transaction with the domain lock and
- * keeps the router runtime active. An uncertain write retains ownership;
- * only successful transaction completion may declare time reliable again.
- */
-int tb_switch_tmu_begin_update(struct tb_switch *sw)
+static int tb_switch_tmu_update_check(struct tb_switch *sw, u32 *val)
 {
-	u32 val;
 	int ret;
 
 	lockdep_assert_held(&sw->tb->lock);
@@ -381,17 +389,42 @@ int tb_switch_tmu_begin_update(struct tb_switch *sw)
 		return -EOPNOTSUPP;
 	if (sw->tmu.disruption_held)
 		return -EBUSY;
-	ret = tb_sw_read(sw, &val, TB_CFG_SWITCH,
+	ret = tb_sw_read(sw, val, TB_CFG_SWITCH,
 			 sw->tmu.cap + TMU_RTR_CS_0, 1);
 	if (ret)
 		return ret;
-	/* Do not adopt and subsequently clear unexplained disruption. */
-	if (val & (TMU_RTR_CS_0_TSNS | TMU_RTR_CS_0_IDE))
+	if (*val & (TMU_RTR_CS_0_TSNS | TMU_RTR_CS_0_IDE))
 		return -EOPNOTSUPP;
-	if (val & TMU_RTR_CS_0_TD)
-		return -EBUSY;
+	/* Do not adopt and subsequently clear unexplained disruption. */
+	return *val & TMU_RTR_CS_0_TD ? -EBUSY : 0;
+}
+
+int tb_switch_tmu_check_update(struct tb_switch *sw)
+{
+	u32 val;
+
+	return tb_switch_tmu_update_check(sw, &val);
+}
+
+/**
+ * tb_switch_tmu_begin_update() - Hold disruption for an intra-domain update
+ * @sw: USB4 router participating in the update
+ *
+ * The caller holds the domain lock and a runtime reference. Ownership begins
+ * immediately before the write; a failed inspection leaves no new hold.
+ */
+int tb_switch_tmu_begin_update(struct tb_switch *sw)
+{
+	u32 val;
+	int ret;
+
+	ret = tb_switch_tmu_update_check(sw, &val);
+	if (ret)
+		return ret;
 	sw->tmu.disruption_held = true;
-	return __tb_switch_tmu_set_time_disruption(sw, true);
+	val |= TMU_RTR_CS_0_TD;
+	return tb_switch_tmu_write(sw, &val, TB_CFG_SWITCH,
+				   sw->tmu.cap + TMU_RTR_CS_0, 1);
 }
 
 int tb_switch_tmu_complete_update(struct tb_switch *sw)
@@ -595,8 +628,8 @@ int tb_switch_tmu_post_time(struct tb_switch *sw)
 	 * Write the Grandmaster time to the Post Local Time registers
 	 * of the new switch.
 	 */
-	ret = tb_sw_write(sw, &local_time, TB_CFG_SWITCH,
-			  post_local_time_offset, 2);
+	ret = tb_switch_tmu_write(sw, &local_time, TB_CFG_SWITCH,
+				  post_local_time_offset, 2);
 	if (ret)
 		goto out;
 
@@ -610,12 +643,12 @@ int tb_switch_tmu_post_time(struct tb_switch *sw)
 	 */
 	post_time = 0xffffffff00000001ULL;
 
-	ret = tb_sw_write(sw, &post_time, TB_CFG_SWITCH, post_time_offset, 2);
+	ret = tb_switch_tmu_write(sw, &post_time, TB_CFG_SWITCH, post_time_offset, 2);
 	if (ret)
 		goto out;
 
-	ret = tb_sw_write(sw, &post_time_high, TB_CFG_SWITCH,
-			  post_time_high_offset, 1);
+	ret = tb_switch_tmu_write(sw, &post_time_high, TB_CFG_SWITCH,
+				  post_time_high_offset, 1);
 	if (ret)
 		goto out;
 
@@ -876,8 +909,8 @@ static int tb_switch_tmu_disable_objections(struct tb_switch *sw)
 
 	val &= ~TB_TIME_VSEC_3_CS_9_TMU_OBJ_MASK;
 
-	ret = tb_sw_write(sw, &val, TB_CFG_SWITCH,
-			  sw->cap_vsec_tmu + TB_TIME_VSEC_3_CS_9, 1);
+	ret = tb_switch_tmu_write(sw, &val, TB_CFG_SWITCH,
+				  sw->cap_vsec_tmu + TB_TIME_VSEC_3_CS_9, 1);
 	if (ret)
 		return ret;
 

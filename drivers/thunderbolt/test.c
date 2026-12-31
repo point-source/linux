@@ -1457,6 +1457,10 @@ struct tb_test_tmu {
 	bool settled;
 	bool fault_fired;
 	bool post_timeout;
+	bool legacy_compat;
+	bool fail_read;
+	unsigned int read_fail_after;
+	u32 read_fail_offset;
 	enum tb_test_tmu_fault fault;
 	struct tb_switch *fail;
 };
@@ -1497,6 +1501,15 @@ static int tb_test_tmu_read(struct tb_ctl *ctl, void *buffer, u64 route,
 	regs = tb_test_tmu_regs(node, port, space);
 	if (!regs)
 		return -EINVAL;
+	if (ctx->fail_read && node->sw == ctx->fail && space == TB_CFG_SWITCH &&
+	    offset == (ctx->read_fail_offset ?: TB_TEST_TMU_CAP + TMU_RTR_CS_0)) {
+		if (ctx->read_fail_after) {
+			ctx->read_fail_after--;
+		} else {
+			ctx->fail_read = false;
+			return -EIO;
+		}
+	}
 	if (!ctx->post_timeout && space == TB_CFG_SWITCH &&
 	    offset == TB_TEST_TMU_CAP + TMU_RTR_CS_24 && length == 2) {
 		regs[offset] = 0;
@@ -1563,7 +1576,8 @@ static int tb_test_tmu_write(struct tb_ctl *ctl, const void *buffer, u64 route,
 	ctx->writes++;
 	if (space == TB_CFG_SWITCH && offset == TB_TEST_TMU_CAP + TMU_RTR_CS_15)
 		ctx->attempts++;
-	if (space == TB_CFG_SWITCH && offset == TB_TEST_TMU_CAP + TMU_RTR_CS_0) {
+	if (!ctx->legacy_compat && space == TB_CFG_SWITCH &&
+	    offset == TB_TEST_TMU_CAP + TMU_RTR_CS_0) {
 		td_only = !((old ^ val) & ~TMU_RTR_CS_0_TD);
 		if (!(old & TMU_RTR_CS_0_TD) && (val & TMU_RTR_CS_0_TD)) {
 			unsigned int depth = tb_switch_depth(node->sw);
@@ -1580,7 +1594,7 @@ static int tb_test_tmu_write(struct tb_ctl *ctl, const void *buffer, u64 route,
 				ctx->early_clears++;
 		}
 	}
-	if (!ctx->programming && !td_only && space == TB_CFG_SWITCH &&
+	if (!ctx->legacy_compat && !ctx->programming && !td_only && space == TB_CFG_SWITCH &&
 	    (offset == TB_TEST_TMU_CAP + TMU_RTR_CS_0 ||
 	     offset == TB_TEST_TMU_CAP + TMU_RTR_CS_3 ||
 	     offset == TB_TEST_TMU_CAP + TMU_RTR_CS_15)) {
@@ -1600,7 +1614,7 @@ static int tb_test_tmu_write(struct tb_ctl *ctl, const void *buffer, u64 route,
 		}
 		ctx->programming = true;
 	}
-	if (!td_only) {
+	if (!ctx->legacy_compat && !td_only) {
 		for (i = 0; i < ctx->count; i++) {
 			struct tb_test_tmu_node *other = ctx->nodes[i];
 
@@ -1633,6 +1647,10 @@ static void tb_test_tmu_wait(struct tb *tb)
 		if (sw->is_unplugged)
 			continue;
 		KUNIT_EXPECT_GT(test, atomic_read(&sw->dev.power.usage_count), 0);
+		if (ctx->legacy_compat) {
+			KUNIT_EXPECT_FALSE(test, sw->tmu.disruption_held);
+			continue;
+		}
 		KUNIT_EXPECT_TRUE(test, sw->tmu.disruption_held);
 		KUNIT_EXPECT_TRUE(test, !!(node->router[TB_TEST_TMU_CAP] & TMU_RTR_CS_0_TD));
 		KUNIT_EXPECT_EQ(test, sw->clx, 0);
@@ -1795,8 +1813,10 @@ static void tb_test_tmu_balanced(struct kunit *test, struct tb_test_tmu *ctx)
 {
 	unsigned int i;
 
-	for (i = 0; i < ctx->count; i++)
+	for (i = 0; i < ctx->count; i++) {
 		KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes[i]->sw->dev.power.usage_count), 0);
+		KUNIT_EXPECT_PTR_EQ(test, ctx->nodes[i]->sw->tmu.update_mutated, NULL);
+	}
 	KUNIT_EXPECT_EQ(test, ctx->early_clears, 0);
 	KUNIT_EXPECT_EQ(test, ctx->unmarked_writes, 0);
 }
@@ -2064,7 +2084,8 @@ static void tb_test_dp_tmu_prepare_pm_error(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EINVAL);
 	sw->dev.power.runtime_error = 0;
 	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
-	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EIO);
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, sw->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_UNI);
 	tb_test_tmu_balanced(test, ctx);
 }
 
@@ -2077,11 +2098,12 @@ static void tb_test_dp_tmu_prepare_missing_host(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -ENODEV);
 	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
 	KUNIT_EXPECT_EQ(test, ctx->waits, 0);
-	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EIO);
+	ctx->root->is_unplugged = false;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
 	tb_test_tmu_balanced(test, ctx);
 }
 
-enum tb_test_tmu_unsupported {
+enum tb_test_tmu_scope {
 	TB_TEST_TMU_LEGACY,
 	TB_TEST_TMU_NO_CAP,
 	TB_TEST_TMU_TSNS,
@@ -2091,30 +2113,31 @@ enum tb_test_tmu_unsupported {
 	TB_TEST_TMU_XDOMAIN,
 };
 
-static const enum tb_test_tmu_unsupported tb_test_tmu_unsupported_cases[] = {
+static const enum tb_test_tmu_scope tb_test_tmu_scope_cases[] = {
 	TB_TEST_TMU_LEGACY, TB_TEST_TMU_NO_CAP, TB_TEST_TMU_TSNS,
 	TB_TEST_TMU_IDE, TB_TEST_TMU_V2_ORDINARY, TB_TEST_TMU_NO_ADAPTER_CAP,
 	TB_TEST_TMU_XDOMAIN,
 };
 
-static void tb_test_tmu_unsupported_desc(const enum tb_test_tmu_unsupported *param,
-					char *desc)
+static void tb_test_tmu_scope_desc(const enum tb_test_tmu_scope *param,
+				   char *desc)
 {
-	snprintf(desc, KUNIT_PARAM_DESC_SIZE, "unsupported-%u", *param);
+	snprintf(desc, KUNIT_PARAM_DESC_SIZE, "scope-%u", *param);
 }
 
-KUNIT_ARRAY_PARAM(tb_test_tmu_unsupported, tb_test_tmu_unsupported_cases,
-		 tb_test_tmu_unsupported_desc);
+KUNIT_ARRAY_PARAM(tb_test_tmu_scope, tb_test_tmu_scope_cases,
+		  tb_test_tmu_scope_desc);
 
-static void tb_test_dp_tmu_prepare_unsupported(struct kunit *test)
+static void tb_test_dp_tmu_prepare_scope(struct kunit *test)
 {
 	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
 	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
-	enum tb_test_tmu_unsupported param = *(enum tb_test_tmu_unsupported *)test->param_value;
+	enum tb_test_tmu_scope param = *(enum tb_test_tmu_scope *)test->param_value;
 	struct tb_xdomain *xd;
 
 	switch (param) {
 	case TB_TEST_TMU_LEGACY:
+		ctx->legacy_compat = true;
 		sw->config.thunderbolt_version = 0;
 		break;
 	case TB_TEST_TMU_NO_CAP:
@@ -2139,9 +2162,168 @@ static void tb_test_dp_tmu_prepare_unsupported(struct kunit *test)
 		ctx->root->ports[2].xdomain = xd;
 		break;
 	}
-	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EOPNOTSUPP);
+	if (param == TB_TEST_TMU_XDOMAIN || param == TB_TEST_TMU_V2_ORDINARY ||
+	    param == TB_TEST_TMU_NO_ADAPTER_CAP) {
+		struct tb_switch *legacy = tb_test_tmu_child(test, ctx, 3);
+
+		legacy->config.thunderbolt_version = 0;
+		legacy->tmu.mode = TB_SWITCH_TMU_MODE_HIFI_BI;
+		legacy->tmu.mode_request = legacy->tmu.mode;
+	}
+	if (param == TB_TEST_TMU_LEGACY) {
+		KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+		KUNIT_EXPECT_EQ(test, sw->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_UNI);
+		KUNIT_EXPECT_EQ(test, ctx->waits, 1);
+		KUNIT_EXPECT_EQ(test, ctx->attempts, 1);
+	} else {
+		KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EOPNOTSUPP);
+		KUNIT_EXPECT_EQ(test, ctx->waits, 0);
+		KUNIT_EXPECT_EQ(test, ctx->attempts, 0);
+	}
+	tb_test_tmu_balanced(test, ctx);
+}
+
+static void tb_test_dp_tmu_legacy_sibling(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+	struct tb_switch *legacy = tb_test_tmu_child(test, ctx, 3);
+
+	ctx->legacy_compat = true;
+	legacy->config.thunderbolt_version = 0;
+	legacy->tmu.mode = TB_SWITCH_TMU_MODE_HIFI_BI;
+	legacy->tmu.mode_request = legacy->tmu.mode;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, sw->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_UNI);
+	KUNIT_EXPECT_EQ(test, legacy->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_BI);
+	KUNIT_EXPECT_EQ(test, ctx->waits, 1);
+	tb_test_tmu_balanced(test, ctx);
+}
+
+static void tb_test_dp_tmu_legacy_deep_cache(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *first = tb_test_tmu_child(test, ctx, 1);
+	struct tb_switch *deep = tb_test_tmu_child_parent(test, ctx, first, 0x301, true);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 3);
+
+	ctx->legacy_compat = true;
+	first->config.thunderbolt_version = 0;
+	first->tmu.mode = TB_SWITCH_TMU_MODE_HIFI_BI;
+	first->tmu.mode_request = first->tmu.mode;
+	deep->config.thunderbolt_version = 0;
+	deep->tmu.mode = TB_SWITCH_TMU_MODE_OFF;
+	/* Compatibility deliberately retains 410b's first-depth-only policy. */
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, deep->tmu.mode, TB_SWITCH_TMU_MODE_OFF);
+	KUNIT_EXPECT_EQ(test, sw->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_UNI);
+	tb_test_tmu_balanced(test, ctx);
+}
+
+static void tb_test_dp_tmu_legacy_noop(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+
+	sw->config.thunderbolt_version = 0;
+	sw->tmu.mode = TB_SWITCH_TMU_MODE_HIFI_BI;
+	sw->tmu.mode_request = sw->tmu.mode;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
 	KUNIT_EXPECT_EQ(test, ctx->waits, 0);
-	KUNIT_EXPECT_EQ(test, ctx->attempts, 0);
+	tb_test_tmu_balanced(test, ctx);
+}
+
+static void tb_test_dp_tmu_read_retry(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+
+	ctx->fail = sw;
+	ctx->fail_read = true;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EIO);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
+	KUNIT_EXPECT_FALSE(test, sw->tmu.disruption_held);
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	tb_test_tmu_balanced(test, ctx);
+}
+
+static void tb_test_dp_tmu_begin_read_retry(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+
+	ctx->fail = sw;
+	ctx->fail_read = true;
+	ctx->read_fail_after = 1;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EIO);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
+	KUNIT_EXPECT_FALSE(test, sw->tmu.disruption_held);
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	tb_test_tmu_balanced(test, ctx);
+}
+
+static void tb_test_dp_tmu_plan_retry(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+
+	sw->ports[1].cap_tmu = 0;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EOPNOTSUPP);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
+	sw->ports[1].cap_tmu = TB_TEST_TMU_CAP;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	tb_test_tmu_balanced(test, ctx);
+}
+
+static void tb_test_dp_tmu_legacy_read_retry(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+
+	ctx->legacy_compat = true;
+	sw->config.thunderbolt_version = 0;
+	ctx->fail = sw;
+	ctx->fail_read = true;
+	ctx->read_fail_offset = TB_TIME_VSEC_3_CS_26;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EIO);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
+	KUNIT_EXPECT_EQ(test, sw->tmu.mode_request, TB_SWITCH_TMU_MODE_LOWRES);
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, sw->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_UNI);
+	tb_test_tmu_balanced(test, ctx);
+}
+
+static void tb_test_dp_tmu_first_write_latched(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+
+	ctx->fault = TB_TEST_TMU_MARK;
+	ctx->fail = sw;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EIO);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 1);
+	KUNIT_EXPECT_TRUE(test, sw->tmu.disruption_held);
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EIO);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 1);
+	tb_test_tmu_balanced(test, ctx);
+}
+
+static void tb_test_dp_tmu_legacy_partial_write(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+	unsigned int writes;
+
+	ctx->legacy_compat = true;
+	sw->config.thunderbolt_version = 0;
+	ctx->fault = TB_TEST_TMU_FILTER;
+	ctx->fail = sw;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EIO);
+	KUNIT_EXPECT_TRUE(test, ctx->fault_fired);
+	writes = ctx->writes;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EIO);
+	KUNIT_EXPECT_EQ(test, ctx->writes, writes);
 	tb_test_tmu_balanced(test, ctx);
 }
 
@@ -5410,8 +5592,17 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_dp_tmu_prepare_enhanced),
 	KUNIT_CASE(tb_test_dp_tmu_prepare_pm_error),
 	KUNIT_CASE(tb_test_dp_tmu_prepare_missing_host),
-	KUNIT_CASE_PARAM(tb_test_dp_tmu_prepare_unsupported,
-			tb_test_tmu_unsupported_gen_params),
+	KUNIT_CASE(tb_test_dp_tmu_legacy_sibling),
+	KUNIT_CASE(tb_test_dp_tmu_legacy_deep_cache),
+	KUNIT_CASE(tb_test_dp_tmu_legacy_noop),
+	KUNIT_CASE(tb_test_dp_tmu_read_retry),
+	KUNIT_CASE(tb_test_dp_tmu_begin_read_retry),
+	KUNIT_CASE(tb_test_dp_tmu_plan_retry),
+	KUNIT_CASE(tb_test_dp_tmu_legacy_read_retry),
+	KUNIT_CASE(tb_test_dp_tmu_first_write_latched),
+	KUNIT_CASE(tb_test_dp_tmu_legacy_partial_write),
+	KUNIT_CASE_PARAM(tb_test_dp_tmu_prepare_scope,
+			 tb_test_tmu_scope_gen_params),
 	KUNIT_CASE(tb_test_dp_granularity),
 	KUNIT_CASE(tb_test_tunnel_dp),
 	KUNIT_CASE(tb_test_tunnel_dp_chain),
