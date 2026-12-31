@@ -503,8 +503,11 @@ static int tb_dp_tmu_collect(struct device *dev, void *data)
 	router->mode = sw->tmu.mode_request;
 	router->saved_request = sw->tmu.mode_request;
 	list_add_tail(&router->list, &plan->routers);
-	if (tb_dp_tmu_required(plan, sw))
+	if (tb_dp_tmu_required(plan, sw)) {
 		plan->nr_found++;
+		if (tb_switch_is_usb4(sw) && !sw->tmu.cap)
+			return -EOPNOTSUPP;
+	}
 	if (!tb_switch_is_usb4(sw))
 		plan->compatibility = true;
 	tb_switch_for_each_port(sw, port) {

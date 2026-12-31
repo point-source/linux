@@ -2745,6 +2745,71 @@ static void tb_test_dp_tmu_affected_hifi_sibling(struct kunit *test)
 	tb_test_tmu_balanced(test, ctx);
 }
 
+enum tb_test_tmu_required_cap_case {
+	TB_TEST_TMU_REQUIRED_CHILD_NO_CAP,
+	TB_TEST_TMU_REQUIRED_ROOT_NO_CAP,
+	TB_TEST_TMU_REQUIRED_LEGACY_NO_CAP,
+	TB_TEST_TMU_UNRELATED_NO_CAP,
+};
+
+static const enum tb_test_tmu_required_cap_case tb_test_tmu_required_cap_cases[] = {
+	TB_TEST_TMU_REQUIRED_CHILD_NO_CAP, TB_TEST_TMU_REQUIRED_ROOT_NO_CAP,
+	TB_TEST_TMU_REQUIRED_LEGACY_NO_CAP, TB_TEST_TMU_UNRELATED_NO_CAP,
+};
+
+static void tb_test_tmu_required_cap_desc(const enum tb_test_tmu_required_cap_case *param,
+					  char *desc)
+{
+	snprintf(desc, KUNIT_PARAM_DESC_SIZE, "required-cap-%u", *param);
+}
+
+KUNIT_ARRAY_PARAM(tb_test_tmu_required_cap, tb_test_tmu_required_cap_cases,
+		  tb_test_tmu_required_cap_desc);
+
+static void tb_test_dp_tmu_required_cap_noop(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+	enum tb_test_tmu_required_cap_case param =
+		*(enum tb_test_tmu_required_cap_case *)test->param_value;
+	int ret = -EOPNOTSUPP;
+
+	ctx->root->tmu.mode = TB_SWITCH_TMU_MODE_HIFI_BI;
+	ctx->root->tmu.mode_request = ctx->root->tmu.mode;
+	sw->tmu.mode = TB_SWITCH_TMU_MODE_HIFI_UNI;
+	sw->tmu.mode_request = sw->tmu.mode;
+	switch (param) {
+	case TB_TEST_TMU_REQUIRED_CHILD_NO_CAP:
+		sw->tmu.cap = 0;
+		sw->tmu.mode = TB_SWITCH_TMU_MODE_OFF;
+		sw->tmu.mode_request = sw->tmu.mode;
+		break;
+	case TB_TEST_TMU_REQUIRED_ROOT_NO_CAP:
+		ctx->root->tmu.cap = 0;
+		break;
+	case TB_TEST_TMU_REQUIRED_LEGACY_NO_CAP:
+		sw->config.thunderbolt_version = 0;
+		sw->tmu.cap = 0;
+		sw->tmu.mode = TB_SWITCH_TMU_MODE_OFF;
+		sw->tmu.mode_request = sw->tmu.mode;
+		ret = 0;
+		break;
+	case TB_TEST_TMU_UNRELATED_NO_CAP: {
+		struct tb_switch *peer = tb_test_tmu_child(test, ctx, 3);
+
+		peer->tmu.cap = 0;
+		peer->tmu.mode = TB_SWITCH_TMU_MODE_HIFI_UNI;
+		peer->tmu.mode_request = peer->tmu.mode;
+		ret = 0;
+		break;
+	}
+	}
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), ret);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
+	KUNIT_EXPECT_EQ(test, ctx->waits, 0);
+	tb_test_tmu_balanced(test, ctx);
+}
+
 static void tb_test_dp_bandwidth_available(struct kunit *test)
 {
 	struct tb_switch *host, *dock, *dev;
@@ -6035,6 +6100,8 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_dp_tmu_deep_lowres_compat),
 	KUNIT_CASE(tb_test_dp_tmu_path_incomplete),
 	KUNIT_CASE(tb_test_dp_tmu_affected_hifi_sibling),
+	KUNIT_CASE_PARAM(tb_test_dp_tmu_required_cap_noop,
+			 tb_test_tmu_required_cap_gen_params),
 	KUNIT_CASE_PARAM(tb_test_dp_tmu_prepare_scope,
 			 tb_test_tmu_scope_gen_params),
 	KUNIT_CASE(tb_test_dp_granularity),
