@@ -26,3 +26,5 @@ No PR, DCO certification or extensive human-review claim is made.
 
 Project requirements: [reverse-engineering policy](https://gravitylinux.org/policies/reverse-engineering/)
 and [LLM use policy](https://gravitylinux.org/policies/llm/).
+
+Additional exposure disclosure: a web query scoped to the approved Gravity hardware-data repository unexpectedly returned off-topic Aurora snippets. No Aurora link was opened and no snippet fact was used as an implementation/discovery input. The exposure remains recorded; a context/agent change does not repair it. Direct API checks confirm the pinned Gravity dataset is canonical,non-fork and not redirected; its full45-entry inventory contains only the siblingJ616c tree for this target/SoC query. No global provenance certification is made.

@@ -22,3 +22,5 @@ macOS, original records and the established ownership/teardown constraints.
 Independent build/source checkpoint: [timing, metadata and native81](independent-preparation-81.md). Native81 is built but uninstalled; the larger time-disruption draft remains separate pending review fixes.
 
 Whole-domain timing: [held transaction draft](held-tmu-timing-draft.md),111 synthetic cases and production objects pass; non-TSP/XDomain participant-boundary review blocks integration. Native81 remains the smaller410b timing experiment.
+
+Updated generic source: [transaction and real non-TSP startup](held-tmu-timing-draft.md),147 combined synthetic cases pass. Reviewed participant/startup errors are corrected within stated bounds; wider compatibility and physical qualification remain open. Native81 stays the controlled early-promotion experiment.
