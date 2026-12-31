@@ -8,13 +8,15 @@ Historical test outcomes do not certify source provenance.
 
 | Area | Evidence and next step |
 | --- | --- |
-| Source provenance | Correction published; review the [independent evidence plan](independent-evidence-plan.md) before new implementation. |
+| Source provenance | Excluded work remains withdrawn. Capture lineage resolved with limitations; independent public Gravity hardware data supports a separate proposal. See [the new checkpoint](independent-preparation-81.md). |
 | Initial DP timing | [Independent generic draft](initial-dp-timing-draft.md),77 KUnit cases and non-KUnit objects pass; uninstalled, physical validation pending. |
 | Front-left video | Native79 and80 experimental records show72Hz PQ HDR. Review source provenance before contribution; no production claim. |
 | Dock/data/wake | Native79 records contain real USB/Ethernet, hotplug and wake measurements. Efficient bridge power and native IRQ behavior remain open. |
-| Other ports | Native80 resource candidate withdrawn. Obtain independent hardware descriptions without excluded values as discovery hints. |
+| Other ports | Independent optional SoC resource proposal and explicit lab81 variant built; no board default enablement or live qualification. Original target tree/routing remain unresolved. |
 | Audio | Runtime remains disabled. External-derived resource/role plan and draft are quarantined; derive required contracts independently. |
 | Wider compatibility | Other sinks, topologies, ports, service IRQ, formats and concurrent displays still need implementation or qualification after provenance is resolved. |
 
 No new hardware action, reboot or PR is authorized by this document. Preserve
 macOS, original records and the established ownership/teardown constraints.
+
+Independent build/source checkpoint: [timing, metadata and native81](independent-preparation-81.md). Native81 is built but uninstalled; the larger time-disruption draft remains separate pending review fixes.
