@@ -55,8 +55,14 @@ The conservative bridge-D0 policy and global one-second hotplug polling still
 have power costs. Native bridge D3 and interrupt/wake delivery remain unresolved.
 Actual sink-service IRQ forwarding was not exercised by this attachment.
 
-Next is one normal postwake dock removal/reinsertion and a review of the existing
-host-scoped polling fallback draft. Other ports, upstream-dock display routing,
+Normal postwake removal/reinsertion subsequently passed automatic17→7→17
+enumeration with base resources/default policies and HDR preserved. Fresh USB
+descriptor/MSI transactions and all three Ethernet gateway replies/RXTX/MSI
+also passed after reinsertion. Twelve-second OFF and twenty-second ON recordings
+retain visible picture within decoded-image coverage; both observers/cameras
+closed normally without trace loss and restored settings.
+
+Next is the [host-scoped polling candidate](native79-candidate.md). Other ports, upstream-dock display routing,
 Dell and other sinks, audio, MST, DSC and concurrent external displays still need
 implementation or qualification. No additional stability soak is justified solely
 by the short initial acquisition capture. No PR was opened; macOS remained protected.

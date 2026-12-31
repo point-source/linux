@@ -33,8 +33,9 @@ Its Apple tunneled-host scope includes other SoCs needing validation, and it
 retains standard startup delay/interval behavior. An event-triggered standard
 status recheck remains a later option requiring lifetime and locking work.
 
-Next: verify one normal postwake dock removal/reinsertion and adapt the existing
-host-scoped polling fallback. Full-hierarchy default-policy wake now passes on78. The source extends the
+Next: finish and qualify the79 host-scoped polling fallback without the global
+force option. Native78 full-hierarchy wake, normal postwake hotplug and real
+post-reinsertion USB/Ethernet data all pass. The source extends the
 generic host capability and adds no monitor identity. Native bridge D3/IRQ
 delivery and other ports/topologies remain later work. Keep storage unmounted and unwritten.
 FireWire is disabled in this configuration; its assigned but unbound function

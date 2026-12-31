@@ -1,0 +1,86 @@
+Subject: [RFC PATCH] PCI: Scope native hotplug polling to opted-in hosts
+
+Base: 1e91aeda10e032eb28a871d690009b309a06bf30
+Candidate: 6ae2bb97444852cb21d4188f75df40d9043c5624
+Use git apply --unidiff-zero. Lab-label-only changes are excluded.
+No native IRQ or runtime validation claim is made.
+
+Assisted-By: LLM
+---
+diff --git a/drivers/pci/controller/pcie-apple.c b/drivers/pci/controller/pcie-apple.c
+index 89bf86e53e..c4805430d5 100644
+--- a/drivers/pci/controller/pcie-apple.c
++++ b/drivers/pci/controller/pcie-apple.c
+@@ -1581,0 +1582 @@ static int apple_pcie_probe(struct platform_device *pdev)
++	bridge->native_hotplug_poll = hw->tunneled;
+diff --git a/drivers/pci/hotplug/pciehp.h b/drivers/pci/hotplug/pciehp.h
+index debc79b0ad..21e6e1e7a0 100644
+--- a/drivers/pci/hotplug/pciehp.h
++++ b/drivers/pci/hotplug/pciehp.h
+@@ -70,2 +70,2 @@ extern int pciehp_poll_time;
+- * @poll_thread: thread to poll for slot events if no IRQ is available,
+- *	enabled with pciehp_poll_mode module parameter
++ * @poll_mode: polling policy selected once during controller initialization
++ * @poll_thread: thread to poll for slot events if @poll_mode is set
+@@ -105,0 +106 @@ struct controller {
++	unsigned int poll_mode:1;
+diff --git a/drivers/pci/hotplug/pciehp_ctrl.c b/drivers/pci/hotplug/pciehp_ctrl.c
+index 7805f697a0..2989caddfc 100644
+--- a/drivers/pci/hotplug/pciehp_ctrl.c
++++ b/drivers/pci/hotplug/pciehp_ctrl.c
+@@ -144 +144 @@ void pciehp_request(struct controller *ctrl, int action)
+-	if (!pciehp_poll_mode)
++	if (!ctrl->poll_mode)
+diff --git a/drivers/pci/hotplug/pciehp_hpc.c b/drivers/pci/hotplug/pciehp_hpc.c
+index 4c62140a3c..2f549b3402 100644
+--- a/drivers/pci/hotplug/pciehp_hpc.c
++++ b/drivers/pci/hotplug/pciehp_hpc.c
+@@ -62 +62 @@ static inline int pciehp_request_irq(struct controller *ctrl)
+-	if (pciehp_poll_mode) {
++	if (ctrl->poll_mode) {
+@@ -80 +80 @@ static inline void pciehp_free_irq(struct controller *ctrl)
+-	if (pciehp_poll_mode)
++	if (ctrl->poll_mode)
+@@ -114 +114 @@ static void pcie_wait_cmd(struct controller *ctrl)
+-	unsigned int msecs = pciehp_poll_mode ? 2500 : 1000;
++	unsigned int msecs = ctrl->poll_mode ? 2500 : 1000;
+@@ -607 +607 @@ static void pciehp_ignore_link_change(struct controller *ctrl,
+-	if (pciehp_poll_mode)
++	if (ctrl->poll_mode)
+@@ -635 +635 @@ static irqreturn_t pciehp_isr(int irq, void *dev_id)
+-	    (!(ctrl->slot_ctrl & PCI_EXP_SLTCTL_HPIE) && !pciehp_poll_mode))
++	    (!(ctrl->slot_ctrl & PCI_EXP_SLTCTL_HPIE) && !ctrl->poll_mode))
+@@ -695 +695 @@ static irqreturn_t pciehp_isr(int irq, void *dev_id)
+-		if (pci_dev_msi_enabled(pdev) && !pciehp_poll_mode)
++		if (pci_dev_msi_enabled(pdev) && !ctrl->poll_mode)
+@@ -806,0 +807,2 @@ static int pciehp_poll(void *data)
++		int poll_time;
++
+@@ -812,2 +814,3 @@ static int pciehp_poll(void *data)
+-		if (pciehp_poll_time <= 0 || pciehp_poll_time > 60)
+-			pciehp_poll_time = 2; /* clamp to sane value */
++		poll_time = READ_ONCE(pciehp_poll_time);
++		if (poll_time <= 0 || poll_time > 60)
++			poll_time = 2; /* clamp to sane value */
+@@ -815 +818 @@ static int pciehp_poll(void *data)
+-		schedule_timeout_idle(pciehp_poll_time * HZ);
++		schedule_timeout_idle(poll_time * HZ);
+@@ -846 +849 @@ static void pcie_enable_notification(struct controller *ctrl)
+-	if (!pciehp_poll_mode)
++	if (!ctrl->poll_mode)
+@@ -848 +851 @@ static void pcie_enable_notification(struct controller *ctrl)
+-	if (!pciehp_poll_mode && !NO_CMD_CMPL(ctrl))
++	if (!ctrl->poll_mode && !NO_CMD_CMPL(ctrl))
+@@ -885 +888 @@ void pcie_enable_interrupt(struct controller *ctrl)
+-	if (!pciehp_poll_mode)
++	if (!ctrl->poll_mode)
+@@ -1012,0 +1016 @@ struct controller *pcie_init(struct pcie_device *dev)
++	struct pci_host_bridge *host = pci_find_host_bridge(pdev->bus);
+@@ -1018,0 +1023 @@ struct controller *pcie_init(struct pcie_device *dev)
++	ctrl->poll_mode = pciehp_poll_mode || (host && host->native_hotplug_poll);
+diff --git a/include/linux/pci.h b/include/linux/pci.h
+index 192321391f..fe5d63cb49 100644
+--- a/include/linux/pci.h
++++ b/include/linux/pci.h
+@@ -665,0 +666 @@ struct pci_host_bridge {
++	unsigned int	native_hotplug_poll:1;	/* Poll native PCIe hotplug events */
