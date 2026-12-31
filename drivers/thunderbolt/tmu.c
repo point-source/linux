@@ -8,6 +8,7 @@
  */
 
 #include <linux/delay.h>
+#include <kunit/static_stub.h>
 
 #include "tb.h"
 
@@ -1010,6 +1011,8 @@ out:
 int tb_switch_tmu_enable(struct tb_switch *sw)
 {
 	int ret, err;
+
+	KUNIT_STATIC_STUB_REDIRECT(tb_switch_tmu_enable, sw);
 
 	if (tb_switch_tmu_is_enabled(sw))
 		return 0;

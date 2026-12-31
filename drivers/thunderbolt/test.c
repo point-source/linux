@@ -9,6 +9,7 @@
 #include <kunit/test.h>
 #include <kunit/static_stub.h>
 #include <linux/idr.h>
+#include <linux/pm_runtime.h>
 
 #include "apple-dp-source.h"
 #include "nhi.h"
@@ -1410,6 +1411,227 @@ static void tb_test_tunnel_pcie(struct kunit *test)
 
 static void tb_test_dp_tunnel_active(struct tb_tunnel *tunnel)
 {
+}
+
+struct tb_test_tmu {
+	struct tb *tb;
+	struct tb_nhi nhi;
+	struct tb_switch *root;
+	struct tb_switch *fail;
+	struct list_head *tunnels;
+	unsigned int enables;
+	unsigned int shared_rate;
+};
+
+static int tb_test_tmu_enable(struct tb_switch *sw)
+{
+	struct kunit *test = kunit_get_current_test();
+	struct tb_test_tmu *ctx = test->priv;
+
+	KUNIT_EXPECT_PTR_EQ(test, sw->tb, ctx->tb);
+	ctx->enables++;
+	if (sw == ctx->fail) {
+		/* Model change_mode_prev restoring the shared parent's old rate. */
+		ctx->shared_rate = 1000;
+		return -EIO;
+	}
+	ctx->shared_rate = 16;
+	sw->tmu.mode = sw->tmu.mode_request;
+	return 0;
+}
+
+static void tb_test_tmu_device_del(void *data)
+{
+	device_del(data);
+}
+
+static void tb_test_tmu_pm_disable(void *data)
+{
+	pm_runtime_disable(data);
+}
+
+static void tb_test_tmu_add(struct kunit *test, struct tb_switch *sw,
+			   const char *name)
+{
+	sw->dev.type = &tb_switch_type;
+	KUNIT_ASSERT_EQ(test, dev_set_name(&sw->dev, "%s", name), 0);
+	KUNIT_ASSERT_EQ(test, device_add(&sw->dev), 0);
+	KUNIT_ASSERT_EQ(test, kunit_add_action_or_reset(test,
+					 tb_test_tmu_device_del, &sw->dev), 0);
+	pm_runtime_no_callbacks(&sw->dev);
+	KUNIT_ASSERT_EQ(test, pm_runtime_set_active(&sw->dev), 0);
+	if (sw->rpm) {
+		pm_runtime_enable(&sw->dev);
+		KUNIT_ASSERT_EQ(test, kunit_add_action_or_reset(test,
+					 tb_test_tmu_pm_disable, &sw->dev), 0);
+	}
+}
+
+static struct tb_test_tmu *tb_test_tmu_init(struct kunit *test)
+{
+	static const struct tb_cm_ops cm_ops;
+	struct tb_test_tmu *ctx = kunit_kzalloc(test, sizeof(*ctx), GFP_KERNEL);
+
+	KUNIT_ASSERT_NOT_NULL(test, ctx);
+	ctx->root = alloc_host_usb4(test);
+	KUNIT_ASSERT_NOT_NULL(test, ctx->root);
+	ctx->tb = tb_test_alloc_domain(test, ctx->root, &ctx->tunnels);
+	KUNIT_ASSERT_NOT_NULL(test, ctx->tb);
+	ctx->tb->dev.init_name = "tb-tmu-test";
+	ctx->tb->cm_ops = &cm_ops;
+	ctx->nhi.dev = &ctx->root->dev;
+	ctx->tb->nhi = &ctx->nhi;
+	ctx->root->tb = ctx->tb;
+	ctx->root->rpm = true;
+	ctx->shared_rate = 1000;
+	test->priv = ctx;
+	tb_test_tmu_add(test, ctx->root, "tb-tmu-root");
+	kunit_activate_static_stub(test, tb_switch_tmu_enable, tb_test_tmu_enable);
+	return ctx;
+}
+
+static struct tb_switch *tb_test_tmu_child_pm(struct kunit *test,
+					    struct tb_test_tmu *ctx, u64 route,
+					    bool rpm)
+{
+	struct tb_switch *sw = alloc_switch(test, route, 1, 1);
+	char name[32];
+
+	KUNIT_ASSERT_NOT_NULL(test, sw);
+	sw->tb = ctx->tb;
+	sw->rpm = rpm;
+	sw->dev.parent = &ctx->root->dev;
+	sw->tmu.cap = 1;
+	sw->tmu.mode = TB_SWITCH_TMU_MODE_LOWRES;
+	sw->tmu.mode_request = TB_SWITCH_TMU_MODE_LOWRES;
+	sw->tmu.has_ucap = true;
+	sw->clx = TB_CL1;
+	snprintf(name, sizeof(name), "tb-tmu-%llx", route);
+	tb_test_tmu_add(test, sw, name);
+	return sw;
+}
+
+static struct tb_switch *tb_test_tmu_child(struct kunit *test,
+					 struct tb_test_tmu *ctx, u64 route)
+{
+	return tb_test_tmu_child_pm(test, ctx, route, true);
+}
+
+static int tb_test_tmu_prepare(struct tb_test_tmu *ctx)
+{
+	int ret;
+
+	mutex_lock(&ctx->tb->lock);
+	ret = tb_test_prepare_dp_tmu(ctx->tb);
+	mutex_unlock(&ctx->tb->lock);
+	return ret;
+}
+
+static void tb_test_dp_tmu_prepare(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, sw->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_UNI);
+	KUNIT_EXPECT_EQ(test, ctx->shared_rate, 16);
+	KUNIT_EXPECT_EQ(test, ctx->enables, 1);
+	KUNIT_EXPECT_EQ(test, atomic_read(&sw->dev.power.usage_count), 0);
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, ctx->enables, 1);
+}
+
+static void tb_test_dp_tmu_prepare_bidir(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+
+	sw->clx = 0;
+	sw->tmu.has_ucap = false;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, sw->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_BI);
+	KUNIT_EXPECT_EQ(test, ctx->enables, 1);
+}
+
+static void tb_test_dp_tmu_prepare_existing(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+	struct tb_tunnel existing = { .type = TB_TUNNEL_DP };
+
+	list_add_tail(&existing.list, ctx->tunnels);
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, sw->tmu.mode, TB_SWITCH_TMU_MODE_LOWRES);
+	KUNIT_EXPECT_EQ(test, ctx->enables, 0);
+	list_del(&existing.list);
+}
+
+static void tb_test_dp_tmu_prepare_failed(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *first = tb_test_tmu_child(test, ctx, 1);
+	struct tb_switch *second = tb_test_tmu_child(test, ctx, 3);
+
+	ctx->fail = second;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EIO);
+	KUNIT_EXPECT_EQ(test, first->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_UNI);
+	KUNIT_EXPECT_EQ(test, second->tmu.mode, TB_SWITCH_TMU_MODE_LOWRES);
+	KUNIT_EXPECT_EQ(test, ctx->shared_rate, 1000);
+	KUNIT_EXPECT_EQ(test, ctx->enables, 2);
+	KUNIT_EXPECT_EQ(test, atomic_read(&first->dev.power.usage_count), 0);
+	KUNIT_EXPECT_EQ(test, atomic_read(&second->dev.power.usage_count), 0);
+	ctx->fail = NULL;
+	/* Even apparently matching caches cannot clear a failed preparation. */
+	second->tmu.mode = second->tmu.mode_request;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EIO);
+	KUNIT_EXPECT_EQ(test, ctx->enables, 2);
+}
+
+static void tb_test_dp_tmu_prepare_incomplete(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+
+	sw->tmu.mode = TB_SWITCH_TMU_MODE_OFF;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), -EIO);
+	KUNIT_EXPECT_EQ(test, ctx->enables, 0);
+}
+
+static void tb_test_dp_tmu_prepare_suspended(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+
+	pm_runtime_disable(&sw->dev);
+	KUNIT_ASSERT_EQ(test, pm_runtime_set_suspended(&sw->dev), 0);
+	pm_runtime_enable(&sw->dev);
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, ctx->enables, 1);
+	KUNIT_EXPECT_EQ(test, atomic_read(&sw->dev.power.usage_count), 0);
+}
+
+static void tb_test_dp_tmu_prepare_always_on(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child_pm(test, ctx, 1, false);
+
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, ctx->enables, 1);
+	KUNIT_EXPECT_EQ(test, atomic_read(&sw->dev.power.usage_count), 0);
+}
+
+static void tb_test_dp_tmu_prepare_unplugged(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *gone = tb_test_tmu_child(test, ctx, 1);
+	struct tb_switch *live = tb_test_tmu_child(test, ctx, 3);
+
+	gone->is_unplugged = true;
+	ctx->fail = gone;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, gone->tmu.mode, TB_SWITCH_TMU_MODE_LOWRES);
+	KUNIT_EXPECT_EQ(test, live->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_UNI);
+	KUNIT_EXPECT_EQ(test, ctx->enables, 1);
 }
 
 static void tb_test_dp_bandwidth_available(struct kunit *test)
@@ -4660,6 +4882,14 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_path_mixed_chain_reverse),
 	KUNIT_CASE(tb_test_tunnel_pcie),
 	KUNIT_CASE(tb_test_dp_bandwidth_available),
+	KUNIT_CASE(tb_test_dp_tmu_prepare),
+	KUNIT_CASE(tb_test_dp_tmu_prepare_bidir),
+	KUNIT_CASE(tb_test_dp_tmu_prepare_existing),
+	KUNIT_CASE(tb_test_dp_tmu_prepare_failed),
+	KUNIT_CASE(tb_test_dp_tmu_prepare_incomplete),
+	KUNIT_CASE(tb_test_dp_tmu_prepare_suspended),
+	KUNIT_CASE(tb_test_dp_tmu_prepare_always_on),
+	KUNIT_CASE(tb_test_dp_tmu_prepare_unplugged),
 	KUNIT_CASE(tb_test_dp_granularity),
 	KUNIT_CASE(tb_test_tunnel_dp),
 	KUNIT_CASE(tb_test_tunnel_dp_chain),

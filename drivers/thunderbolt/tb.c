@@ -64,6 +64,8 @@ MODULE_PARM_DESC(asym_threshold,
  *		    events and exit if this is not set (it needs to
  *		    acquire the lock one more time). Used to drain wq
  *		    after cfg has been paused.
+ * @dp_tmu_failed: Timing preparation failed before the first DP tunnel.
+ *		    Do not trust cached modes until the domain is reprobed.
  * @remove_work: Work used to remove any unplugged routers after
  *		 runtime resume
  * @groups: Bandwidth groups used in this domain.
@@ -72,6 +74,7 @@ struct tb_cm {
 	struct list_head tunnel_list;
 	struct list_head dp_resources;
 	bool hotplug_active;
+	bool dp_tmu_failed;
 	struct delayed_work remove_work;
 	struct tb_bandwidth_group groups[MAX_GROUPS];
 };
@@ -294,17 +297,40 @@ static bool tb_disable_clx(struct tb_switch *sw)
 	return disabled;
 }
 
+static int tb_dp_pm_get(struct tb_switch *sw)
+{
+	/* Older always-on routers do not enable runtime PM. */
+	if (!sw->rpm) {
+		pm_runtime_get_noresume(&sw->dev);
+		return 0;
+	}
+	return pm_runtime_resume_and_get(&sw->dev);
+}
+
 static int tb_increase_switch_tmu_accuracy(struct device *dev, void *data)
 {
 	struct tb_switch *sw;
+	bool *changed = data;
+	int ret = 0;
 
 	sw = tb_to_switch(dev);
-	if (!sw)
+	if (!sw || (changed && sw->is_unplugged))
 		return 0;
+
+	if (changed) {
+		ret = tb_dp_pm_get(sw);
+		if (ret < 0)
+			return ret;
+	}
+
+	/* Do not hide an incomplete connection-time setup during preflight. */
+	if (changed && sw->tmu.cap && !tb_switch_tmu_is_enabled(sw)) {
+		ret = -EIO;
+		goto out;
+	}
 
 	if (tb_switch_tmu_is_configured(sw, TB_SWITCH_TMU_MODE_LOWRES)) {
 		enum tb_switch_tmu_mode mode;
-		int ret;
 
 		if (tb_switch_clx_is_enabled(sw, TB_CL1))
 			mode = TB_SWITCH_TMU_MODE_HIFI_UNI;
@@ -312,34 +338,78 @@ static int tb_increase_switch_tmu_accuracy(struct device *dev, void *data)
 			mode = TB_SWITCH_TMU_MODE_HIFI_BI;
 
 		ret = tb_switch_tmu_configure(sw, mode);
-		if (ret)
-			return ret;
-
-		return tb_switch_tmu_enable(sw);
+		if (!ret)
+			ret = tb_switch_tmu_enable(sw);
+		if (!ret && changed)
+			*changed = true;
 	}
-
-	return 0;
+out:
+	if (changed) {
+		pm_runtime_mark_last_busy(&sw->dev);
+		pm_runtime_put_autosuspend(&sw->dev);
+	}
+	return ret;
 }
 
-static void tb_increase_tmu_accuracy(struct tb_tunnel *tunnel)
+static int tb_increase_tmu_accuracy(struct tb *tb, bool *changed)
 {
 	struct tb_switch *sw;
 
-	if (!tunnel)
-		return;
-
 	/*
-	 * Once first DP tunnel is established we change the TMU
-	 * accuracy of first depth child routers (and the host router)
-	 * to the highest. This is needed for the DP tunneling to work
-	 * but also allows CL0s.
+	 * Raise the accuracy of first depth child routers and their shared
+	 * host source for DP tunneling. The caller owns path ordering and
+	 * convergence when this changes a mode.
 	 *
 	 * If both routers are v2 then we don't need to do anything as
 	 * they are using enhanced TMU mode that allows all CLx.
 	 */
-	sw = tunnel->tb->root_switch;
-	device_for_each_child(&sw->dev, NULL, tb_increase_switch_tmu_accuracy);
+	sw = tb->root_switch;
+	return device_for_each_child(&sw->dev, changed,
+				    tb_increase_switch_tmu_accuracy);
 }
+
+static int tb_prepare_dp_tmu(struct tb *tb)
+{
+	struct tb_cm *tcm = tb_priv(tb);
+	struct tb_tunnel *existing;
+	bool changed = false;
+	int ret;
+
+	lockdep_assert_held(&tb->lock);
+
+	if (tcm->dp_tmu_failed)
+		return -EIO;
+
+	/* Changing a live DP timing domain requires a separate teardown flow. */
+	list_for_each_entry(existing, &tcm->tunnel_list, list) {
+		if (tb_tunnel_is_dp(existing))
+			return 0;
+	}
+
+	ret = tb_increase_tmu_accuracy(tb, &changed);
+	if (ret) {
+		/*
+		 * An enable failure may restore a shared parent rate while another
+		 * child's cache still says HiFi. Do not accept a later cache-only
+		 * success. Reprobing the domain rebuilds this state from hardware.
+		 */
+		tcm->dp_tmu_failed = true;
+		tb_warn(tb, "failed to prepare DP timing: %d\n", ret);
+		return ret;
+	}
+
+	/* CM Guide 7.4.3: converge before setting up the first full DP path. */
+	if (changed)
+		msleep(50);
+	return 0;
+}
+
+#if IS_ENABLED(CONFIG_USB4_KUNIT_TEST)
+int tb_test_prepare_dp_tmu(struct tb *tb)
+{
+	return tb_prepare_dp_tmu(tb);
+}
+#endif
 
 static int tb_switch_tmu_hifi_uni_required(struct device *dev, void *not_used)
 {
@@ -444,7 +514,8 @@ static void tb_switch_discover_tunnels(struct tb_switch *sw,
 		case TB_TYPE_DP_HDMI_IN:
 			tunnel = tb_tunnel_discover_dp(tb, port, alloc_hopids,
 						       tb_dp_tunnel_active);
-			tb_increase_tmu_accuracy(tunnel);
+			if (tunnel)
+				tb_increase_tmu_accuracy(tb, NULL);
 			break;
 
 		case TB_TYPE_PCIE_DOWN:
@@ -2652,7 +2723,7 @@ static void tb_dp_tunnel_active(struct tb_tunnel *tunnel)
 			 * router's 1st children TMU mode to HiFi for
 			 * CL0s to work.
 			 */
-			tb_increase_tmu_accuracy(tunnel);
+			tb_increase_tmu_accuracy(tb, NULL);
 		}
 	} else {
 		struct tb_port *in = tunnel->src_port;
@@ -2708,8 +2779,12 @@ static bool tb_tunnel_one_dp(struct tb *tb, struct tb_port *in,
 	 * and keeps the domain from runtime suspending while the DP
 	 * tunnel is active.
 	 */
-	pm_runtime_get_sync(&in->sw->dev);
-	pm_runtime_get_sync(&out->sw->dev);
+	ret = tb_dp_pm_get(in->sw);
+	if (ret < 0)
+		return false;
+	ret = tb_dp_pm_get(out->sw);
+	if (ret < 0)
+		goto err_in_rpm_put;
 
 	if (tb_switch_alloc_dp_resource(in->sw, in)) {
 		tb_port_dbg(in, "no resource available for DP IN, not tunneling\n");
@@ -2735,6 +2810,10 @@ static bool tb_tunnel_one_dp(struct tb *tb, struct tb_port *in,
 
 	tb_dbg(tb, "available bandwidth for new DP tunnel %u/%u Mb/s\n",
 	       available_up, available_down);
+
+	ret = tb_prepare_dp_tmu(tb);
+	if (ret)
+		goto err_reclaim_usb;
 
 	tunnel = tb_tunnel_alloc_dp(tb, in, out, link_nr, available_up,
 				    available_down, tb_dp_tunnel_active);
@@ -2768,6 +2847,7 @@ err_dealloc_dp:
 err_rpm_put:
 	pm_runtime_mark_last_busy(&out->sw->dev);
 	pm_runtime_put_autosuspend(&out->sw->dev);
+err_in_rpm_put:
 	pm_runtime_mark_last_busy(&in->sw->dev);
 	pm_runtime_put_autosuspend(&in->sw->dev);
 	return false;
