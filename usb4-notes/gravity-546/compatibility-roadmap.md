@@ -16,6 +16,6 @@ Read the [provenance notice](provenance-hold.md). The withdrawn native #80 resou
 | Audio | Disabled; excluded draft remains quarantined. | Derive resources and the complete role/activation contract from admissible evidence before implementation. |
 | Contribution readiness | Independent topics and sanitized evidence are pushed. No PR is open. | Hardware qualification, focused cleanup, bindings/review and broader regressions after functional gaps close; owner confirmation before PR. |
 
-Native #81 is built, packaged and has a qualified private initramfs, but remains uninstalled. The separate 147-case source is also uninstalled. No new hardware result or standards conformance is claimed. See [the build checkpoint](independent-preparation-81.md), [the generic transaction topic](held-tmu-timing-draft.md) and [the restoration audit](generic-resume-audit.md).
+Native #81 is installed and armed for its first one-shot boot; the stock default and #79 rollback remain intact. The separate 147-case source is uninstalled. First81 attachment and standards conformance remain unqualified. See [the preboot checkpoint](boot81-readiness.md). See [the build checkpoint](independent-preparation-81.md), [the generic transaction topic](held-tmu-timing-draft.md) and [the restoration audit](generic-resume-audit.md).
 
 The immediate boundary is one coordinated #81 reboot/login followed by one observed monitor power-on. Preserve both macOS installations, original boot bundles, stock default and #79 rollback. Never replay a consumed attempt or use an old tracing-readiness receipt.
