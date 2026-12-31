@@ -467,7 +467,8 @@ static int tb_dp_tmu_nonparticipant(struct tb_dp_tmu_plan *plan,
 		if (port->xdomain)
 			return 0;
 		if (port->config.type == TB_TYPE_INACTIVE ||
-		    (tb_port_is_null(port) && tb_is_upstream_port(port)))
+		    (tb_port_is_null(port) && tb_is_upstream_port(port)) ||
+		    tb_port_is_usb3_up(port))
 			continue;
 		/* Keep downstream, DP and unqualified PCIe/other adapters in scope. */
 		return 0;

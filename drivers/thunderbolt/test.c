@@ -2435,7 +2435,7 @@ static struct tb_switch *tb_test_tmu_nonparticipant_leaf(struct kunit *test,
 	return sw;
 }
 
-static void tb_test_dp_tmu_nonparticipant(struct kunit *test)
+static void tb_test_dp_tmu_nonparticipant_common(struct kunit *test, bool usb3_up)
 {
 	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
 	struct tb_switch *parent = tb_test_tmu_child(test, ctx, 1);
@@ -2446,6 +2446,8 @@ static void tb_test_dp_tmu_nonparticipant(struct kunit *test)
 	struct tb_test_tmu_node *before;
 	u32 *peer_before;
 
+	if (usb3_up)
+		sw->ports[12].config.type = TB_TYPE_USB3_UP;
 	before = kunit_kmalloc(test, sizeof(*before), GFP_KERNEL);
 	peer_before = kunit_kmalloc(test, sizeof(peer->port[0]), GFP_KERNEL);
 	KUNIT_ASSERT_NOT_NULL(test, before);
@@ -2461,20 +2463,30 @@ static void tb_test_dp_tmu_nonparticipant(struct kunit *test)
 	tb_test_tmu_balanced(test, ctx);
 }
 
+static void tb_test_dp_tmu_nonparticipant(struct kunit *test)
+{
+	tb_test_dp_tmu_nonparticipant_common(test, false);
+}
+
+static void tb_test_dp_tmu_nonparticipant_usb3_up(struct kunit *test)
+{
+	tb_test_dp_tmu_nonparticipant_common(test, true);
+}
+
 enum tb_test_tmu_nonparticipant_case {
 	TB_TEST_TMU_SELECTED_TSNS,
 	TB_TEST_TMU_PEER_ENABLED,
 	TB_TEST_TMU_SUPPORTED_OFF,
 	TB_TEST_TMU_NONLEAF_TSNS,
 	TB_TEST_TMU_PCIE_TSNS,
-	TB_TEST_TMU_USB3_TSNS,
+	TB_TEST_TMU_USB3_DOWN_TSNS,
 	TB_TEST_TMU_PEER_UNCONNECTED,
 	TB_TEST_TMU_HELD_TSNS,
 };
 
 static const enum tb_test_tmu_nonparticipant_case tb_test_tmu_nonparticipant_cases[] = {
 	TB_TEST_TMU_SELECTED_TSNS, TB_TEST_TMU_PEER_ENABLED, TB_TEST_TMU_SUPPORTED_OFF,
-	TB_TEST_TMU_NONLEAF_TSNS, TB_TEST_TMU_PCIE_TSNS, TB_TEST_TMU_USB3_TSNS,
+	TB_TEST_TMU_NONLEAF_TSNS, TB_TEST_TMU_PCIE_TSNS, TB_TEST_TMU_USB3_DOWN_TSNS,
 	TB_TEST_TMU_PEER_UNCONNECTED, TB_TEST_TMU_HELD_TSNS,
 };
 
@@ -2517,8 +2529,8 @@ static void tb_test_dp_tmu_nonparticipant_scope(struct kunit *test)
 	case TB_TEST_TMU_PCIE_TSNS:
 		sw->ports[9].config.type = TB_TYPE_PCIE_UP;
 		break;
-	case TB_TEST_TMU_USB3_TSNS:
-		sw->ports[12].config.type = TB_TYPE_USB3_UP;
+	case TB_TEST_TMU_USB3_DOWN_TSNS:
+		sw->ports[12].config.type = TB_TYPE_USB3_DOWN;
 		break;
 	case TB_TEST_TMU_PEER_UNCONNECTED:
 		down->remote = NULL;
@@ -6011,6 +6023,7 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_dp_tmu_first_write_latched),
 	KUNIT_CASE(tb_test_dp_tmu_legacy_partial_write),
 	KUNIT_CASE(tb_test_dp_tmu_nonparticipant),
+	KUNIT_CASE(tb_test_dp_tmu_nonparticipant_usb3_up),
 	KUNIT_CASE_PARAM(tb_test_dp_tmu_nonparticipant_scope,
 			 tb_test_tmu_nonparticipant_gen_params),
 	KUNIT_CASE(tb_test_dp_tmu_nonparticipant_read_retry),
