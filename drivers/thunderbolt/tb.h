@@ -97,6 +97,7 @@ enum tb_switch_tmu_mode {
  * struct tb_switch_tmu - Structure holding router TMU configuration
  * @cap: Offset to the TMU capability (%0 if not found)
  * @has_ucap: Does the switch support uni-directional mode
+ * @unsupported: USB4 router reports Time Synchronization Not Supported
  * @mode: TMU mode related to the upstream router. Reflects the HW
  *	  setting. Don't care for host router.
  * @mode_request: TMU mode requested to set. Related to upstream router.
@@ -107,6 +108,7 @@ enum tb_switch_tmu_mode {
 struct tb_switch_tmu {
 	int cap;
 	bool has_ucap;
+	bool unsupported;
 	enum tb_switch_tmu_mode mode;
 	enum tb_switch_tmu_mode mode_request;
 	bool disruption_held;
@@ -786,6 +788,7 @@ struct tb *tb_test_alloc_domain(struct kunit *test, struct tb_switch *root,
 				struct list_head **tunnels);
 void tb_test_dp_clock_domain_lookup(struct tb *tb, u64 id);
 int tb_test_prepare_dp_tmu(struct tb *tb, struct tb_port *in, struct tb_port *out);
+int tb_test_enable_tmu(struct tb_switch *sw, bool new_link);
 #endif
 #if IS_ENABLED(CONFIG_KUNIT)
 void tb_dp_tmu_wait(struct tb *tb);

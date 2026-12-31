@@ -1576,6 +1576,12 @@ static int tb_test_tmu_write(struct tb_ctl *ctl, const void *buffer, u64 route,
 		return -EINVAL;
 	old = regs[offset];
 	val = *(const u32 *)buffer;
+	if (node->router[TB_TEST_TMU_CAP] & TMU_RTR_CS_0_TSNS) {
+		/* Model read-only non-TSP registers which acknowledge writes. */
+		ctx->writes++;
+		KUNIT_FAIL(test, "write to non-TSP router %llx", route);
+		return 0;
+	}
 	KUNIT_EXPECT_FALSE(test, node->nonparticipant);
 	for (i = 0; i < ctx->count; i++) {
 		struct tb_switch *sw = ctx->nodes[i]->sw;
@@ -2471,6 +2477,241 @@ static void tb_test_dp_tmu_nonparticipant(struct kunit *test)
 static void tb_test_dp_tmu_nonparticipant_usb3_up(struct kunit *test)
 {
 	tb_test_dp_tmu_nonparticipant_common(test, true);
+}
+
+/* Supply real capability headers and let TMU initialization discover them. */
+static void tb_test_tmu_startup_regs(struct tb_test_tmu *ctx,
+				     struct tb_switch *sw, bool non_tsp,
+				     unsigned int version)
+{
+	struct tb_test_tmu_node *node = tb_test_tmu_node(ctx, tb_route(sw));
+	struct tb_port *port;
+
+	sw->config.enabled = 1;
+	sw->config.first_cap_offset = TB_TEST_TMU_CAP;
+	sw->config.thunderbolt_version = FIELD_PREP(USB4_VERSION_MAJOR_MASK, version);
+	memset(&sw->tmu, 0, sizeof(sw->tmu));
+	if (non_tsp) {
+		memset(node->router, 0, sizeof(node->router));
+		memset(node->port, 0, sizeof(node->port));
+		node->router[TB_TEST_TMU_CAP] = TMU_RTR_CS_0_TSNS |
+			FIELD_PREP(TMU_RTR_CS_0_FREQ_WIND_MASK, 800);
+	}
+	node->router[TB_TEST_TMU_CAP] |= TB_SWITCH_CAP_TMU << 8;
+	tb_switch_for_each_port(sw, port) {
+		port->config.first_cap_offset = TB_TEST_TMU_CAP;
+		port->cap_tmu = 0;
+		node->port[port->port][TB_TEST_TMU_CAP] = TB_PORT_CAP_TIME1 << 8;
+		if (non_tsp)
+			port->config.type = TB_TYPE_INACTIVE;
+	}
+	if (non_tsp) {
+		tb_upstream_port(sw)->config.type = TB_TYPE_PORT;
+		sw->ports[12].config.type = TB_TYPE_USB3_UP;
+	}
+}
+
+static void tb_test_tmu_startup_off(struct kunit *test, struct tb_switch *sw)
+{
+	KUNIT_EXPECT_TRUE(test, sw->tmu.unsupported);
+	KUNIT_EXPECT_EQ(test, sw->tmu.cap, TB_TEST_TMU_CAP);
+	KUNIT_EXPECT_EQ(test, tb_upstream_port(sw)->cap_tmu, TB_TEST_TMU_CAP);
+	KUNIT_EXPECT_FALSE(test, sw->tmu.has_ucap);
+	KUNIT_EXPECT_EQ(test, sw->tmu.mode, TB_SWITCH_TMU_MODE_OFF);
+	KUNIT_EXPECT_EQ(test, sw->tmu.mode_request, TB_SWITCH_TMU_MODE_OFF);
+	KUNIT_EXPECT_FALSE(test, tb_switch_tmu_is_enabled(sw));
+}
+
+static const unsigned int tb_test_tmu_startup_versions[] = { 1, 2 };
+
+static void tb_test_tmu_startup_desc(const unsigned int *version, char *desc)
+{
+	snprintf(desc, KUNIT_PARAM_DESC_SIZE, "USB4_v%u", *version);
+}
+
+KUNIT_ARRAY_PARAM(tb_test_tmu_startup, tb_test_tmu_startup_versions,
+		  tb_test_tmu_startup_desc);
+
+static void tb_test_tmu_non_tsp_startup(struct kunit *test)
+{
+	unsigned int version = *(unsigned int *)test->param_value;
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child_pm(test, ctx, 1, version == 1);
+	struct tb_test_tmu_node *node = tb_test_tmu_node(ctx, 1);
+	struct tb_test_tmu_node *parent = ctx->nodes[0];
+	struct tb_test_tmu_node *before, *parent_before;
+	struct tb_port *down = tb_switch_downstream_port(sw);
+
+	ctx->legacy_compat = true; /* Startup does not own a DP transaction. */
+	tb_test_tmu_startup_regs(ctx, ctx->root, false, version);
+	tb_test_tmu_startup_regs(ctx, sw, true, version);
+	KUNIT_ASSERT_EQ(test, tb_switch_tmu_init(ctx->root), 0);
+	KUNIT_ASSERT_EQ(test, tb_switch_tmu_init(sw), 0);
+	KUNIT_ASSERT_EQ(test, ctx->writes, 0);
+	tb_test_tmu_startup_off(test, sw);
+	before = kunit_kmalloc(test, sizeof(*before), GFP_KERNEL);
+	parent_before = kunit_kmalloc(test, sizeof(*parent_before), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, before);
+	KUNIT_ASSERT_NOT_NULL(test, parent_before);
+	memcpy(before, node, sizeof(*before));
+	memcpy(parent_before, parent, sizeof(*parent_before));
+	parent_before->port[down->port][TB_TEST_TMU_CAP + TMU_ADP_CS_6] |=
+		TMU_ADP_CS_6_DTS;
+
+	KUNIT_EXPECT_EQ(test, tb_test_enable_tmu(sw, true), 0);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 1);
+	KUNIT_EXPECT_MEMEQ(test, node, before, sizeof(*before));
+	KUNIT_EXPECT_MEMEQ(test, parent, parent_before, sizeof(*parent));
+	tb_test_tmu_startup_off(test, sw);
+
+	/* Reinspect after resume and restore the parent port if hardware reset. */
+	parent->port[down->port][TB_TEST_TMU_CAP + TMU_ADP_CS_6] &= ~TMU_ADP_CS_6_DTS;
+	KUNIT_ASSERT_EQ(test, tb_switch_tmu_init(sw), 0);
+	KUNIT_EXPECT_EQ(test, tb_test_enable_tmu(sw, false), 0);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 2);
+	KUNIT_EXPECT_MEMEQ(test, node, before, sizeof(*before));
+	KUNIT_EXPECT_MEMEQ(test, parent, parent_before, sizeof(*parent));
+
+	/* Suspend/removal must also avoid read-only child registers. */
+	sw->is_unplugged = true;
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_disable(sw), 0);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 3);
+	KUNIT_EXPECT_MEMEQ(test, node, before, sizeof(*before));
+	KUNIT_EXPECT_MEMEQ(test, parent, parent_before, sizeof(*parent));
+}
+
+static void tb_test_tmu_non_tsp_startup_error(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+	struct tb_port *down = tb_switch_downstream_port(sw);
+	struct tb_test_tmu_node *parent = ctx->nodes[0];
+
+	ctx->legacy_compat = true;
+	tb_test_tmu_startup_regs(ctx, ctx->root, false, 2);
+	tb_test_tmu_startup_regs(ctx, sw, true, 2);
+	KUNIT_ASSERT_EQ(test, tb_switch_tmu_init(ctx->root), 0);
+	KUNIT_ASSERT_EQ(test, tb_switch_tmu_init(sw), 0);
+	ctx->fail = ctx->root;
+	ctx->fault = TB_TEST_TMU_QUIESCE;
+	KUNIT_EXPECT_EQ(test, tb_test_enable_tmu(sw, true), -EIO);
+	KUNIT_EXPECT_TRUE(test, ctx->fault_fired);
+	KUNIT_EXPECT_EQ(test, parent->port[down->port][TB_TEST_TMU_CAP + TMU_ADP_CS_6] &
+			TMU_ADP_CS_6_DTS, 0);
+	tb_test_tmu_startup_off(test, sw);
+	KUNIT_EXPECT_EQ(test, tb_test_enable_tmu(sw, true), 0);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 2);
+
+	down->cap_tmu = 0;
+	KUNIT_EXPECT_EQ(test, tb_test_enable_tmu(sw, false), -ENODEV);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 2);
+	down->cap_tmu = TB_TEST_TMU_CAP;
+	ctx->root->is_unplugged = true;
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_disable(sw), -ENODEV);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 2);
+}
+
+static void tb_test_tmu_non_tsp_init_error(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+	unsigned int mode;
+
+	ctx->legacy_compat = true;
+	tb_test_tmu_startup_regs(ctx, sw, true, 2);
+	ctx->fail = sw;
+	ctx->fail_read = true;
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_init(sw), -EIO);
+	KUNIT_EXPECT_FALSE(test, sw->tmu.unsupported);
+	KUNIT_EXPECT_EQ(test, sw->tmu.cap, 0);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
+	KUNIT_ASSERT_EQ(test, tb_switch_tmu_init(sw), 0);
+
+	/* A failed capability reread must not lose positive TSNS protection. */
+	ctx->fail_read = true;
+	ctx->read_fail_after = 1;
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_init(sw), -EIO);
+	tb_test_tmu_startup_off(test, sw);
+	for (mode = TB_SWITCH_TMU_MODE_LOWRES;
+	     mode <= TB_SWITCH_TMU_MODE_MEDRES_ENHANCED_UNI; mode++)
+		KUNIT_EXPECT_EQ(test, tb_switch_tmu_configure(sw, mode), -EOPNOTSUPP);
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_configure(sw, TB_SWITCH_TMU_MODE_OFF), 0);
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_enable(sw), -EOPNOTSUPP);
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_start_bi(sw), -EOPNOTSUPP);
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_post_time(sw), -EOPNOTSUPP);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
+	sw->is_unplugged = true;
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_init(sw), -ENODEV);
+	tb_test_tmu_startup_off(test, sw);
+}
+
+static void tb_test_tmu_non_tsp_enumeration_admission(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *parent = tb_test_tmu_child(test, ctx, 1);
+	struct tb_switch *sw = tb_test_tmu_child_parent(test, ctx, parent, 0x301, true);
+	struct tb_test_tmu_node *node = tb_test_tmu_node(ctx, tb_route(sw));
+
+	ctx->legacy_compat = true;
+	tb_test_tmu_startup_regs(ctx, ctx->root, false, 1);
+	tb_test_tmu_startup_regs(ctx, parent, false, 1);
+	tb_test_tmu_startup_regs(ctx, sw, true, 1);
+	KUNIT_ASSERT_EQ(test, tb_switch_tmu_init(ctx->root), 0);
+	KUNIT_ASSERT_EQ(test, tb_switch_tmu_init(parent), 0);
+	pm_runtime_disable(&sw->dev);
+	KUNIT_ASSERT_EQ(test, pm_runtime_set_suspended(&sw->dev), 0);
+	pm_runtime_enable(&sw->dev);
+	KUNIT_ASSERT_GE(test, pm_runtime_resume_and_get(&sw->dev), 0);
+	KUNIT_ASSERT_EQ(test, tb_switch_tmu_init(sw), 0);
+	KUNIT_ASSERT_EQ(test, tb_test_enable_tmu(sw, true), 0);
+	pm_runtime_put(&sw->dev);
+	tb_test_tmu_startup_off(test, sw);
+	KUNIT_ASSERT_EQ(test, ctx->writes, 1);
+
+	/* This exclusion now consumes state produced by real initialization. */
+	node->nonparticipant = true;
+	ctx->legacy_compat = false;
+	KUNIT_EXPECT_EQ(test, tb_test_tmu_prepare(ctx), 0);
+	KUNIT_EXPECT_EQ(test, parent->tmu.mode, TB_SWITCH_TMU_MODE_HIFI_UNI);
+	KUNIT_EXPECT_EQ(test, ctx->waits, 1);
+	tb_test_tmu_startup_off(test, sw);
+	tb_test_tmu_balanced(test, ctx);
+}
+
+static void tb_test_tmu_supported_startup(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+	unsigned int version = *(unsigned int *)test->param_value;
+
+	ctx->legacy_compat = true;
+	tb_test_tmu_startup_regs(ctx, ctx->root, false, version);
+	tb_test_tmu_startup_regs(ctx, sw, false, version);
+	KUNIT_ASSERT_EQ(test, tb_switch_tmu_init(ctx->root), 0);
+	KUNIT_ASSERT_EQ(test, tb_switch_tmu_init(sw), 0);
+	KUNIT_EXPECT_FALSE(test, sw->tmu.unsupported);
+	KUNIT_EXPECT_EQ(test, tb_test_enable_tmu(sw, true), 0);
+	KUNIT_EXPECT_TRUE(test, tb_switch_tmu_is_enabled(sw));
+	KUNIT_EXPECT_EQ(test, sw->tmu.mode, version == 2 ?
+		TB_SWITCH_TMU_MODE_MEDRES_ENHANCED_UNI : TB_SWITCH_TMU_MODE_LOWRES);
+}
+
+static void tb_test_tmu_legacy_startup(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_switch *sw = tb_test_tmu_child(test, ctx, 1);
+	struct tb_test_tmu_node *node = tb_test_tmu_node(ctx, 1);
+
+	ctx->legacy_compat = true;
+	tb_test_tmu_startup_regs(ctx, sw, false, 0);
+	/* TSNS has no meaning for a pre-USB4 router. */
+	node->router[TB_TEST_TMU_CAP] |= TMU_RTR_CS_0_TSNS;
+	KUNIT_ASSERT_EQ(test, tb_switch_tmu_init(sw), 0);
+	KUNIT_EXPECT_FALSE(test, sw->tmu.unsupported);
+	KUNIT_EXPECT_EQ(test, tb_test_enable_tmu(sw, true), 0);
+	KUNIT_EXPECT_TRUE(test, tb_switch_tmu_is_enabled(sw));
+	KUNIT_EXPECT_EQ(test, sw->tmu.mode, TB_SWITCH_TMU_MODE_LOWRES);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
 }
 
 enum tb_test_tmu_nonparticipant_case {
@@ -6089,6 +6330,12 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_dp_tmu_legacy_partial_write),
 	KUNIT_CASE(tb_test_dp_tmu_nonparticipant),
 	KUNIT_CASE(tb_test_dp_tmu_nonparticipant_usb3_up),
+	KUNIT_CASE_PARAM(tb_test_tmu_non_tsp_startup, tb_test_tmu_startup_gen_params),
+	KUNIT_CASE(tb_test_tmu_non_tsp_startup_error),
+	KUNIT_CASE(tb_test_tmu_non_tsp_init_error),
+	KUNIT_CASE(tb_test_tmu_non_tsp_enumeration_admission),
+	KUNIT_CASE_PARAM(tb_test_tmu_supported_startup, tb_test_tmu_startup_gen_params),
+	KUNIT_CASE(tb_test_tmu_legacy_startup),
 	KUNIT_CASE_PARAM(tb_test_dp_tmu_nonparticipant_scope,
 			 tb_test_tmu_nonparticipant_gen_params),
 	KUNIT_CASE(tb_test_dp_tmu_nonparticipant_read_retry),

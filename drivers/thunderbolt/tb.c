@@ -791,6 +791,9 @@ static int tb_enable_tmu(struct tb_switch *sw, bool new_link)
 {
 	int ret;
 
+	if (sw->tmu.unsupported)
+		return tb_switch_tmu_disable(sw);
+
 	/*
 	 * If both routers at the end of the link are v2 we simply
 	 * enable the enhanced uni-directional mode. That covers all
@@ -857,6 +860,13 @@ static int tb_enable_tmu(struct tb_switch *sw, bool new_link)
 
 	return tb_switch_tmu_enable(sw);
 }
+
+#if IS_ENABLED(CONFIG_USB4_KUNIT_TEST)
+int tb_test_enable_tmu(struct tb_switch *sw, bool new_link)
+{
+	return tb_enable_tmu(sw, new_link);
+}
+#endif
 
 static void tb_switch_discover_tunnels(struct tb_switch *sw,
 				       struct list_head *list,

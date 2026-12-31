@@ -619,12 +619,35 @@ int tb_switch_tmu_init(struct tb_switch *sw)
 	if (ret > 0)
 		sw->tmu.cap = ret;
 
+	if (tb_switch_is_usb4(sw)) {
+		u32 val;
+
+		if (ret <= 0)
+			return ret ?: -ENODEV;
+
+		ret = tb_sw_read(sw, &val, TB_CFG_SWITCH,
+				 sw->tmu.cap + TMU_RTR_CS_0, 1);
+		if (ret)
+			return ret;
+
+		/* Only replace a prior capability result after a checked read. */
+		sw->tmu.unsupported = val & TMU_RTR_CS_0_TSNS;
+	}
+
 	tb_switch_for_each_port(sw, port) {
 		int cap;
 
 		cap = tb_port_find_cap(port, TB_PORT_CAP_TIME1);
 		if (cap > 0)
 			port->cap_tmu = cap;
+	}
+
+	if (sw->tmu.unsupported) {
+		/* Non-TSP peripherals may have read-only default TMU registers. */
+		sw->tmu.has_ucap = false;
+		sw->tmu.mode = TB_SWITCH_TMU_MODE_OFF;
+		sw->tmu.mode_request = TB_SWITCH_TMU_MODE_OFF;
+		return 0;
 	}
 
 	ret = tmu_mode_init(sw);
@@ -651,6 +674,9 @@ int tb_switch_tmu_post_time(struct tb_switch *sw)
 	u64 hi, mid, lo, local_time, post_time;
 	int i, ret, err, retries = 100;
 	u32 gm_local_time[3];
+
+	if (sw->tmu.unsupported)
+		return -EOPNOTSUPP;
 
 	if (!tb_route(sw))
 		return 0;
@@ -757,12 +783,27 @@ static int disable_enhanced(struct tb_port *up, struct tb_port *down)
  * tb_switch_tmu_disable() - Disable TMU of a switch
  * @sw: Switch whose TMU to disable
  *
- * Turns off TMU of @sw if it is enabled. If not enabled does nothing.
+ * Turns off TMU of @sw if it is enabled. For a non-TSP peripheral, only
+ * disables time synchronization on the connected parent downstream port.
  *
  * Return: %0 on success, negative errno otherwise.
  */
 int tb_switch_tmu_disable(struct tb_switch *sw)
 {
+	if (sw->tmu.unsupported) {
+		struct tb_port *down;
+
+		if (!tb_route(sw))
+			return -EOPNOTSUPP;
+
+		down = tb_switch_downstream_port(sw);
+		if (!down->cap_tmu)
+			return -ENODEV;
+
+		/* USB4 section 7: never enable TMU toward a non-TSP peer. */
+		return tb_port_tmu_time_sync_disable(down);
+	}
+
 	/* Already disabled? */
 	if (sw->tmu.mode == TB_SWITCH_TMU_MODE_OFF)
 		return 0;
@@ -918,10 +959,14 @@ out:
  */
 int tb_switch_tmu_start_bi(struct tb_switch *sw)
 {
-	struct tb_port *down = tb_switch_downstream_port(sw);
-	struct tb_port *up = tb_upstream_port(sw);
+	struct tb_port *down, *up;
 	int ret, err;
 
+	if (sw->tmu.unsupported)
+		return -EOPNOTSUPP;
+
+	down = tb_switch_downstream_port(sw);
+	up = tb_upstream_port(sw);
 	if (!down->cap_tmu || !up->cap_tmu || !sw->tmu.cap ||
 	    !sw->tb->root_switch->tmu.cap)
 		return -ENODEV;
@@ -1212,6 +1257,9 @@ int tb_switch_tmu_enable(struct tb_switch *sw)
 
 	KUNIT_STATIC_STUB_REDIRECT(tb_switch_tmu_enable, sw);
 
+	if (sw->tmu.unsupported)
+		return -EOPNOTSUPP;
+
 	if (tb_switch_tmu_is_enabled(sw))
 		return 0;
 
@@ -1295,6 +1343,9 @@ int tb_switch_tmu_enable(struct tb_switch *sw)
  */
 int tb_switch_tmu_configure(struct tb_switch *sw, enum tb_switch_tmu_mode mode)
 {
+	if (sw->tmu.unsupported && mode != TB_SWITCH_TMU_MODE_OFF)
+		return -EOPNOTSUPP;
+
 	switch (mode) {
 	case TB_SWITCH_TMU_MODE_OFF:
 		break;
