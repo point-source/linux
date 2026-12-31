@@ -24,3 +24,9 @@ actual opted-in host/controller polling, hotplug, real USB/Ethernet data, HDR an
 one full-hierarchy wake. Mixed IRQ/polling hosts and other Apple machines remain
 untested. Native IRQ delivery and bridge D3 remain unresolved; no battery saving
 or universal compatibility is claimed. No PR or macOS changes.
+
+The checked candidate is now installed and selected for one new boot. Stock
+default and immediate78 rollback remain available. The normal observed preboot
+dock/display power-off sequence closed with camera restoration and zero trace
+loss. Automatic restoration and one fresh attachment observer are prepared;
+owner sign-in follows the reboot. No physical79 validation is claimed.
