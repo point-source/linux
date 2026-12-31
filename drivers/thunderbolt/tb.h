@@ -101,12 +101,14 @@ enum tb_switch_tmu_mode {
  *	  setting. Don't care for host router.
  * @mode_request: TMU mode requested to set. Related to upstream router.
  *		   Don't care for host router.
+ * @disruption_held: CM owns time disruption until its transaction completes
  */
 struct tb_switch_tmu {
 	int cap;
 	bool has_ucap;
 	enum tb_switch_tmu_mode mode;
 	enum tb_switch_tmu_mode mode_request;
+	bool disruption_held;
 };
 
 /**
@@ -783,6 +785,9 @@ struct tb *tb_test_alloc_domain(struct kunit *test, struct tb_switch *root,
 void tb_test_dp_clock_domain_lookup(struct tb *tb, u64 id);
 int tb_test_prepare_dp_tmu(struct tb *tb);
 #endif
+#if IS_ENABLED(CONFIG_KUNIT)
+void tb_dp_tmu_wait(struct tb *tb);
+#endif
 
 extern const struct device_type tb_domain_type;
 extern const struct device_type tb_retimer_type;
@@ -1063,6 +1068,10 @@ int tb_switch_tmu_post_time(struct tb_switch *sw);
 int tb_switch_tmu_disable(struct tb_switch *sw);
 int tb_switch_tmu_enable(struct tb_switch *sw);
 int tb_switch_tmu_configure(struct tb_switch *sw, enum tb_switch_tmu_mode mode);
+int tb_switch_tmu_begin_update(struct tb_switch *sw);
+int tb_switch_tmu_quiesce_held(struct tb_switch *sw);
+int tb_switch_tmu_restart_held(struct tb_switch *sw);
+int tb_switch_tmu_complete_update(struct tb_switch *sw);
 
 /**
  * tb_switch_tmu_is_configured() - Is given TMU mode configured

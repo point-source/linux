@@ -330,7 +330,7 @@ static int tb_port_tmu_time_sync_enable(struct tb_port *port)
 	return tb_port_tmu_time_sync(port, false);
 }
 
-static int tb_switch_tmu_set_time_disruption(struct tb_switch *sw, bool set)
+static int __tb_switch_tmu_set_time_disruption(struct tb_switch *sw, bool set)
 {
 	u32 val, offset, bit;
 	int ret;
@@ -353,6 +353,107 @@ static int tb_switch_tmu_set_time_disruption(struct tb_switch *sw, bool set)
 		val &= ~bit;
 
 	return tb_sw_write(sw, &val, TB_CFG_SWITCH, offset, 1);
+}
+
+static int tb_switch_tmu_set_time_disruption(struct tb_switch *sw, bool set)
+{
+	/* An inner enable or time posting must not release the CM's hold. */
+	if (!set && sw->tmu.disruption_held)
+		return 0;
+	return __tb_switch_tmu_set_time_disruption(sw, set);
+}
+
+/**
+ * tb_switch_tmu_begin_update() - Hold disruption for an intra-domain update
+ * @sw: USB4 router participating in the update
+ *
+ * The caller serializes the complete transaction with the domain lock and
+ * keeps the router runtime active. An uncertain write retains ownership;
+ * only successful transaction completion may declare time reliable again.
+ */
+int tb_switch_tmu_begin_update(struct tb_switch *sw)
+{
+	u32 val;
+	int ret;
+
+	lockdep_assert_held(&sw->tb->lock);
+	if (!tb_switch_is_usb4(sw) || !sw->tmu.cap)
+		return -EOPNOTSUPP;
+	if (sw->tmu.disruption_held)
+		return -EBUSY;
+	ret = tb_sw_read(sw, &val, TB_CFG_SWITCH,
+			 sw->tmu.cap + TMU_RTR_CS_0, 1);
+	if (ret)
+		return ret;
+	/* Do not adopt and subsequently clear unexplained disruption. */
+	if (val & (TMU_RTR_CS_0_TSNS | TMU_RTR_CS_0_IDE))
+		return -EOPNOTSUPP;
+	if (val & TMU_RTR_CS_0_TD)
+		return -EBUSY;
+	sw->tmu.disruption_held = true;
+	return __tb_switch_tmu_set_time_disruption(sw, true);
+}
+
+int tb_switch_tmu_complete_update(struct tb_switch *sw)
+{
+	int ret;
+
+	lockdep_assert_held(&sw->tb->lock);
+	if (!sw->tmu.disruption_held)
+		return -EINVAL;
+	ret = __tb_switch_tmu_set_time_disruption(sw, false);
+	if (!ret)
+		sw->tmu.disruption_held = false;
+	return ret;
+}
+
+int tb_switch_tmu_quiesce_held(struct tb_switch *sw)
+{
+	struct tb_port *down, *up;
+	int ret;
+
+	lockdep_assert_held(&sw->tb->lock);
+	if (!tb_route(sw))
+		return -EINVAL;
+	down = tb_switch_downstream_port(sw);
+	up = tb_upstream_port(sw);
+	if (!sw->tmu.disruption_held || !down ||
+	    !down->cap_tmu || !up->cap_tmu)
+		return -EINVAL;
+	ret = tb_port_tmu_time_sync_disable(up);
+	if (ret)
+		return ret;
+	return tb_port_tmu_time_sync_disable(down);
+}
+
+int tb_switch_tmu_restart_held(struct tb_switch *sw)
+{
+	struct tb_port *down, *up;
+	int ret;
+
+	lockdep_assert_held(&sw->tb->lock);
+	if (!tb_route(sw))
+		return -EINVAL;
+	down = tb_switch_downstream_port(sw);
+	up = tb_upstream_port(sw);
+	if (!sw->tmu.disruption_held || !down ||
+	    !down->cap_tmu || !up->cap_tmu)
+		return -EINVAL;
+	/* Changed ordinary modes already restart both ends in enable(). */
+	if (!tb_switch_tmu_is_enabled(sw))
+		return tb_switch_tmu_enable(sw);
+
+	/* Restart unchanged links too: the mode cache does not describe DTS. */
+	if (sw->tmu.mode == TB_SWITCH_TMU_MODE_HIFI_BI) {
+		ret = tb_port_tmu_time_sync_enable(down);
+		if (ret)
+			return ret;
+		return tb_port_tmu_time_sync_enable(up);
+	}
+	ret = tb_port_tmu_time_sync_enable(up);
+	if (ret)
+		return ret;
+	return tb_port_tmu_time_sync_enable(down);
 }
 
 static int tmu_mode_init(struct tb_switch *sw)
