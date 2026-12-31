@@ -1,5 +1,7 @@
 # Native79 functional validation
 
+Audience: For LLMs. Historical experiment record; source provenance is not certified by these results.
+
 Source `6ae2bb97444852cb21d4188f75df40d9043c5624` passed the tested T6041 front-left LG and downstream-dock path with global PCIe hotplug polling disabled. Three owned polling controllers appear with LG alone and four with the dock. Exact-source policy, exclusive host ownership and runtime behavior establish the fallback; private host bits were not directly traced. Mixed-host IRQ behavior remains unqualified.
 
 The matching verifier passed kernel notes/files, rollback, stock GRUB default, both restored Linux boot bundles, seven Apple read-only guards, helper masks, empty overrides and saved profiles.
@@ -14,6 +16,6 @@ The owner woke the first scope before its RTC deadline. Its interrupted result r
 
 Offline review decoded 2,047 images across dock arrival, wake, removal and reinsertion, with one missing startup payload and no corrupt images. Wake picture appeared 2.947 seconds after the normal display request, then remained visible for 13.614 seconds without a decoded blackout. Camera settings restored and traces closed normally without loss. Maximum decoded spacing was 36.1 ms; thin tearing and shorter interruptions remain unexcluded. This does not establish pixel accuracy or universal compatibility.
 
-Next is other-port bring-up. Our current DT describes the DP input only on front-left; pinned [public Linux descriptions](https://github.com/aurora-silicon/linux/blob/36a7ff0eaa63d008ac1fbc4219ad7d928545ae84/arch/arm64/boot/dts/apple/t6041.dtsi#L445-L492) supply explicit input-0 resources/IRQs for the other two ports. A resource-only candidate will preserve current timing policy and all provider/lifetime guards, with physical qualification still required.
+Other-port follow-up and external-derived audio planning are now subject to the [provenance hold](provenance-hold.md). Independent admissible sources are required before further implementation.
 
 Native interrupts, efficient bridge D3, audio resources/routing and broader feature/hardware coverage remain open. Polling and bridge D0 have power costs. No PR or macOS modification occurred.

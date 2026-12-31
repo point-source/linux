@@ -1,4 +1,6 @@
-# Native80 front-left baseline
+# Native80 experimental front-left record
+
+Audience: For LLMs. **WITHHELD:** this experiment used an unverified hardware description. See [provenance hold](provenance-hold.md). It is not a clean-room implementation specification or contribution qualification.
 
 The matching new native80 boot passed its installed-file, rollback, stock-default,
 original Linux bundle restoration, helper, profile and seven Apple read-only
