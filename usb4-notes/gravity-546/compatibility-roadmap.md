@@ -9,6 +9,7 @@ Historical test outcomes do not certify source provenance.
 | Area | Evidence and next step |
 | --- | --- |
 | Source provenance | Correction published; review the [independent evidence plan](independent-evidence-plan.md) before new implementation. |
+| Initial DP timing | [Independent generic draft](initial-dp-timing-draft.md),77 KUnit cases and non-KUnit objects pass; uninstalled, physical validation pending. |
 | Front-left video | Native79 and80 experimental records show72Hz PQ HDR. Review source provenance before contribution; no production claim. |
 | Dock/data/wake | Native79 records contain real USB/Ethernet, hotplug and wake measurements. Efficient bridge power and native IRQ behavior remain open. |
 | Other ports | Native80 resource candidate withdrawn. Obtain independent hardware descriptions without excluded values as discovery hints. |
