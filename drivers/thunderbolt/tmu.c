@@ -380,23 +380,87 @@ static int tb_switch_tmu_set_time_disruption(struct tb_switch *sw, bool set)
 	return __tb_switch_tmu_set_time_disruption(sw, set);
 }
 
-static int tb_switch_tmu_update_check(struct tb_switch *sw, u32 *val)
+static int tb_switch_tmu_read_status(struct tb_switch *sw, u32 *val)
 {
 	int ret;
 
 	lockdep_assert_held(&sw->tb->lock);
 	if (!tb_switch_is_usb4(sw) || !sw->tmu.cap)
 		return -EOPNOTSUPP;
-	if (sw->tmu.disruption_held)
-		return -EBUSY;
 	ret = tb_sw_read(sw, val, TB_CFG_SWITCH,
 			 sw->tmu.cap + TMU_RTR_CS_0, 1);
 	if (ret)
 		return ret;
-	if (*val & (TMU_RTR_CS_0_TSNS | TMU_RTR_CS_0_IDE))
+	if (*val & TMU_RTR_CS_0_IDE)
 		return -EOPNOTSUPP;
 	/* Do not adopt and subsequently clear unexplained disruption. */
 	return *val & TMU_RTR_CS_0_TD ? -EBUSY : 0;
+}
+
+static int tb_switch_tmu_update_check(struct tb_switch *sw, u32 *val)
+{
+	int ret;
+
+	lockdep_assert_held(&sw->tb->lock);
+	if (sw->tmu.disruption_held)
+		return -EBUSY;
+	ret = tb_switch_tmu_read_status(sw, val);
+	if (ret)
+		return ret;
+	return *val & TMU_RTR_CS_0_TSNS ? -EOPNOTSUPP : 0;
+}
+
+/*
+ * Return 1 only for an unsupported peer with its parent's timing disabled.
+ * The caller must first qualify the router as an off-path peripheral leaf.
+ */
+int tb_switch_tmu_check_nonparticipant(struct tb_switch *sw)
+{
+	struct tb_port *down;
+	u32 val;
+	int ret;
+
+	if (!tb_route(sw))
+		return -EOPNOTSUPP;
+	ret = tb_switch_tmu_read_status(sw, &val);
+	if (ret)
+		return ret;
+	if (!(val & TMU_RTR_CS_0_TSNS))
+		return 0;
+	down = tb_switch_downstream_port(sw);
+	if (!down || !down->cap_tmu)
+		return -EOPNOTSUPP;
+	if (down->xdomain || down->remote != tb_upstream_port(sw) ||
+	    tb_upstream_port(sw)->remote != down)
+		return -ENOTCONN;
+	ret = tb_port_tmu_check_intra_domain(tb_upstream_port(sw));
+	if (ret)
+		return ret;
+	ret = tb_port_tmu_check_intra_domain(down);
+	if (ret)
+		return ret;
+	ret = tb_port_read(down, &val, TB_CFG_PORT,
+			   down->cap_tmu + TMU_ADP_CS_6, 1);
+	if (ret)
+		return ret;
+	/* USB4 chapter 7: do not enable the DFP connected to a TSNS router. */
+	return val & TMU_ADP_CS_6_DTS ? 1 : -EIO;
+}
+
+int tb_port_tmu_check_intra_domain(struct tb_port *port)
+{
+	u32 val;
+	int ret;
+
+	lockdep_assert_held(&port->sw->tb->lock);
+	if (!tb_switch_is_usb4(port->sw) || !port->cap_tmu)
+		return -EOPNOTSUPP;
+	ret = tb_port_read(port, &val, TB_CFG_PORT,
+			   port->cap_tmu + TMU_ADP_CS_3, 1);
+	if (ret)
+		return ret;
+	/* USB4 Table 8-11: IDE=0 does not exclude an IDTR time source. */
+	return val & (TMU_ADP_CS_3_IDTR | TMU_ADP_CS_3_IDTI) ? -EOPNOTSUPP : 0;
 }
 
 int tb_switch_tmu_check_update(struct tb_switch *sw)

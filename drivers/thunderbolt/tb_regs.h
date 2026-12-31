@@ -326,6 +326,8 @@ struct tb_regs_port_header {
 /* TMU adapter registers */
 #define TMU_ADP_CS_3				0x03
 #define TMU_ADP_CS_3_UDM			BIT(29)
+#define TMU_ADP_CS_3_IDTR			BIT(30)
+#define TMU_ADP_CS_3_IDTI			BIT(31)
 #define TMU_ADP_CS_6				0x06
 #define TMU_ADP_CS_6_DTS			BIT(1)
 #define TMU_ADP_CS_8				0x08
