@@ -1,26 +1,21 @@
 # Gravity USB4 DisplayPort roadmap
 
-Audience: For LLMs.
+Audience: For LLMs. Source and offline evidence are distinguished from working hardware support.
 
-**Provenance hold:** read [the audit notice](provenance-hold.md) first. Native80
-resource additions and the external-influenced audio draft are withdrawn.
-Historical test outcomes do not certify source provenance.
+Read the [provenance notice](provenance-hold.md). The withdrawn native #80 resource additions and external-influenced audio/private-interface work remain excluded. Independent work does not certify or rehabilitate those changes.
 
-| Area | Evidence and next step |
-| --- | --- |
-| Source provenance | Excluded work remains withdrawn. Capture lineage resolved with limitations; independent public Gravity hardware data supports a separate proposal. See [the new checkpoint](independent-preparation-81.md). |
-| Initial DP timing | [Independent generic draft](initial-dp-timing-draft.md),77 KUnit cases and non-KUnit objects pass; uninstalled, physical validation pending. |
-| Front-left video | Native79 and80 experimental records show72Hz PQ HDR. Review source provenance before contribution; no production claim. |
-| Dock/data/wake | Native79 records contain real USB/Ethernet, hotplug and wake measurements. Efficient bridge power and native IRQ behavior remain open. |
-| Other ports | Independent optional SoC resource proposal and explicit lab81 variant built; no board default enablement or live qualification. Original target tree/routing remain unresolved. |
-| Audio | Runtime remains disabled. External-derived resource/role plan and draft are quarantined; derive required contracts independently. |
-| Wider compatibility | Other sinks, topologies, ports, service IRQ, formats and concurrent displays still need implementation or qualification after provenance is resolved. |
+| Area | Current evidence | Next functional step |
+| --- | --- | --- |
+| First DP attachment | Generic early-promotion source 410b42c, 77 KUnit cases, production objects and native #81 build complete. Current saved left-back logs end in LowRes, making this a relevant hypothesis. | One fresh #81 attachment with continuous timing/provider/AUX/training/video observations. Confirm actual mode changes and outcomes. |
+| Domain timing and compatibility | Separate generic source bc72e494 passes 147 ARM64 KUnit cases and production object builds. It fixes required-path validation, legacy participant handling, zero-write retries and real non-TSP startup. | Native qualification after the smaller #81 experiment; retain the same resource description for comparisons. |
+| T6041 resources and ports | Independent Gravity J616c hardware facts support an optional SoC include; default J614c DT remains unchanged. An explicit private wrapper and both DTBs build. | Qualify target provider/route behavior on one port, then compare ports. Original target metadata and board-routing questions remain separate. |
+| Existing video | Earlier experimental front-left records contain 72 Hz PQ HDR. They do not establish all-port or generic monitor compatibility. | Recover this through the independent source and normal kernel startup, then test other sinks and docks. |
+| Wake and low power | Source audit distinguishes ordinary suspend, retained CL2/ALPM, new Enhanced startup and hibernation. Ordinary suspend removes tracked DP; hibernation can restore retained DP directly. | Observe one ordinary wake, then fix the demonstrated stage. New Enhanced enable, discovery and S4 need checked ordering/quiescence; no blanket delay is justified. |
+| Dock/data and PCIe | Earlier experimental records include USB/Ethernet and hotplug. Efficient bridge power and native IRQ behavior remain open. | Qualify dock topology and resource/error handling after direct video works. |
+| Service IRQ, formats and concurrent displays | Partial experimental coverage only. | Check native HPD service, teardown, mixed/legacy paths, multiple DP streams, HDR/color limits and audio independently. |
+| Audio | Disabled; excluded draft remains quarantined. | Derive resources and the complete role/activation contract from admissible evidence before implementation. |
+| Contribution readiness | Independent topics and sanitized evidence are pushed. No PR is open. | Hardware qualification, focused cleanup, bindings/review and broader regressions after functional gaps close; owner confirmation before PR. |
 
-No new hardware action, reboot or PR is authorized by this document. Preserve
-macOS, original records and the established ownership/teardown constraints.
+Native #81 is built, packaged and has a qualified private initramfs, but remains uninstalled. The separate 147-case source is also uninstalled. No new hardware result or standards conformance is claimed. See [the build checkpoint](independent-preparation-81.md), [the generic transaction topic](held-tmu-timing-draft.md) and [the restoration audit](generic-resume-audit.md).
 
-Independent build/source checkpoint: [timing, metadata and native81](independent-preparation-81.md). Native81 is built but uninstalled; the larger time-disruption draft remains separate pending review fixes.
-
-Whole-domain timing: [held transaction draft](held-tmu-timing-draft.md),111 synthetic cases and production objects pass; non-TSP/XDomain participant-boundary review blocks integration. Native81 remains the smaller410b timing experiment.
-
-Updated generic source: [transaction and real non-TSP startup](held-tmu-timing-draft.md),147 combined synthetic cases pass. Reviewed participant/startup errors are corrected within stated bounds; wider compatibility and physical qualification remain open. Native81 stays the controlled early-promotion experiment.
+The immediate boundary is one coordinated #81 reboot/login followed by one observed monitor power-on. Preserve both macOS installations, original boot bundles, stock default and #79 rollback. Never replay a consumed attempt or use an old tracing-readiness receipt.
