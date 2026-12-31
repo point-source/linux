@@ -14,9 +14,9 @@ ABI checks and full source comparison passed. The compiled-tree comparison
 allows exactly the two reviewed input descriptions; every other property,
 front-left, reservation and header semantic remains equal. The separate native
 initramfs also passed its driver and three unchanged protection-rule checks.
-It is installed and selected for one new boot with native79 retained as immediate rollback. Native80 hardware qualification is still pending.
+The matching new boot and front-left baseline passed; see [actual results](native80-result.md). The other two physical ports still require qualification.
 
-The next test is the new boot baseline, then each other port with an observer
+The next test is each other port with an observer
 ready before its physical cable move. No extra generic stability soak is queued.
 Current native79 functional results are [here](native79-result.md); the
 [compatibility roadmap](compatibility-roadmap.md) records remaining production
