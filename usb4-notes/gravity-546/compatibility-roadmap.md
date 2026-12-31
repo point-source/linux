@@ -18,4 +18,4 @@ Read the [provenance notice](provenance-hold.md). The withdrawn native #80 resou
 
 Native #81 boot and original-bundle restoration verify. Its first attachment reaches EDID/72Hz but has no visible-video success; see [the actual result](native81-initial1.md). The147-case topic remains uninstalled. See [the build checkpoint](independent-preparation-81.md), [the generic transaction topic](held-tmu-timing-draft.md) and [the restoration audit](generic-resume-audit.md).
 
-Next is a fresh normal temporary30Hz mode control without another reboot or power cycle. Preserve both macOS installations, original boot bundles, stock default and #79 rollback. Never replay a consumed attempt or use an old tracing-readiness receipt.
+The matched-color30Hz control also lost HPD and video; see [result](native81-mode30.md). Next is the front-left same-kernel port control after one physical cable move. Preserve both macOS installations, original boot bundles, stock default and #79 rollback. Never replay a consumed attempt or use an old tracing-readiness receipt.
