@@ -139,13 +139,10 @@ static int tb_port_clx_enable(struct tb_port *port, unsigned int clx)
 	return tb_port_clx_set(port, clx, true);
 }
 
-static int tb_port_clx(struct tb_port *port)
+static int tb_port_clx_read(struct tb_port *port)
 {
 	u32 val;
 	int ret;
-
-	if (!tb_port_clx_supported(port, TB_CL0S | TB_CL1 | TB_CL2))
-		return 0;
 
 	ret = tb_port_read(port, &val, TB_CFG_PORT,
 			   port->cap_phy + LANE_ADP_CS_1, 1);
@@ -160,6 +157,25 @@ static int tb_port_clx(struct tb_port *port)
 		ret |= TB_CL2;
 
 	return ret;
+}
+
+static int tb_port_clx(struct tb_port *port)
+{
+	if (!tb_port_clx_supported(port, TB_CL0S | TB_CL1 | TB_CL2))
+		return 0;
+
+	return tb_port_clx_read(port);
+}
+
+unsigned int tb_switch_first_link_quirks(const struct tb_switch *sw)
+{
+	struct tb_nhi *nhi = sw->tb->nhi;
+
+	if (tb_switch_depth(sw) != 1 || !tb_switch_is_usb4(sw) ||
+	    !nhi->ops || !nhi->ops->first_link_quirks)
+		return 0;
+
+	return nhi->ops->first_link_quirks(nhi);
 }
 
 /**
@@ -183,6 +199,10 @@ bool tb_port_clx_is_enabled(struct tb_port *port, unsigned int clx)
  */
 static bool tb_switch_clx_is_supported(const struct tb_switch *sw)
 {
+	/* A veto must still allow reading and disabling firmware-enabled CLx. */
+	if (tb_switch_first_link_quirks(sw) & TB_NHI_FIRST_LINK_NO_CLX)
+		return true;
+
 	if (!clx_enabled)
 		return false;
 
@@ -204,7 +224,8 @@ static bool tb_switch_clx_is_supported(const struct tb_switch *sw)
  * @sw: Router
  *
  * Can be called for any router. Initializes the current CL state by
- * reading it from the hardware.
+ * reading it from the hardware. A first-link platform veto reads both
+ * endpoints and disables any adopted CL states before the router is used.
  *
  * Return: %0 on success, negative errno otherwise.
  */
@@ -212,6 +233,7 @@ int tb_switch_clx_init(struct tb_switch *sw)
 {
 	struct tb_port *up, *down;
 	unsigned int clx, tmp;
+	int ret;
 
 	if (tb_switch_is_icm(sw))
 		return 0;
@@ -224,6 +246,29 @@ int tb_switch_clx_init(struct tb_switch *sw)
 
 	up = tb_upstream_port(sw);
 	down = tb_switch_downstream_port(sw);
+
+	if (tb_switch_first_link_quirks(sw) & TB_NHI_FIRST_LINK_NO_CLX) {
+		int up_clx, down_clx;
+
+		if (!up || !down || !up->cap_phy || !down->cap_phy)
+			return -ENODEV;
+
+		/* Do not let support probes turn read failures into cached zero. */
+		up_clx = tb_port_clx_read(up);
+		if (up_clx < 0)
+			return up_clx;
+		down_clx = tb_port_clx_read(down);
+		if (down_clx < 0)
+			return down_clx;
+
+		/* Include either end, even if firmware left an inconsistent mask. */
+		sw->clx = up_clx | down_clx;
+		ret = tb_switch_clx_disable(sw);
+		if (ret < 0)
+			return ret;
+
+		return sw->clx ? -EIO : 0;
+	}
 
 	clx = tb_port_clx(up);
 	tmp = tb_port_clx(down);
@@ -324,6 +369,10 @@ int tb_switch_clx_enable(struct tb_switch *sw, unsigned int clx)
 	struct tb_switch *parent_sw;
 	struct tb_port *up, *down;
 	int ret;
+
+	/* Also cover direct restores, including the cached-equality shortcut. */
+	if (clx && (tb_switch_first_link_quirks(sw) & TB_NHI_FIRST_LINK_NO_CLX))
+		return -EOPNOTSUPP;
 
 	if (!clx || sw->clx == clx)
 		return 0;

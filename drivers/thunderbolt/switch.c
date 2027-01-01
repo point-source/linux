@@ -3598,6 +3598,13 @@ int tb_switch_resume(struct tb_switch *sw, bool runtime)
 	/* Disable wakes */
 	tb_switch_set_wake(sw, 0, true);
 
+	/* Firmware may have restored CLx while the cached mask remained zero. */
+	if (tb_switch_first_link_quirks(sw) & TB_NHI_FIRST_LINK_NO_CLX) {
+		err = tb_switch_clx_init(sw);
+		if (err)
+			return err;
+	}
+
 	err = tb_switch_tmu_init(sw);
 	if (err)
 		return err;
