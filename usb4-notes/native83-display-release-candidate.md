@@ -277,3 +277,33 @@ or reboot was dispatched by this preparation. New84 first-ON and separate83
 preboot-OFF source packets are preparations, with actual boot/live qualification,
 authority and readiness still unqualified. No receiver-recovery, CRTC/AFK progress,
 full compatibility, provenance certification or PR claim is made.
+
+
+## Same83 original-port return control: recovery observed
+
+The direct LG returned from left-back to its original front-left on the same83
+boot, without sleep or reboot. A fresh source5 at the expected front-left host
+accepted8100x4; clock-ready/IRQ and wire rate30/lanes4 replies succeeded. Native
+384-byte EDID/checksums, first external DCP5120x2160@72 with color78, active PQ
+metadata and linkGOOD were observed. The private camera recording shows video.
+
+This distinguishes recovery on the original port from the preceding failed
+cross-port activation. Either port previously worked when first used on its own
+boot, and same-port warm reconnects worked. The new control supports investigating
+a retained original-port firmware binding; it does not prove the releaseDisplay
+candidate fixes that state or establish a private firmware contract.
+
+The actual move used a newly scoped live observer after the earlier observer
+closed cleanly. The between-observer gap, earlier single OFF/old-owner retirement
+and new timely move acknowledgement remain distinct. No OFF or capture was
+replayed. The new ON actor closed successfully with exactly one ON, empty cleanup
+and no reported typed/graph loss. Camera index contains937 contiguous sequence
+records, no malformed nonempty JPEG, but16 V4L2-error zero-byte buffers retained;
+no flawless continuous-camera or physical HDR-badge claim is made.
+
+A separately scoped preboot83 capture then observed one fresh OFF and source5
+route/watch/service retirement, closing cleanly without reported loss. This
+provides new evidence for the pending native84 rollout; no old OFF receipt is
+reused. All native84 file qualifications and source805fd8 remain unchanged. Native84
+is still unbooted; installation/one-shot selection and a single warned reboot
+remain governed by the reviewed new scope and preserved Linux recovery. No PR.
