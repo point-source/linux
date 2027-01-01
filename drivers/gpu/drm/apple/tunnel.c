@@ -30,6 +30,7 @@ int dptxep_release_route(struct apple_dcp *dcp)
 	struct mux_control *mux = dcp->tunnel_mux;
 	int ret;
 
+	KUNIT_STATIC_STUB_REDIRECT(dptxep_release_route, dcp);
 	lockdep_assert_held(&dcp->hpd_mutex);
 	dptx_clock_close(dcp);
 	if (IS_ERR_OR_NULL(mux))
@@ -89,6 +90,9 @@ struct dptx_loss_watch {
 	u64 claim;
 	bool attempted;
 	int result;
+	/* Written with hpd_mutex + link_lock; callbacks read with link_lock. */
+	bool display_release_attempted;
+	int display_release_result;
 	/* Protected by link_lock; identity fields above are immutable. */
 	bool clock_closing;
 	bool clock_on_callback;
@@ -212,6 +216,25 @@ noinline u64 dptxep_tunnel_callback_claim(struct apple_epic_service *service)
 	return claim;
 }
 
+/* Only the exact still-owned established release may ACK closing hints. */
+bool dptxep_tunnel_release_reply_current(struct apple_epic_service *service,
+				       const struct dptx_loss_watch *expected, u64 claim)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+
+	lockdep_assert_held(&dcp->link_lock);
+	return expected && dcp->tunnel_watch == expected &&
+	       dptx_clock_owned(service, claim) &&
+	       READ_ONCE(dcp->tunnel_phase) == DCP_TUNNEL_DRAINING &&
+	       READ_ONCE(dcp->tunnel_retiring) == claim && expected->clock_closing &&
+	       expected->display_release_attempted &&
+	       expected->display_release_result == -EINPROGRESS &&
+	       READ_ONCE(service->enabled) && !READ_ONCE(service->torndown) &&
+	       READ_ONCE(dcp->dptxport[0].enabled) && READ_ONCE(dcp->active) &&
+	       !READ_ONCE(dcp->unbinding) && !READ_ONCE(dcp->crashed) &&
+	       !IS_ERR_OR_NULL(READ_ONCE(dcp->tunnel_mux));
+}
+
 /*
  * WITHDRAW also names a live, withdrawable route. Require actual closing or
  * source retirement before accepting its informational error notification.
@@ -227,7 +250,8 @@ bool dptxep_tunnel_callback_closing(struct apple_epic_service *service,
 	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
 		if (!expected || dcp->tunnel_watch != expected ||
 		    !dptx_clock_owned(service, claim) ||
-		    READ_ONCE(dcp->tunnel_phase) != DCP_TUNNEL_WITHDRAW)
+		    (READ_ONCE(dcp->tunnel_phase) != DCP_TUNNEL_WITHDRAW &&
+		     !dptxep_tunnel_release_reply_current(service, expected, claim)))
 			return false;
 		watch = dcp->tunnel_watch;
 		kref_get(&watch->ref);
@@ -239,7 +263,8 @@ bool dptxep_tunnel_callback_closing(struct apple_epic_service *service,
 	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
 		closing = closing && dcp->tunnel_watch == watch &&
 			  dptx_clock_owned(service, claim) &&
-			  READ_ONCE(dcp->tunnel_phase) == DCP_TUNNEL_WITHDRAW;
+			  (READ_ONCE(dcp->tunnel_phase) == DCP_TUNNEL_WITHDRAW ||
+			   dptxep_tunnel_release_reply_current(service, watch, claim));
 	}
 	kref_put(&watch->ref, dptx_watch_free);
 	return closing;
@@ -356,6 +381,37 @@ static bool dptx_tunnel_can_start(struct apple_dcp *dcp)
 	return dptx_tunnel_ready(dcp) && gpiod_get_value_cansleep(dcp->hdmi_hpd) == 0;
 }
 
+/* Keep the old route owned until this one display-release attempt succeeds. */
+static int dptx_release_display_once(struct apple_dcp *dcp,
+				     struct apple_epic_service *service, u64 claim)
+{
+	struct dptx_loss_watch *watch = dcp->tunnel_watch;
+	int ret;
+
+	lockdep_assert_held(&dcp->hpd_mutex);
+	if (!watch || !dptx_attempt_owned(dcp, service, claim) ||
+	    watch->claim != claim || watch->service != service)
+		return -ESTALE;
+	if (!watch->clock_closing)
+		return -EBUSY;
+	if (watch->display_release_attempted)
+		return watch->display_release_result;
+
+	/* Publish before the RPC: even an error may have reached firmware. */
+	kref_get(&watch->ref);
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		watch->display_release_attempted = true;
+		watch->display_release_result = -EINPROGRESS;
+	}
+	ret = dptxport_release_display(service);
+	if (!dptx_attempt_owned(dcp, service, claim) || dcp->tunnel_watch != watch)
+		ret = -ESTALE;
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+		watch->display_release_result = ret;
+	kref_put(&watch->ref, dptx_watch_free);
+	return ret;
+}
+
 /* Failed activation and source loss can both request withdrawal. */
 static int dptx_tunnel_withdraw(struct apple_dcp *dcp, struct apple_epic_service *service)
 {
@@ -382,7 +438,7 @@ static int dptx_tunnel_withdraw(struct apple_dcp *dcp, struct apple_epic_service
 	dptx_clock_close(dcp);
 	if (dcp->tunnel_phase == DCP_TUNNEL_REQUESTED && !dcp->tunnel_port) {
 		/* The request completed but HPD was never asserted. */
-		ret = dptxport_release_display(service);
+		ret = dptx_release_display_once(dcp, service, claim);
 		if (!dptx_attempt_owned(dcp, service, claim) || dcp->tunnel_watch != watch) {
 			ret = -ESTALE;
 			goto out;
@@ -686,6 +742,12 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, u64 source)
 		if (dcp->tunnel_phase != DCP_TUNNEL_CLAIMED &&
 		    dcp->tunnel_phase != DCP_TUNNEL_DRAINING)
 			return -EBUSY;
+		/* Scanout has drained; release the request before the old mux. */
+		if (dcp->tunnel_phase == DCP_TUNNEL_DRAINING) {
+			ret = dptx_release_display_once(dcp, service, cookie);
+			if (ret)
+				return ret;
+		}
 		ret = dptxep_release_route(dcp);
 		if (ret)
 			return ret;
@@ -1173,6 +1235,12 @@ static void dptx_clock_close(struct apple_dcp *dcp)
 u64 dptxep_tunnel_callback_claim(struct apple_epic_service *service)
 {
 	return 0;
+}
+
+bool dptxep_tunnel_release_reply_current(struct apple_epic_service *service,
+				       const struct dptx_loss_watch *expected, u64 claim)
+{
+	return false;
 }
 
 bool dptxep_tunnel_callback_closing(struct apple_epic_service *service,

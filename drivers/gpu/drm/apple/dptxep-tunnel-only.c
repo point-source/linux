@@ -177,7 +177,8 @@ static noinline int dptxport_tunnel_only_call(struct apple_epic_service *service
 		    port != &dcp->dptxport[0] || dcp->tunnel_service != service ||
 		    !hint_watch || dcp->tunnel_watch != hint_watch ||
 		    !hint_cookie || dcp->tunnel_cookie != hint_cookie ||
-		    READ_ONCE(dcp->tunnel_phase) != DCP_TUNNEL_WITHDRAW)
+		    (READ_ONCE(dcp->tunnel_phase) != DCP_TUNNEL_WITHDRAW &&
+		     !dptxep_tunnel_release_reply_current(service, hint_watch, hint_cookie)))
 			return -ESTALE;
 		return dptxport_reply_echo(data, data_size, reply, reply_size);
 	}

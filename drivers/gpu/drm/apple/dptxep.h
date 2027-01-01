@@ -122,6 +122,9 @@ bool dptxport_tunnel_only(struct apple_dcp *dcp);
 u64 dptxep_tunnel_callback_claim(struct apple_epic_service *service);
 bool dptxep_tunnel_callback_closing(struct apple_epic_service *service,
 				     const struct dptx_loss_watch *expected, u64 claim);
+/* link_lock held: logical closing replies only, never a clock/provider claim. */
+bool dptxep_tunnel_release_reply_current(struct apple_epic_service *service,
+				       const struct dptx_loss_watch *expected, u64 claim);
 int dptxep_tunnel_clock_prepare(struct apple_epic_service *service, u64 claim);
 int dptxep_tunnel_clock_valid(struct apple_epic_service *service, u64 claim, u32 rate);
 /* Called with the display link_lock held immediately before committing SET state. */
