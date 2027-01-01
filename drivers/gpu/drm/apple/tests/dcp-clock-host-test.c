@@ -807,19 +807,6 @@ static void dcp_host_unrequested_claim_needs_no_release(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, h->route_releases, 1U);
 }
 
-static int dcp_host_release_current(struct kunit *test)
-{
-	struct dcp_clock_fixture *f = test->priv;
-	int ret;
-
-	dcp_lifecycle_lock();
-	mutex_lock(&f->dcp.hpd_mutex);
-	ret = dptx_release_display_once(&f->dcp, &f->ep.services[0], 7);
-	mutex_unlock(&f->dcp.hpd_mutex);
-	dcp_lifecycle_unlock();
-	return ret;
-}
-
 static bool dcp_host_release_hint_current(struct dcp_clock_fixture *f, u64 claim)
 {
 	guard(spinlock_irqsave)(&f->dcp.link_lock);
@@ -835,12 +822,12 @@ static void dcp_host_release_callback_success_window(struct kunit *test)
 	KUNIT_ASSERT_EQ(test, dcp_host_withdraw_established(test), 0);
 	h->release_callbacks = true;
 	/* Actual dispatcher runs while the modeled RPC sees EINPROGRESS. */
-	KUNIT_EXPECT_EQ(test, dcp_host_release_current(test), 0);
+	KUNIT_EXPECT_EQ(test, dcp_host_drop_drained_claim(test, false), 0);
 	KUNIT_EXPECT_EQ(test, h->releases, 1U);
-	KUNIT_EXPECT_EQ(test, h->route_releases, 0U);
-	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_service, &f->ep.services[0]);
+	KUNIT_EXPECT_EQ(test, h->route_releases, 1U);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_service, NULL);
 	KUNIT_EXPECT_FALSE(test, dcp_host_release_hint_current(f, 7));
-	/* Success publication closes the privilege before route retirement. */
+	/* The drained claim has now retired its old route and service. */
 	dcp_host_release_hints(test, -ESTALE);
 }
 
@@ -886,7 +873,7 @@ static void dcp_host_release_callback_replacement_rejected(struct kunit *test)
 	h->release_callback_result = -ESTALE;
 	kunit_activate_static_stub(test, dptxport_tunnel_call_captured,
 				   dcp_host_replace_release_hint_capture);
-	KUNIT_EXPECT_EQ(test, dcp_host_release_current(test), -ESTALE);
+	KUNIT_EXPECT_EQ(test, dcp_host_drop_drained_claim(test, false), -ESTALE);
 	KUNIT_ASSERT_NOT_NULL(test, h->replacement);
 	KUNIT_EXPECT_EQ(test, h->releases, 1U);
 	KUNIT_EXPECT_EQ(test, h->route_releases, 0U);
