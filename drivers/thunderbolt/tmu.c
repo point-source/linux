@@ -865,7 +865,11 @@ int tb_switch_tmu_disable(struct tb_switch *sw)
 			break;
 		}
 	} else {
-		tb_switch_tmu_rate_write(sw, tmu_rates[TB_SWITCH_TMU_MODE_OFF]);
+		int ret;
+
+		ret = tb_switch_tmu_rate_write(sw, tmu_rates[TB_SWITCH_TMU_MODE_OFF]);
+		if (ret)
+			return ret;
 	}
 
 	sw->tmu.mode = TB_SWITCH_TMU_MODE_OFF;
