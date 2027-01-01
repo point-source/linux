@@ -196,3 +196,30 @@ Packaging and initrd work remain offline planning only; no packaged, booted,
 runtime-good, monitor-fix or deployment-readiness claim follows. CRTC-held ordered AFK/firmware
 progress and physical cross-port recovery remain unqualified. Source and all
 previous failed test records remain preserved. No PR or source change.
+
+
+## Completed offline native84 signed-module package
+
+The one offline module stage completed successfully, process exit0. All4,938
+native84 modules passed qualification, including4,938 PKCS7 verifications and
+4,938 dependency entries. The closed file inventory contains4,954 files with no
+symlinks or key files. Module manifest SHA256:
+90283021135716f02d7e9fe642e84c40f7f1d1b5de358d2cdb802f3543b2484e.
+
+The stage used the existing completed source 805fd8e916a1a5abaca26e4a711c3786083dd4d2
+and release7.3.9-dp-lab84-16k+. Raw inputs and retained source remained unchanged;
+no Make/native rebuild occurred and native counter84 stayed unchanged. This
+module-stage attempt is CONSUMED with retry forbidden; it must not be rerun.
+The poststage identity/guard metadata still matches running83 with all seven
+read-only guards. No initrd, installation, service, arm, reboot, relay or other
+hardware action occurred. The physical-position question and unstarted83 return
+control remain pending.
+
+Only module qualification and its measured hashes have been filled in the
+unsealed rollout template. Initramfs and deployable-image hashes remain empty,
+all execution/runtime gates stay false, and namespace/initrd feasibility work
+is still in progress. No packaged boot image, runtime-good, monitor-fix or
+deployment-readiness claim follows. The earlier54/54 modeled guest and offline
+static ABI results retain their separate limits, including changed watch layout
+and fresh84-BTF tooling after a separately authorized actual84 boot. No PR or
+source change; no private input or raw data is published here.
