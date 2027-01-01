@@ -1438,6 +1438,7 @@ enum tb_test_tmu_fault {
 	TB_TEST_TMU_CLX_ON,
 	TB_TEST_TMU_RELEASE,
 	TB_TEST_TMU_UNPLUG,
+	TB_TEST_TMU_ROOT_RATE_OFF,
 };
 
 struct tb_test_tmu {
@@ -1553,6 +1554,10 @@ static bool tb_test_tmu_fault_matches(struct tb_test_tmu *ctx,
 	case TB_TEST_TMU_RELEASE:
 		return sw && offset == TB_TEST_TMU_CAP + TMU_RTR_CS_0 &&
 		       (old & TMU_RTR_CS_0_TD) && !(val & TMU_RTR_CS_0_TD);
+	case TB_TEST_TMU_ROOT_RATE_OFF:
+		return sw && !tb_route(node->sw) && !port &&
+		       offset == TB_TEST_TMU_CAP + TMU_RTR_CS_3 &&
+		       !(val & TMU_RTR_CS_3_TS_PACKET_INTERVAL_MASK);
 	default:
 		return false;
 	}
@@ -1781,6 +1786,90 @@ static struct tb_test_tmu *tb_test_tmu_init(struct kunit *test)
 	kunit_activate_static_stub(test, tb_cfg_write, tb_test_tmu_write);
 	kunit_activate_static_stub(test, tb_dp_tmu_wait, tb_test_tmu_wait);
 	return ctx;
+}
+
+/* Exercise the real root disable path through the cfg read/write stubs. */
+static void tb_test_tmu_disable_root_success(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_test_tmu_node *node = ctx->nodes[0];
+	u32 offset = TB_TEST_TMU_CAP + TMU_RTR_CS_3;
+	u32 before;
+
+	ctx->legacy_compat = true; /* Direct disable is not a held DP update. */
+	node->router[offset] |= 0x5a5a;
+	before = node->router[offset];
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_disable(ctx->root), 0);
+	KUNIT_EXPECT_EQ(test, ctx->root->tmu.mode, TB_SWITCH_TMU_MODE_OFF);
+	KUNIT_EXPECT_EQ(test, ctx->root->tmu.mode_request, TB_SWITCH_TMU_MODE_LOWRES);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 1);
+	KUNIT_EXPECT_EQ(test, node->router[offset],
+		       before & ~TMU_RTR_CS_3_TS_PACKET_INTERVAL_MASK);
+}
+
+static void tb_test_tmu_disable_root_read_error(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_test_tmu_node *node = ctx->nodes[0];
+	u32 offset = TB_TEST_TMU_CAP + TMU_RTR_CS_3;
+	u32 before = node->router[offset];
+
+	ctx->legacy_compat = true;
+	ctx->fail = ctx->root;
+	ctx->fail_read = true;
+	ctx->read_fail_offset = offset;
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_disable(ctx->root), -EIO);
+	KUNIT_EXPECT_FALSE(test, ctx->fail_read);
+	KUNIT_EXPECT_EQ(test, ctx->root->tmu.mode, TB_SWITCH_TMU_MODE_LOWRES);
+	KUNIT_EXPECT_EQ(test, ctx->root->tmu.mode_request, TB_SWITCH_TMU_MODE_LOWRES);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
+	KUNIT_EXPECT_EQ(test, node->router[offset], before);
+}
+
+static void tb_test_tmu_disable_root_write_error(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_test_tmu_node *node = ctx->nodes[0];
+	u32 offset = TB_TEST_TMU_CAP + TMU_RTR_CS_3;
+	u32 before = node->router[offset];
+
+	ctx->legacy_compat = true;
+	ctx->fail = ctx->root;
+	ctx->fault = TB_TEST_TMU_ROOT_RATE_OFF;
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_disable(ctx->root), -EIO);
+	KUNIT_EXPECT_TRUE(test, ctx->fault_fired);
+	KUNIT_EXPECT_EQ(test, ctx->root->tmu.mode, TB_SWITCH_TMU_MODE_LOWRES);
+	KUNIT_EXPECT_EQ(test, ctx->root->tmu.mode_request, TB_SWITCH_TMU_MODE_LOWRES);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 1);
+	KUNIT_EXPECT_EQ(test, node->router[offset], before);
+
+	/* The injected failure is one-shot: a later successful call can disable. */
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_disable(ctx->root), 0);
+	KUNIT_EXPECT_EQ(test, ctx->root->tmu.mode, TB_SWITCH_TMU_MODE_OFF);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 2);
+	KUNIT_EXPECT_EQ(test, node->router[offset],
+		       before & ~TMU_RTR_CS_3_TS_PACKET_INTERVAL_MASK);
+}
+
+static void tb_test_tmu_disable_root_already_off(struct kunit *test)
+{
+	struct tb_test_tmu *ctx = tb_test_tmu_init(test);
+	struct tb_test_tmu_node *node = ctx->nodes[0];
+	u32 offset = TB_TEST_TMU_CAP + TMU_RTR_CS_3;
+	u32 before = node->router[offset];
+
+	ctx->legacy_compat = true;
+	ctx->root->tmu.mode = TB_SWITCH_TMU_MODE_OFF;
+	ctx->fail = ctx->root;
+	ctx->fail_read = true;
+	ctx->read_fail_offset = offset;
+	ctx->fault = TB_TEST_TMU_ROOT_RATE_OFF;
+	KUNIT_EXPECT_EQ(test, tb_switch_tmu_disable(ctx->root), 0);
+	KUNIT_EXPECT_EQ(test, ctx->root->tmu.mode, TB_SWITCH_TMU_MODE_OFF);
+	KUNIT_EXPECT_TRUE(test, ctx->fail_read);
+	KUNIT_EXPECT_FALSE(test, ctx->fault_fired);
+	KUNIT_EXPECT_EQ(test, ctx->writes, 0);
+	KUNIT_EXPECT_EQ(test, node->router[offset], before);
 }
 
 static void tb_test_tmu_clx(struct tb_test_tmu *ctx, struct tb_switch *sw,
@@ -6324,6 +6413,10 @@ static struct kunit_case tb_test_cases[] = {
 	KUNIT_CASE(tb_test_path_mixed_chain_reverse),
 	KUNIT_CASE(tb_test_tunnel_pcie),
 	KUNIT_CASE(tb_test_dp_bandwidth_available),
+	KUNIT_CASE(tb_test_tmu_disable_root_success),
+	KUNIT_CASE(tb_test_tmu_disable_root_read_error),
+	KUNIT_CASE(tb_test_tmu_disable_root_write_error),
+	KUNIT_CASE(tb_test_tmu_disable_root_already_off),
 	KUNIT_CASE(tb_test_dp_tmu_prepare),
 	KUNIT_CASE(tb_test_dp_tmu_prepare_bidir),
 	KUNIT_CASE(tb_test_dp_tmu_prepare_existing),
