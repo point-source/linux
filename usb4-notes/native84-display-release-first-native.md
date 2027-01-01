@@ -70,3 +70,34 @@ cable action under fresh tracing. The working display remains on while that test
 is prepared. The current implementation is experimental.
 
 Kernel source: 805fd8e916a1a5abaca26e4a711c3786083dd4d2.
+
+
+## Read-only HDR and sleep follow-up
+
+Mutter currently selects external color mode 0 while advertising modes 0, 2 and
+1. The cached native EDID still advertises PQ/ST2084 and BT.2020, and the kernel
+still exposes HDR metadata and colorspace properties. Neither saved LG profile
+exactly matches the current native monitor identity; the system HDR profile
+only differs in its serial identity. Preferred 72 Hz SDR is therefore consistent
+with compositor policy. The exact internal configuration origin was not traced.
+The older native83 HDR control followed an explicit temporary color-mode-1
+request. No HDR setter or saved-profile change occurred in this follow-up.
+Preserve SDR for the port comparison, then use a fresh temporary compositor
+request to test HDR without editing EDID or monitor profiles.
+
+The source-only PM audit separates active Apple s2idle from generic Thunderbolt
+suspend. The active Apple path retains its routers, PHY, tunnel and source while
+freezing/thawing the control channel. The new display-release call runs only
+when an old owner actually retires; a retained route need not release on wake.
+Same-port unplug/reconnect success therefore does not resolve the earlier
+both-displays-fail-wake symptom. A future single sleep control needs actual PM,
+CRTC, source/claim and AFK progress evidence plus both-display wake verification;
+a PM callback returning 0 alone is insufficient. No sleep or reset was attempted.
+
+The cross-port OFF/move observer is reviewed and staged but has not run. It waits
+for an actual fresh owner-ready reply, establishes new tracing before its one
+OFF, verifies retirement, and opens a bounded cable-move window. The old ready
+messages and automatic session startup supply no reply or presence evidence.
+The working LG stays on while awaiting that physical step. A separate queued
+left-back ON requires a timely actual move acknowledgement and clean observer
+closure. No ON, move or cross-port recovery is implied by staged source files.
