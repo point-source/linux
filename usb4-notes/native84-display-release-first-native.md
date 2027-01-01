@@ -1,46 +1,72 @@
-# Native84 boot and live observer checkpoint
+# Native84 display release and reconnect validation
 
-Audience: For LLMs. Assisted-By: LLM. Native checkpoint; no PR or conformance claim.
+Audience: For LLMs. Assisted-By: LLM. No PR or production-readiness claim.
 
-The experimental kernel84 booted successfully. Its verifier passed after the
-one-shot restoration, with both original Linux boot bundles restored, stock GRUB
-selection and all seven macOS read-only guards intact. Automatic login resumed
-the same Codex session in Ptyxis. Process ancestry and window accessibility
-metadata show that session visible on the sole active internal display; this
-is not evidence of owner presence or a pixel-quality assessment.
+The experimental kernel completed its first native established-display release
+and same-port reconnect tests. After normal HPD-low withdrawal and scanout drain,
+the existing releaseDisplay RPC ran exactly once and returned success in about
+1.5 ms. The caller published success before releasing the old mux and clearing
+its service and watch. A fresh attachment then restored visible 5120×2160 output
+at 72 Hz, 10-bit SDR through the same Thunderbolt port.
 
-The first OFF-only observer preflight stopped before monitor actuation. An
-explicit raw-BTF environment override interfered with bpftrace0.24.2's named
-running-kernel BTF lookup and fentry detection. Removing that override, while
-retaining exact running-kernel identity and BTF hash checks, allowed a fresh
-five-second preflight to compile, attach and close successfully. Its32 typed
-functions produced five READY, four lifetime READY, one scope and one END record,
-with empty diagnostics and no reported loss; all47 required graph functions
-were available. The failed attempt remains preserved and consumed.
+## Boot and observer prerequisites
 
-The first native84 attachment subsequently completed through the normal driver
-path. The accepted source budget was HBR3 at four lanes; the driver's on-wire
-rate and lane replies agreed. Native EDID was384 bytes with valid checksums.
-The first external DCP mode was5120x2160 at72Hz,10-bit SDR. The cached DRM mode
-stayed active with good link status. HDR metadata was absent, so this is an SDR
-control result rather than an HDR pass. No monitor profile or EDID override was
-changed to obtain it.
+Native84 booted once. Its verifier passed with both original Linux boot bundles
+restored, stock GRUB selection and all seven macOS read-only guards intact.
+Automatic login resumed the original Codex session in a visible Ptyxis window;
+process and accessibility metadata establish visibility, not physical presence.
 
-An unedited camera frame confirms desktop wallpaper on the LG. The closed
-record contains698 contiguous frame sequence numbers, including two zero-byte
-camera error buffers; every nonempty payload had JPEG boundaries. This does
-not establish continuous tear-free video. The typed and graph records closed
-without reported loss, all owned children returned0, and trace cleanup was
-complete. Exactly one monitor ON was dispatched, after actual typed, graph
-and camera readiness. No captured Linux driver message matched the selected
-error/timeout/fault/stall patterns.
+The first OFF-only observer preflight failed before monitor actuation. An
+introduced raw-BTF environment override broke bpftrace 0.24.2's named-vmlinux
+lookup. Removing that override restored normal live-kernel discovery, while
+retaining exact kernel and BTF hash checks. A fresh five-second preflight then
+compiled and attached its 32 typed functions, produced the required readiness
+and closure records, and exited with empty diagnostics and no reported loss.
+All 47 required graph functions were available. The failed attempt is preserved.
+No tracing permission, kernel protection or driver setting was weakened.
 
-The native84 production change is still awaiting its decisive test: withdraw
-an established display, drain scanout, issue the existing releaseDisplay RPC
-once while the old route remains owned, then retire that route. Initial video
-alone does not exercise this path or demonstrate cross-port recovery. Next is
-a fresh same-port OFF capture, followed by reconnect and a controlled cross-port
-comparison. No upstream readiness, whole-driver conformance or firmware-progress
-claim is made. No PR has been opened.
+## Initial video, release ordering and reconnect
 
-Kernel source:805fd8e916a1a5abaca26e4a711c3786083dd4d2.
+The initial attachment accepted HBR3 with four lanes, with matching driver rate
+and lane replies. Native EDID contained 384 bytes with valid checksums. The first
+external DCP mode was 5120×2160 at 72 Hz, 10-bit SDR, with good cached link status.
+An unedited camera frame confirms desktop output. The record contains 698
+contiguous frame sequence numbers, including two zero-byte camera error buffers;
+every nonempty payload had JPEG boundaries. This is not a continuous pixel-quality
+assessment. HDR metadata was absent; this is an SDR control result.
+
+A separate OFF capture observed normal HPD-low withdrawal. Two early owner-release
+attempts returned EBUSY while scanout was draining. The later attempt called
+releaseDisplay once for that source and claim. Its return hook reported result 0
+while the watch still showed EINPROGRESS; that hook precedes the caller's sticky
+publication. The subsequent route-release entry showed attempted=true and stored
+result 0. Route release returned 0 before the owner transition returned 0 with
+service, watch, retirement marker and port cleared. USB4 disappeared and the
+internal panel stayed active. Typed diagnostics were empty, reported graph loss
+was zero, and owned capture processes and trace state closed cleanly.
+
+The original automatic summary incorrectly expected a zero claim cookie and
+therefore left two drain arrays empty. Source review and an independent review
+of the closed record corrected that interpretation without changing the raw
+capture or summary. The cookie is deliberately retained as a monotonic claim
+watermark. Release uses the matching old nonzero cookie, releases the mux,
+clears the service and retirement marker, and unpublishes/unwatches the old watch.
+The retained cookie does not represent an owned route.
+
+A new same-port ON capture succeeded with a new source and claim. It restored the
+same 72 Hz SDR mode, native EDID and HBR3 four-lane driver replies. An unedited
+camera frame confirms picture; all 698 frame sequence numbers were contiguous,
+with no zero-byte frames or malformed nonempty JPEG boundaries. All children
+returned 0, trace cleanup completed and reported graph loss stayed zero. No HDR
+setter, profile edit, EDID override, reboot or timing pulse was used.
+
+## Remaining checks
+
+This supports synchronous RPC completion in this observed native case. It does
+not qualify every closing callback, other monitors, sleep/resume or cross-port
+recovery. The decisive next comparison is moving the powered-off LG from the
+front-left port to rear-left, which failed on native83. That requires a physical
+cable action under fresh tracing. The working display remains on while that test
+is prepared. The current implementation is experimental.
+
+Kernel source: 805fd8e916a1a5abaca26e4a711c3786083dd4d2.
