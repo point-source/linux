@@ -223,3 +223,57 @@ deployment-readiness claim follows. The earlier54/54 modeled guest and offline
 static ABI results retain their separate limits, including changed watch layout
 and fresh84-BTF tooling after a separately authorized actual84 boot. No PR or
 source change; no private input or raw data is published here.
+
+
+## Native84 boot files qualified; current83 physical control still pending
+
+The saved native84 EFI file passed AA64 PE32+/EFI and16KiB Image checks. Its
+zstd payload equals the saved Image plus expected zero padding; source binding
+comes from the closed805fd8 build receipt. EFI SHA256:
+a1a3f00da550a4f09eb712fc03570795712912180189f327a42aa3f8120e032d.
+
+The successful confined initrd4 generation closed return0 in8.395s without a
+native rebuild. Full file qualification then passed on the unchanged saved image:
+1316 signed84 modules matching the qualified83 footprint,37 dracut modules,
+31 opaque firmware files/18 symlinks, three pinned guard rules, seven early
+entries with the five required character devices, no block nodes and no vendor
+firmware target payload. Component/combined listings, exact prefix concatenation,
+actual skipcpio equality, root ownership, module dependency closure and native
+SPI/HID presence passed. Initrd SHA256:
+213e67f72c89ea2fa1a99ce709105cc0627998708b3a4d08f9593925a6cab66c.
+The file is49,198,291 bytes. Its qualification adapter SHA256:
+e11609f4078b4db1d053a789d598347b3dbc3fc49f12579e36c42121271a66aa.
+
+The fresh loader cache retains the same118 SONAME/ABI entries and109 library
+payloads as qualified83; paths canonicalize through the merged usr tree.
+All library bytes match the pinned Linux inputs. The final audit inventories229
+ordinary Linux ELFs and closes112 executable-root dependency contexts. It uses
+per-root loaded identity, breadth-first direct dependency registration and
+direct-only RUNPATH; actual objects have zero RPATH and35 RUNPATH records.
+Shared-library inventory is not a claim of standalone library loadability.
+Firmware stays opaque and excluded before ELF inspection. No native boot,
+runtime dlopen or firmware-progress result is implied.
+
+All failed generation and qualifier attempts remain preserved and consumed.
+Earlier generators stopped on missing confined tools/helper inputs, then on an
+old-cache equality assumption. A first full qualifier rejected43 generic DRM
+extras; successful initrd4 omits exactly those extras while retaining all1316
+required modules and dependencies. Later file-checker corrections model systemd's
+executable-root private-library context and handle an absent diagnostic string
+in final bookkeeping. No rejected image or failed producer receipt was relabeled
+as success: final qualification uses the actually successful initrd4 producer.
+
+Actual BLS serialization preserves storage/platform options, resolves the absent
+tuned key explicitly and fits1142 option bytes/40 tokens/16 masks. Including128
+loader bytes and NUL uses1271/2048, leaving777 bytes. Current83 restoration stays
+enabled; only the future84 entry masks it, with the new84 restorer unmasked.
+
+The experimental source tip remains805fd8, with its previously recorded54/54
+ARM64 guest result and completed signed4938-module package. Native84 is still
+uninstalled and unbooted. Current83 original bundles/stock selection and all seven
+Apple read-only guards passed fresh verification after packaging. The current83
+physical socket/return control remains unresolved; no new observer, relay, sleep
+or reboot was dispatched by this preparation. New84 first-ON and separate83
+preboot-OFF source packets are preparations, with actual boot/live qualification,
+authority and readiness still unqualified. No receiver-recovery, CRTC/AFK progress,
+full compatibility, provenance certification or PR claim is made.
