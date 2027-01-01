@@ -758,6 +758,9 @@ static void dcp_private_clock_return_after_replacement(struct kunit *test)
 
 	dcp_private_enable(test);
 	dcp_private_seed(f);
+	/* Exercise provider replacement, not the seeded idle-shutdown ACK. */
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock)
+		f->dcp.dptxport[0].idle_pending = false;
 	dcp_private_snapshot(f, &before);
 	f->change_claim = true;
 	KUNIT_EXPECT_EQ(test, dcp_clock_test_set(test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 0), 0);
@@ -1031,7 +1034,12 @@ static void dcp_private_set_reply_parity(struct kunit *test)
 						return;
 				}
 	}
-	dcp_parity_finish(test, 468, 72);
+	/*
+	 * Six valid lengths per side give 36 zero-lane pairs. Legacy prepares
+	 * each; the seeded private idle shutdown skips prepare. Other matrix
+	 * values use zero-rate, validation or rejection paths, not the provider.
+	 */
+	dcp_parity_finish(test, 468, 36);
 }
 
 static void dcp_private_malformed_reply_parity(struct kunit *test)
