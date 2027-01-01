@@ -2,7 +2,7 @@
 /* Actual host activation/watch/unwind; hardware/RPC/DRM leaves are modeled. */
 enum dcp_host_stage {
 	HOST_NONE, HOST_TARGET, HOST_CONNECT, HOST_REQUEST, HOST_CLOCK,
-	HOST_VALIDATE, HOST_HPD, HOST_RELEASE, HOST_NOTIFY,
+	HOST_VALIDATE, HOST_HPD, HOST_RELEASE, HOST_NOTIFY, HOST_ROUTE_RELEASE,
 };
 
 struct dcp_clock_host {
@@ -11,8 +11,11 @@ struct dcp_clock_host {
 	struct dptx_loss_watch *original, *replacement;
 	enum dcp_host_stage events[32], replace_at;
 	unsigned int count, requests, hpds, releases, notifications, drops;
-	int request_error, validation_error, release_error;
+	unsigned int route_releases;
+	int request_error, validation_error, release_error, route_release_error;
 	bool hpd_callback, replacement_withdraw, expect_hpd_low;
+	bool release_callbacks;
+	int release_callback_result;
 	struct dptx_link replacement_link;
 };
 
@@ -189,6 +192,43 @@ static int dcp_host_hpd(struct apple_epic_service *s, bool on)
 	return 0;
 }
 
+static void dcp_host_release_hints(struct kunit *test, int expected)
+{
+	const u32 hints[] = {DPTX_APCALL_INACTIVE_SINK_DETECTED,
+		DPTX_APCALL_SET_TILED_DISPLAY_HINTS, DPTX_APCALL_DEVICE_NOT_RESPONDING};
+
+	for (unsigned int i = 0; i < ARRAY_SIZE(hints); i++)
+		KUNIT_EXPECT_EQ(test, dcp_private_call(test, 0, hints[i], 0, 80), expected);
+}
+
+static void dcp_host_release_callback_probe(struct dcp_clock_fixture *f)
+{
+	struct dcp_clock_host *h = dcp_host(f);
+	struct dcp_private_cache before, after;
+	unsigned int provider = f->provider_calls, physical = f->physical_calls;
+	unsigned int current_calls_before = f->current_calls;
+
+	dcp_private_snapshot(f, &before);
+	dcp_host_release_hints(f->test, h->release_callback_result);
+	if (!h->release_callback_result) {
+		KUNIT_EXPECT_EQ(f->test, dcp_clock_test_set(f->test, DPTX_APCALL_SET_LINK_RATE, 0), 0U);
+		KUNIT_EXPECT_EQ(f->test, dcp_clock_test_set(f->test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 0), 0U);
+		KUNIT_EXPECT_EQ(f->test, dcp_clock_test_set(f->test, DPTX_APCALL_SET_LINK_RATE, DP_LINK_BW_8_1), 1U);
+		KUNIT_EXPECT_EQ(f->test, dcp_clock_test_set(f->test, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 4), 1U);
+		KUNIT_EXPECT_EQ(f->test, dcp_private_call(f->test, 0, DPTX_APCALL_SET_LINK_RATE, 0, 0), -EINVAL);
+		KUNIT_EXPECT_EQ(f->test, dcp_private_call(f->test, 0, DPTX_APCALL_SET_ACTIVE_LANE_COUNT, 0, 0), -1);
+		KUNIT_EXPECT_EQ(f->test, dcp_private_call(f->test, 0, 0xffff, 0, 80), -ESTALE);
+		KUNIT_EXPECT_EQ(f->test, dcp_private_call(f->test, 1, 3, 0, 80), -ESTALE);
+	}
+	dcp_private_snapshot(f, &after);
+	if (!h->replacement)
+		KUNIT_EXPECT_MEMEQ(f->test, &after, &before, sizeof(before));
+	KUNIT_EXPECT_EQ(f->test, f->provider_calls, provider);
+	KUNIT_EXPECT_EQ(f->test, f->physical_calls, physical);
+	KUNIT_EXPECT_EQ(f->test, f->current_calls, current_calls_before);
+	dcp_private_no_generic(f->test);
+}
+
 static int dcp_host_release(struct apple_epic_service *s)
 {
 	struct dcp_clock_fixture *f = dcp_host_fixture(s->ep->dcp);
@@ -199,10 +239,34 @@ static int dcp_host_release(struct apple_epic_service *s)
 	h->releases++;
 	KUNIT_EXPECT_PTR_EQ(f->test, s, &f->ep.services[0]);
 	KUNIT_EXPECT_TRUE(f->test, h->original->clock_closing);
-	KUNIT_EXPECT_EQ(f->test, f->dcp.tunnel_phase, DCP_TUNNEL_REQUESTED);
+	KUNIT_EXPECT_TRUE(f->test, f->dcp.tunnel_phase == DCP_TUNNEL_REQUESTED ||
+			  f->dcp.tunnel_phase == DCP_TUNNEL_DRAINING);
+	KUNIT_EXPECT_TRUE(f->test, h->original->display_release_attempted);
+	KUNIT_EXPECT_EQ(f->test, h->original->display_release_result, -EINPROGRESS);
 	KUNIT_EXPECT_PTR_EQ(f->test, f->dcp.tunnel_port, NULL);
+	if (h->release_callbacks)
+		dcp_host_release_callback_probe(f);
 	dcp_host_replace(f, HOST_RELEASE);
 	return h->release_error;
+}
+
+static int dcp_host_release_route(struct apple_dcp *dcp)
+{
+	struct dcp_clock_fixture *f = dcp_host_fixture(dcp);
+	struct dcp_clock_host *h = dcp_host(f);
+
+	dcp_host_rpc_context(f);
+	if (IS_ERR(dcp->tunnel_mux))
+		return PTR_ERR(dcp->tunnel_mux);
+	dcp_host_record(f, HOST_ROUTE_RELEASE);
+	h->route_releases++;
+	if (dcp->tunnel_phase == DCP_TUNNEL_DRAINING) {
+		KUNIT_EXPECT_TRUE(f->test, h->original->display_release_attempted);
+		KUNIT_EXPECT_EQ(f->test, h->original->display_release_result, 0);
+		KUNIT_EXPECT_EQ(f->test, h->releases, 1U);
+	}
+	dcp->tunnel_mux = h->route_release_error ? ERR_PTR(h->route_release_error) : NULL;
+	return h->route_release_error;
 }
 
 static void dcp_host_reset_modes(struct apple_dcp *dcp, struct dptx_port *port)
@@ -269,6 +333,7 @@ static int dcp_host_init(struct kunit *test)
 	kunit_activate_static_stub(test, dptxport_connect_target, dcp_host_connect);
 	kunit_activate_static_stub(test, dptxport_request_display, dcp_host_request);
 	kunit_activate_static_stub(test, dptxport_release_display, dcp_host_release);
+	kunit_activate_static_stub(test, dptxep_release_route, dcp_host_release_route);
 	kunit_activate_static_stub(test, dptxport_set_hpd, dcp_host_hpd);
 	kunit_activate_static_stub(test, tb_dp_source_clock, dcp_host_provider);
 	kunit_activate_static_stub(test, tb_dp_source_validate, dcp_host_validate);
@@ -582,7 +647,320 @@ static void dcp_host_close_drains_with_host_locks(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, f->physical_calls, 1U);
 }
 
+/* Model only the final CRTC/connector drain; run the real claim release. */
+static int dcp_host_drop_drained_claim(struct kunit *test, bool busy)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct apple_crtc *crtc;
+	struct apple_connector *connector;
+	struct drm_crtc_state *state;
+	int ret;
+
+	crtc = kunit_kzalloc(test, sizeof(*crtc), GFP_KERNEL);
+	connector = kunit_kzalloc(test, sizeof(*connector), GFP_KERNEL);
+	state = kunit_kzalloc(test, sizeof(*state), GFP_KERNEL);
+	if (!crtc || !connector || !state)
+		return -ENOMEM;
+	state->enable = busy;
+	state->active = busy;
+	crtc->base.state = state;
+	f->dcp.crtc = crtc;
+	f->dcp.connector = connector;
+	f->dcp.tunnel_port = busy ? &f->dcp.dptxport[0] : NULL;
+	drm_modeset_lock_init(&crtc->base.mutex);
+	ret = drm_modeset_lock(&crtc->base.mutex, NULL);
+	if (!ret) {
+		dcp_lifecycle_lock();
+		mutex_lock(&f->dcp.hpd_mutex);
+		ret = dptx_tunnel_claim(&f->dcp, 7, 0);
+		mutex_unlock(&f->dcp.hpd_mutex);
+		dcp_lifecycle_unlock();
+		drm_modeset_unlock(&crtc->base.mutex);
+	}
+	drm_modeset_lock_fini(&crtc->base.mutex);
+	f->dcp.crtc = NULL;
+	f->dcp.connector = NULL;
+	return ret;
+}
+
+static int dcp_host_withdraw_established(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+	int ret = dcp_host_run(test);
+
+	if (ret)
+		return ret;
+	h->expect_hpd_low = true;
+	dcp_lifecycle_lock();
+	mutex_lock(&f->dcp.hpd_mutex);
+	ret = dptx_tunnel_withdraw(&f->dcp, &f->ep.services[0]);
+	mutex_unlock(&f->dcp.hpd_mutex);
+	dcp_lifecycle_unlock();
+	return ret;
+}
+
+static void dcp_host_established_release_after_drain(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+
+	KUNIT_ASSERT_EQ(test, dcp_host_withdraw_established(test), 0);
+	KUNIT_EXPECT_EQ(test, h->releases, 0U);
+	KUNIT_EXPECT_EQ(test, dcp_host_drop_drained_claim(test, true), -EBUSY);
+	KUNIT_EXPECT_EQ(test, h->releases, 0U);
+	KUNIT_EXPECT_EQ(test, h->route_releases, 0U);
+	KUNIT_EXPECT_EQ(test, dcp_host_drop_drained_claim(test, false), 0);
+	KUNIT_EXPECT_EQ(test, h->releases, 1U);
+	KUNIT_EXPECT_EQ(test, h->route_releases, 1U);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_service, NULL);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_mux, NULL);
+	KUNIT_ASSERT_GE(test, h->count, 2U);
+	KUNIT_EXPECT_EQ(test, h->events[h->count - 2], HOST_RELEASE);
+	KUNIT_EXPECT_EQ(test, h->events[h->count - 1], HOST_ROUTE_RELEASE);
+}
+
+static void dcp_host_cancel_release_not_repeated(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+
+	f->provider_error = -EIO;
+	KUNIT_ASSERT_EQ(test, dcp_host_run(test), -EIO);
+	KUNIT_ASSERT_EQ(test, h->releases, 1U);
+	KUNIT_EXPECT_TRUE(test, h->original->display_release_attempted);
+	KUNIT_EXPECT_EQ(test, dcp_host_drop_drained_claim(test, false), 0);
+	KUNIT_EXPECT_EQ(test, h->releases, 1U);
+	KUNIT_EXPECT_EQ(test, h->route_releases, 1U);
+}
+
+static void dcp_host_release_timeout_stays_owned(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+	struct mux_control *mux = f->dcp.tunnel_mux;
+
+	KUNIT_ASSERT_EQ(test, dcp_host_withdraw_established(test), 0);
+	h->release_error = -ETIMEDOUT;
+	KUNIT_EXPECT_EQ(test, dcp_host_drop_drained_claim(test, false), -ETIMEDOUT);
+	KUNIT_EXPECT_EQ(test, h->releases, 1U);
+	KUNIT_EXPECT_EQ(test, h->route_releases, 0U);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_mux, mux);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_service, &f->ep.services[0]);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_watch, h->original);
+	KUNIT_EXPECT_EQ(test, f->dcp.tunnel_retiring, (u64)7);
+	KUNIT_EXPECT_EQ(test, h->original->display_release_result, -ETIMEDOUT);
+	/* Changing the modeled RPC result cannot authorize another attempt. */
+	h->release_error = 0;
+	KUNIT_EXPECT_EQ(test, dcp_host_drop_drained_claim(test, false), -ETIMEDOUT);
+	KUNIT_EXPECT_EQ(test, h->releases, 1U);
+	KUNIT_EXPECT_EQ(test, h->route_releases, 0U);
+}
+
+static void dcp_host_drained_release_preserves_replacement(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+
+	KUNIT_ASSERT_EQ(test, dcp_host_withdraw_established(test), 0);
+	h->replace_at = HOST_RELEASE;
+	KUNIT_EXPECT_EQ(test, dcp_host_drop_drained_claim(test, false), -ESTALE);
+	KUNIT_ASSERT_NOT_NULL(test, h->replacement);
+	KUNIT_EXPECT_EQ(test, h->releases, 1U);
+	KUNIT_EXPECT_EQ(test, h->route_releases, 0U);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_watch, h->replacement);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_service, &f->ep.services[1]);
+	KUNIT_EXPECT_EQ(test, f->dcp.tunnel_cookie, (u64)8);
+	KUNIT_EXPECT_FALSE(test, h->replacement->display_release_attempted);
+	KUNIT_EXPECT_FALSE(test, h->replacement->clock_closing);
+	KUNIT_EXPECT_EQ(test, h->original->display_release_result, -ESTALE);
+	KUNIT_EXPECT_EQ(test, refcount_read(&h->original->ref.refcount), 1);
+}
+
+static void dcp_host_route_error_does_not_replay_release(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+
+	KUNIT_ASSERT_EQ(test, dcp_host_withdraw_established(test), 0);
+	h->route_release_error = -EIO;
+	KUNIT_EXPECT_EQ(test, dcp_host_drop_drained_claim(test, false), -EIO);
+	KUNIT_EXPECT_EQ(test, h->releases, 1U);
+	KUNIT_EXPECT_EQ(test, h->route_releases, 1U);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_service, &f->ep.services[0]);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_watch, h->original);
+	KUNIT_EXPECT_TRUE(test, IS_ERR(f->dcp.tunnel_mux));
+	h->route_release_error = 0;
+	KUNIT_EXPECT_EQ(test, dcp_host_drop_drained_claim(test, false), -EIO);
+	KUNIT_EXPECT_EQ(test, h->releases, 1U);
+	KUNIT_EXPECT_EQ(test, h->route_releases, 1U);
+}
+
+static void dcp_host_unrequested_claim_needs_no_release(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+
+	f->dcp.tunnel_watch = h->original;
+	KUNIT_EXPECT_EQ(test, dcp_host_drop_drained_claim(test, false), 0);
+	KUNIT_EXPECT_EQ(test, h->releases, 0U);
+	KUNIT_EXPECT_EQ(test, h->route_releases, 1U);
+}
+
+static int dcp_host_release_current(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	int ret;
+
+	dcp_lifecycle_lock();
+	mutex_lock(&f->dcp.hpd_mutex);
+	ret = dptx_release_display_once(&f->dcp, &f->ep.services[0], 7);
+	mutex_unlock(&f->dcp.hpd_mutex);
+	dcp_lifecycle_unlock();
+	return ret;
+}
+
+static bool dcp_host_release_hint_current(struct dcp_clock_fixture *f, u64 claim)
+{
+	guard(spinlock_irqsave)(&f->dcp.link_lock);
+	return dptxep_tunnel_release_reply_current(&f->ep.services[0],
+						  dcp_host(f)->original, claim);
+}
+
+static void dcp_host_release_callback_success_window(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+
+	KUNIT_ASSERT_EQ(test, dcp_host_withdraw_established(test), 0);
+	h->release_callbacks = true;
+	/* Actual dispatcher runs while the modeled RPC sees EINPROGRESS. */
+	KUNIT_EXPECT_EQ(test, dcp_host_release_current(test), 0);
+	KUNIT_EXPECT_EQ(test, h->releases, 1U);
+	KUNIT_EXPECT_EQ(test, h->route_releases, 0U);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_service, &f->ep.services[0]);
+	KUNIT_EXPECT_FALSE(test, dcp_host_release_hint_current(f, 7));
+	/* Success publication closes the privilege before route retirement. */
+	dcp_host_release_hints(test, -ESTALE);
+}
+
+static void dcp_host_release_callback_timeout_late_rejected(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+
+	KUNIT_ASSERT_EQ(test, dcp_host_withdraw_established(test), 0);
+	h->release_callbacks = true;
+	h->release_error = -ETIMEDOUT;
+	KUNIT_EXPECT_EQ(test, dcp_host_drop_drained_claim(test, false), -ETIMEDOUT);
+	KUNIT_EXPECT_FALSE(test, dcp_host_release_hint_current(f, 7));
+	dcp_host_release_hints(test, -ESTALE);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_watch, h->original);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_service, &f->ep.services[0]);
+	h->release_error = 0;
+	KUNIT_EXPECT_EQ(test, dcp_host_drop_drained_claim(test, false), -ETIMEDOUT);
+	KUNIT_EXPECT_EQ(test, h->releases, 1U);
+	KUNIT_EXPECT_EQ(test, h->route_releases, 0U);
+}
+
+static void dcp_host_replace_release_hint_capture(struct apple_epic_service *s, u64 claim)
+{
+	struct dcp_clock_fixture *f = dcp_host_fixture(s->ep->dcp);
+	struct dcp_clock_host *h = dcp_host(f);
+
+	KUNIT_EXPECT_EQ(f->test, claim, (u64)0);
+	if (!h->replacement) {
+		h->replace_at = HOST_RELEASE;
+		dcp_host_replace(f, HOST_RELEASE);
+		h->replace_at = HOST_NONE;
+	}
+}
+
+static void dcp_host_release_callback_replacement_rejected(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+
+	KUNIT_ASSERT_EQ(test, dcp_host_withdraw_established(test), 0);
+	h->release_callbacks = true;
+	h->release_callback_result = -ESTALE;
+	kunit_activate_static_stub(test, dptxport_tunnel_call_captured,
+				   dcp_host_replace_release_hint_capture);
+	KUNIT_EXPECT_EQ(test, dcp_host_release_current(test), -ESTALE);
+	KUNIT_ASSERT_NOT_NULL(test, h->replacement);
+	KUNIT_EXPECT_EQ(test, h->releases, 1U);
+	KUNIT_EXPECT_EQ(test, h->route_releases, 0U);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_watch, h->replacement);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_service, &f->ep.services[1]);
+	KUNIT_EXPECT_FALSE(test, h->replacement->display_release_attempted);
+	KUNIT_EXPECT_FALSE(test, h->replacement->clock_closing);
+	KUNIT_EXPECT_MEMEQ(test, &f->dcp.dptxport[0].active_link,
+			   &h->replacement_link, sizeof(h->replacement_link));
+	KUNIT_EXPECT_EQ(test, refcount_read(&h->original->ref.refcount), 1);
+}
+
+static void dcp_host_release_reply_exact_guard(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+	const enum dcp_tunnel_phase wrong[] = {DCP_TUNNEL_CLAIMED, DCP_TUNNEL_REQUESTED};
+
+	KUNIT_ASSERT_EQ(test, dcp_host_withdraw_established(test), 0);
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock) {
+		h->original->display_release_attempted = true;
+		h->original->display_release_result = -EINPROGRESS;
+	}
+	KUNIT_EXPECT_TRUE(test, dcp_host_release_hint_current(f, 7));
+	KUNIT_EXPECT_FALSE(test, dcp_host_release_hint_current(f, 6));
+	for (unsigned int i = 0; i < ARRAY_SIZE(wrong); i++) {
+		scoped_guard(spinlock_irqsave, &f->dcp.link_lock)
+			f->dcp.tunnel_phase = wrong[i];
+		KUNIT_EXPECT_FALSE(test, dcp_host_release_hint_current(f, 7));
+		dcp_host_release_hints(test, -ESTALE);
+	}
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock) {
+		f->dcp.tunnel_phase = DCP_TUNNEL_DRAINING;
+		h->original->display_release_attempted = false;
+	}
+	KUNIT_EXPECT_FALSE(test, dcp_host_release_hint_current(f, 7));
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock) {
+		h->original->display_release_attempted = true;
+		h->original->display_release_result = -ETIMEDOUT;
+	}
+	KUNIT_EXPECT_FALSE(test, dcp_host_release_hint_current(f, 7));
+	dcp_host_release_hints(test, -ESTALE);
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock) {
+		h->original->display_release_result = -EINPROGRESS;
+		f->dcp.tunnel_cookie = 8;
+	}
+	KUNIT_EXPECT_FALSE(test, dcp_host_release_hint_current(f, 7));
+	dcp_host_release_hints(test, -ESTALE);
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock) {
+		f->dcp.tunnel_cookie = 7;
+		f->ep.services[0].torndown = true;
+	}
+	KUNIT_EXPECT_FALSE(test, dcp_host_release_hint_current(f, 7));
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock) {
+		f->ep.services[0].torndown = false;
+		f->dcp.unbinding = true;
+	}
+	KUNIT_EXPECT_FALSE(test, dcp_host_release_hint_current(f, 7));
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock)
+		f->dcp.unbinding = false;
+	KUNIT_EXPECT_TRUE(test, dcp_host_release_hint_current(f, 7));
+}
+
 static struct kunit_case dcp_host_cases[] = {
+	KUNIT_CASE(dcp_host_release_callback_success_window),
+	KUNIT_CASE(dcp_host_release_callback_timeout_late_rejected),
+	KUNIT_CASE(dcp_host_release_callback_replacement_rejected),
+	KUNIT_CASE(dcp_host_release_reply_exact_guard),
+	KUNIT_CASE(dcp_host_established_release_after_drain),
+	KUNIT_CASE(dcp_host_cancel_release_not_repeated),
+	KUNIT_CASE(dcp_host_release_timeout_stays_owned),
+	KUNIT_CASE(dcp_host_drained_release_preserves_replacement),
+	KUNIT_CASE(dcp_host_route_error_does_not_replay_release),
+	KUNIT_CASE(dcp_host_unrequested_claim_needs_no_release),
 	KUNIT_CASE(dcp_host_deferred_order),
 	KUNIT_CASE(dcp_host_early_is_idempotent),
 	KUNIT_CASE(dcp_host_request_failure),
