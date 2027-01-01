@@ -69,6 +69,23 @@ callbacks do not establish CRTC-held synchronous RPC safety or real ordered
 AFK/firmware progress. Those contracts and native hardware behavior remain
 unqualified; no receiver-regression fix or conformance claim follows.
 
+A separate existing-suite check on the same V4 guest image is **not green**.
+Exact apple-dcp-clock (28 cases) reported kernel totals26 passed and2 failed,
+with runner1. Printk/serial loss removed individual records1 and2; the normal
+parser reported24 pass,2 fail,2 crash labels and numbering errors. Those missing
+records are not proof of kernel crashes, and the incomplete capture is not an
+acceptable clean regression pass. Drop bursts include176 messages and additional
+larger bursts; raw evidence is retained privately.
+
+Two explicit failures are visible: dcp_private_set_reply_parity saw provider
+count36 versus expected72; dcp_private_clock_return_after_replacement saw
+physical count0 versus expected1 and a cache mismatch. The clock fixture is
+unchanged from admitted e980, but whether these failures are pre-existing or
+candidate-related remains unclassified. An exact e980 baseline comparison with
+a larger guest log buffer is being prepared. The valid host-suite26/26 result
+remains scoped to apple-dcp-clock-host; no claim covers all clock regressions
+or native candidate readiness.
+
 Source is based on exact native83 commit
 e9805d8e7d06ce850f943408db450631b3fa4f6a. Production commit:
 ba0ccac2c42545918a9add76c3c1a614fdbba4bc. Published V3 fixture commit:
@@ -76,9 +93,9 @@ ba0ccac2c42545918a9add76c3c1a614fdbba4bc. Published V3 fixture commit:
 acfa98643cc40466c88ae83f74a7ea4018954532. History is retained on the owned experimental
 branch usb4/display-release-after-drain-experimental-20261231; no amend or force.
 
-The native/lab candidate remains unbuilt and uninstalled. An uninstalled offline
-prebuild may proceed only after separate coordinator approval of its budget and
-recipe; it would leave the active83 comparison intact. No install, arm or reboot
-may precede resolution of the current physical return control. No native84
-selection, hardware attempt or change to the active kernel occurred in this
-source/guest validation and publication work.
+The native/lab candidate remains unbuilt and uninstalled. Native prebuild
+execution is held while the additional regression is classified; budget/recipe
+planning can continue independently. No install, arm or reboot may precede
+resolution of the current physical return control. No native84 selection,
+hardware attempt or change to the active kernel occurred in this source/guest
+validation and publication work.
