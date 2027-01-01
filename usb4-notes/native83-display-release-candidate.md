@@ -99,3 +99,60 @@ planning can continue independently. No install, arm or reboot may precede
 resolution of the current physical return control. No native84 selection,
 hardware attempt or change to the active kernel occurred in this source/guest
 validation and publication work.
+
+
+## Clean baseline classification and final V5 combined result
+
+This update resolves the pending clock classification above. A separate clean
+exact-e980 source/control, using the same normal configuration and a 4MiB log
+buffer, ran all28 original clock cases:26 passed and the same2 failed. All28
+individual records were present, with no loss, crash or parser error. Those two
+signatures predate this candidate. The clean failing baseline, V4's incomplete
+serial capture and every earlier V3/V4 attempt remain preserved privately.
+
+V5 changes only the two affected original clock-fixture bodies. The replacement
+case clears idle_pending under link_lock before its before-snapshot, selecting
+the intended provider/change_claim path while retaining physical_calls==1 and
+the unchanged-cache assertion. Setter parity keeps all468 wire/cache/canary
+comparisons: six valid sizes per side give36 zero-lane pairs; the legacy path
+prepares all36 and the seeded private idle-shutdown path prepares0. Its expected
+provider total is therefore36, with source accounting recorded in the fixture.
+Global seed, all other cases and every registration are unchanged. These are
+fixture corrections, not an identified production driver fix.
+
+The single final normal ARM64/QEMU guest used exact filter apple-dcp-clock* and
+log_buf_len=4M: **54/54 passed**, comprising apple-dcp-clock-host26/26 and
+apple-dcp-clock28/28. Build and runner returned0; all54 individual KTAP records
+were present, with zero fail/skip/crash/parser errors, no printk loss and no
+matched kernel WARNING/BUG/Oops/panic/lockdep pattern. Source, image and config
+were unchanged after that run. Normal visible APPLE_DART=y remains accepted;
+the two existing Rust lints remain retained, without source workaround or
+warning suppression. This resolves the modeled clock-test gate only.
+
+V5 clock-fixture-only commit: 805fd8e916a1a5abaca26e4a711c3786083dd4d2, appended after
+acfa98643cc40466c88ae83f74a7ea4018954532. Production3files and the V4 host fixture
+are byte-identical. Full candidate patch SHA256:
+1198f91fb7040b223fc718247c0ae67b98db47dc9663780949a20f5d3de3488a.
+
+| Final source path | SHA256 |
+| --- | --- |
+| drivers/gpu/drm/apple/dptxep-tunnel-only.c | 1dec8dbe3936c9965eeea12f08492ba75a2bfbfffa39df47f61afec3c75a5afb |
+| drivers/gpu/drm/apple/dptxep.h | 1be56a9a20bc1920fe2a2df56722895052dfbd527f3453e32eea124602a614cf |
+| drivers/gpu/drm/apple/tests/dcp-clock-host-test.c | 26ff2ece01aa5d3a7440a736398e1496c9fc37bca063ea0b08ff9d7e518e5307 |
+| drivers/gpu/drm/apple/tests/dcp-clock-test.c | f340bffac097c450be3e266cba52646f1397eb7033bf0babb48a21b06e4488cc |
+| drivers/gpu/drm/apple/tunnel.c | 7ded406595c94202475df3bcf13dd977e6265d8a4c5f5376a36275f3cdacc504 |
+
+| Final guest artifact | SHA256 |
+| --- | --- |
+| Image.gz | 191e501feaedc76424593b99db97901010fbd5cc58ba95138ed62b0e320073f4 |
+| Normal .config | 46e6dfdc3869ad7647f9f413068f4bc6b9176fea0e4989aaf2af99acd93f441f |
+| Complete KTAP | 98e98873f5b10e87737e06a3aaefff7aacbbf7dae3b406e1c4d1820bbaa4cb05 |
+| Parsed results | c605e5bcadc31f758ce1e0efaf029c10ac946e0bd0294e21fb2fc958aeb60d82 |
+
+CRTC-held synchronous RPC, real ordered AFK/firmware progress, releaseDisplay
+support at this phase, physical cross-port recovery and native readiness remain
+unqualified. The native/lab candidate is still unbuilt and uninstalled. Native
+prebuild remains unexecuted pending separate actor review, approved budget/recipe
+and final pinned source; that planning can proceed independently. No install,
+arm or reboot before the pending physical return control resolves. Installed83,
+its boot history and all hardware remain unchanged. No PR, amend or force.
