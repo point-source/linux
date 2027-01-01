@@ -156,3 +156,43 @@ prebuild remains unexecuted pending separate actor review, approved budget/recip
 and final pinned source; that planning can proceed independently. No install,
 arm or reboot before the pending physical return control resolves. Installed83,
 its boot history and all hardware remain unchanged. No PR, amend or force.
+
+
+## Completed uninstalled native84 build
+
+This update supersedes the earlier unbuilt/prebuild-pending snapshot. The one
+approved native build completed successfully, with process exit0. Compilation
+finished in193.418s for release7.3.9-dp-lab84-16k+ from unchanged published source
+805fd8e916a1a5abaca26e4a711c3786083dd4d2. All4,938 raw modules were built and
+checked for the expected native84 vermagic. The existing device-tree outputs
+remain unchanged; this candidate changes no device-tree source.
+
+The native84 attempt and counter are CONSUMED; replay/retry is forbidden. The
+protected main and active83 source HEADs, indexes and clean-status digests match
+their prebuild receipts. The running host remains83. No install, arm, reboot,
+observer, relay or cable action occurred; the physical return control and port
+position question remain pending. The coordinator's fresh postbuild host/guard check passed again: the exact83
+identity, restored original boot bundles, stock/no-next boot state, recovery and
+services checks, and all seven read-only guards. Main source status is clean.
+This verifies preservation of the running83 setup, not native84 runtime behavior.
+
+| Native compile artifact | SHA256 |
+| --- | --- |
+| Image | be169e357b5ee72c21fda4cebb75512e3385dbf8802a45f32d7fb17e47e932fe |
+| .config | 3fe92e8303b0898c4d1161bf19f0d7cd6bcd850017927fbb5a7bfd85a3239d4f |
+| kernel.notes | 73c9fd5389a06ce7259e86eb79c03b48af785018de7927ac2af8598410ab37d3 |
+| kernel.BTF | 6b231cbac984e724200ac62e2faef35ae6c8c5a90513e2120d56c8823f3a72af |
+
+The final V5 ARM64/QEMU modeled clock result remains54/54 and distinct from this
+native compilation result. Offline static ABI review completed against the actual saved native84 artifacts:
+all50 required text symbols/prototypes are present and existing signatures match83;
+62 member paths were measured. This is not ABI identity: dptx_loss_watch grew from
+144 to152 bytes, with clock_closing moving136→144 and clock_ready138→146. The two
+new display-release fields and helper functions were resolved. Future84 tooling
+must use fresh84 BTF/types/offsets; no83 BPF object or hard-coded offset reuse.
+No tool emission, compile, attachment, live84 verifier or READY occurred in that
+review. It qualifies offline metadata only.
+Packaging and initrd work remain offline planning only; no packaged, booted,
+runtime-good, monitor-fix or deployment-readiness claim follows. CRTC-held ordered AFK/firmware
+progress and physical cross-port recovery remain unqualified. Source and all
+previous failed test records remain preserved. No PR or source change.
