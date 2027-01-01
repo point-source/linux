@@ -36,39 +36,49 @@ setter decoding, malformed/unknown-event rejection or teardown ownership checks.
 Late callbacks after final error/timeout publication remain rejected.
 
 All 16 baseline host cases remain registered, with six release and four callback
-cases drafted. Independent LLM source review found no material blocker to bounded
-object compilation. These are 26 drafted cases, not executed test passes. The
-CRTC-held synchronous RPC and real ordered AFK/firmware progress remain unqualified;
-inline modeled callbacks cannot establish that contract. The source candidate is
-separate from the generic root-TMU error-result fix and is not installed in83.
+cases. The real production tunnel and dptxep C objects compiled cleanly against
+native83 generated headers. A separate test-enabled tunnel object also compiled
+cleanly; dependency files prove the actual tunnel-only source and both fixtures.
+The earlier V2 fixture-local current/get_current compile collision and minimal V3
+rename remain preserved. That C-only variant used an explicit test flag with
+native KUNIT=m; it was not a linked Kconfig image or runtime proof.
 
-Three isolated C object checks completed cleanly using native83 generated headers
-and the saved GCC architecture/include/warning flags: production tunnel.o,
-production dptxep.o, and a separately named test-enabled tunnel object. All returned
-zero with no diagnostics. Dependency files prove that dptxep-tunnel-only.c and
-both clock fixture files were compiled in their real translation-unit context.
-The test variant adds only CONFIG_DRM_APPLE_KUNIT_TEST=1 while native KUNIT=m
-and generated configuration remain unchanged. These are C/API checks, not a
-valid linked Kconfig image or runtime test results.
+The separate normal ARM64/QEMU configuration subsequently accepted the real
+DRM/Rust/USB4/mux/KUnit stack. Its first link lacked the existing retirement
+symbol apple_dart_retained_streams; normal visible CONFIG_APPLE_DART=y resolved
+that dependency without a source/stub workaround. Two existing Rust lints
+(unused_mut and an unfulfilled lint expectation) remain recorded, not suppressed.
 
-The first test-enabled compile exposed a fixture-local current/get_current macro
-collision. V3 renames only that local identifier and its single use; production
-bytes are unchanged. The original failure was retained, and the newly named V3
-check passed without weakening compiler warnings or rebuilding the production
-objects. No claim is made that the 26 cases have executed.
+Actual V3 execution of the exact apple-dcp-clock-host suite ran all 26 cases:
+24 passed and two callback cases failed the shared tunnel_port==NULL assertion.
+Those fixtures had directly called the release helper after withdrawal while
+bypassing scanout drain; the production claim guard rejects that non-NULL port
+before the RPC. V3 source, guest image, KTAP and failure evidence are preserved.
+This was a fixture setup gap, not an identified production defect.
 
-Experimental source is based on exact native83 commit
+V4 changes only those two fixtures to use the real drained-claim path and removes
+the now-unused direct test helper. Success expects one route release and cleared
+service; replacement keeps ESTALE, zero route releases and replacement ownership.
+The common assertion and all case registrations remain intact, and all three
+production source/header files are byte-identical to V3.
+
+Actual corrected V4 ARM64/QEMU execution of apple-dcp-clock-host: **26/26 passed**,
+zero failures, skips, crashes or parser errors; runner returned0. All registered
+cases ran. This is modeled Linux ownership/callback coverage: inline fixture
+callbacks do not establish CRTC-held synchronous RPC safety or real ordered
+AFK/firmware progress. Those contracts and native hardware behavior remain
+unqualified; no receiver-regression fix or conformance claim follows.
+
+Source is based on exact native83 commit
 e9805d8e7d06ce850f943408db450631b3fa4f6a. Production commit:
-ba0ccac2c42545918a9add76c3c1a614fdbba4bc. Separate fixture commit:
-62fd56ade5e855ba0fb48d235e60ca3db04258b9. Both are on the owned experimental branch
-usb4/display-release-after-drain-experimental-20261231.
+ba0ccac2c42545918a9add76c3c1a614fdbba4bc. Published V3 fixture commit:
+62fd56ade5e855ba0fb48d235e60ca3db04258b9. Appended V4 fixture-only commit:
+acfa98643cc40466c88ae83f74a7ea4018954532. History is retained on the owned experimental
+branch usb4/display-release-after-drain-experimental-20261231; no amend or force.
 
-Normal Kconfig accepted the separate offline ARM64/QEMU guest configuration.
-The first guest link failed because apple_dart_retained_streams was unavailable
-in that configuration. The normal fragment now adds visible APPLE_DART=y, and
-the offline rebuild is IN PROGRESS at this checkpoint. No QEMU boot or actual
-fixture execution has occurred. This does not qualify the CRTC-held synchronous
-RPC or real ordered AFK/firmware progress. The native/lab candidate
-kernel remains unbuilt and uninstalled. No native84 selection, production image,
-reboot, hardware attempt or change to the active kernel follows from these source
-and object checks.
+The native/lab candidate remains unbuilt and uninstalled. An uninstalled offline
+prebuild may proceed only after separate coordinator approval of its budget and
+recipe; it would leave the active83 comparison intact. No install, arm or reboot
+may precede resolution of the current physical return control. No native84
+selection, hardware attempt or change to the active kernel occurred in this
+source/guest validation and publication work.
