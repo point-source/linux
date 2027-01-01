@@ -64,9 +64,11 @@ ba0ccac2c42545918a9add76c3c1a614fdbba4bc. Separate fixture commit:
 usb4/display-release-after-drain-experimental-20261231.
 
 Normal Kconfig accepted the separate offline ARM64/QEMU guest configuration.
-That guest build is IN PROGRESS at this source-publication checkpoint; no actual
-fixture execution results are available. This does not qualify the CRTC-held
-synchronous RPC or real ordered AFK/firmware progress. The native/lab candidate
+The first guest link failed because apple_dart_retained_streams was unavailable
+in that configuration. The normal fragment now adds visible APPLE_DART=y, and
+the offline rebuild is IN PROGRESS at this checkpoint. No QEMU boot or actual
+fixture execution has occurred. This does not qualify the CRTC-held synchronous
+RPC or real ordered AFK/firmware progress. The native/lab candidate
 kernel remains unbuilt and uninstalled. No native84 selection, production image,
 reboot, hardware attempt or change to the active kernel follows from these source
 and object checks.
