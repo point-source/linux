@@ -52,9 +52,26 @@ under the same lease and a shared workspace lock, for the later confined initrd.
 | Closed module package |8ab08996ba3708abee9f957a6668636524be3f93a60ecb84fdbea6934a4b90d0|
 | Signed module manifest |b2b94513c1f96a7d5081624a511ee01962776157a355e527a61f0e8dabeaca9e|
 
-The running machine remains lab86 with the LG live on the right port. This does
-not claim a native87 boot, initrd qualification, live observer attachment, display
-success, native/tunnel/native handback or broad monitor/dock compatibility.
+One confined initramfs generation completed successfully in8.936 seconds. An
+independent file-only qualification then verified1316 selected signed modules,
+37 dracut modules,31 regular firmware files and18 firmware symlinks, the early
+character-device prefix, seven read-only guards, dependency and ELF-loader closure,
+and the generated loader cache. It verified that no block-device nodes were
+included and that normal combined listing and prefix skipping reproduced the
+qualified main image. The resulting image is49,197,694 bytes, SHA256
+3b0680567a6e195a8c08ca29e9bd39596688f3f796a94887e9cf0f549ea8ade3.
+The closed producer result isafbd3b9139c7254774037ad72da6dcd105d6e8b03e90d0f3db700878f51f1266;
+the qualification result isfea4f5e0e0844d666c0b8575fafed023eedd4c2fd2dd15664db28d38b422753c.
+An initial qualifier attempt stopped before decoding because a staging-directory
+name disagreed with its source predicate. A new narrower exact-directory predicate
+accepted the genuine sealed producer recipe; the initramfs was not regenerated.
+
+The running machine remains lab86 with the LG live on the right port. No native87
+installation or reboot has occurred. The flat installer and restore path are being
+reviewed before that next step; review found a file-mode issue under the restrictive
+creation mask, which must be corrected before installation. Saved qualifications
+do not claim live87 observer attachment, display success, native/tunnel/native
+handback or broad monitor/dock compatibility.
 The earlier same86-boot all-port controls remain their own evidence. No PR has
 been opened. Excluded sources remain excluded; no human review, DCO or whole-history
 provenance certification is asserted.
