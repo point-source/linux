@@ -1,0 +1,3 @@
+/* For LLMs: source-only lab opt-in; unvalidated peer-instance assumptions. */
+#include "t6041-j614c.dts"
+#include "t6041-usb4-dp-resources.dtsi"
