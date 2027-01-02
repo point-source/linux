@@ -160,3 +160,21 @@ run and is not claimed as a hardware fix.
 
 The existing provenance hold and exclusion remain; no excluded source, Apple
 binary, private key payload or new hardware description was used. No PR.
+
+## Rear86 teardown before the port move
+
+A newly traced rear-left release completed on the same86 boot: fresh post-READY
+source1/claim1/DCP1 frame sequence71/swap74, one normal monitor OFF, exactly one
+successful display-release span (1,412,314ns), stored success, route release and
+owner clear with claim watermark1 retained. All observed loss counters were zero,
+owned children/tracing closed, and the internal display remained active while
+USB4 and external video became inactive. Negative teardown results remain.
+
+Qualified OFF SHA256:
+a3c848f4339ab3a15cd8bcda851c5c97d39b405b95b1d51eecd8c9adf07996dc.
+Independent actual review SHA256:
+69a7e23fae19f36ff58eac48f3f138c088ffa7152c08f5537e82335e8e5f6609.
+
+This verifies Linux teardown for this capture. The earlier cross-port failure
+occurred after old ownership had already cleared, so it is not proof of repair.
+Front-left move/startup and right-side validation remain pending.
