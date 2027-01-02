@@ -33,15 +33,121 @@ bool dptxport_phy_bypassed(void)
 	return READ_ONCE(dptx_bypass_phy);
 }
 
-/* Private boot-time clock-placement control; no runtime escape. */
+/* Opt in to service-owned dispatch; retain the legacy callback baseline. */
 static bool tunnel_only;
 module_param_named(tunnel_only, tunnel_only, bool, 0444);
-MODULE_PARM_DESC(tunnel_only, "Private tunnel-only DPTX clock control");
+MODULE_PARM_DESC(tunnel_only, "Enable experimental service-owned DPTX dispatch");
 
 bool dptxport_tunnel_only(struct apple_dcp *dcp)
 {
 	KUNIT_STATIC_STUB_REDIRECT(dptxport_tunnel_only, dcp);
 	return tunnel_only;
+}
+
+static struct dptx_port *
+dptxport_bound_locked(struct apple_dcp *dcp, struct apple_epic_service *service)
+{
+	struct dptx_port *port = NULL;
+
+	lockdep_assert_held(&dcp->link_lock);
+	if (!service || service->ep != dcp->dptxep ||
+	    !service->ep || service->ep->dcp != dcp ||
+	    !READ_ONCE(service->enabled) || READ_ONCE(service->torndown))
+		return NULL;
+	/* Compare the cookie before dereferencing an accepted embedded port. */
+	for (int i = 0; i < ARRAY_SIZE(dcp->dptxport); i++)
+		if (service->cookie == &dcp->dptxport[i])
+			port = &dcp->dptxport[i];
+	if (!port || !port->enabled || port->service != service)
+		return NULL;
+	/* AFK service slots can be reused; an old address is not a new epoch. */
+	for (int i = 0; i < ARRAY_SIZE(dcp->dptxport); i++)
+		if (dcp->dptxport[i].tunnel_dispatch &&
+		    dcp->dptxport[i].service == service && port != &dcp->dptxport[i])
+			return NULL;
+	return port;
+}
+
+bool dptxport_native_blocked_locked(struct apple_dcp *dcp)
+{
+	lockdep_assert_held(&dcp->link_lock);
+	if (dcp->tunnel_service)
+		return true;
+	for (int i = 0; i < ARRAY_SIZE(dcp->dptxport); i++)
+		if (dcp->dptxport[i].tunnel_dispatch)
+			return true;
+	return false;
+}
+
+int dptxport_native_connect_check_locked(struct apple_dcp *dcp, u32 index)
+{
+	struct dptx_port *port;
+
+	lockdep_assert_held(&dcp->link_lock);
+	if (index >= ARRAY_SIZE(dcp->dptxport))
+		return -EINVAL;
+	if (dptxport_native_blocked_locked(dcp))
+		return -EBUSY;
+	port = &dcp->dptxport[index];
+	return dptxport_bound_locked(dcp, port->service) == port ? 0 : -ESTALE;
+}
+
+int dptxport_tunnel_claim_locked(struct apple_dcp *dcp,
+			       struct apple_epic_service *service)
+{
+	struct dptx_port *port = dptxport_bound_locked(dcp, service);
+
+	if (port != &dcp->dptxport[0])
+		return -ESTALE;
+	/* Close every native path sharing this DCP before publishing an owner. */
+	port->tunnel_dispatch = true;
+	for (int i = 0; i < ARRAY_SIZE(dcp->dptxport); i++)
+		if (dcp->dptxport[i].native_callbacks)
+			return -EAGAIN;
+	return 0;
+}
+
+enum dptx_dispatch {
+	DPTX_DISPATCH_REJECT,
+	DPTX_DISPATCH_NATIVE,
+	DPTX_DISPATCH_TUNNEL,
+};
+
+static enum dptx_dispatch
+dptxport_callback_begin(struct apple_epic_service *service,
+			struct dptx_port **accepted)
+{
+	struct apple_dcp *dcp = service->ep->dcp;
+	struct dptx_port *port;
+
+	guard(spinlock_irqsave)(&dcp->link_lock);
+	port = dptxport_bound_locked(dcp, service);
+	if (!port)
+		return DPTX_DISPATCH_REJECT;
+	if (port->tunnel_dispatch)
+		return DPTX_DISPATCH_TUNNEL;
+	if (dptxport_native_blocked_locked(dcp))
+		return DPTX_DISPATCH_REJECT;
+	port->native_callbacks++;
+	*accepted = port;
+	return DPTX_DISPATCH_NATIVE;
+}
+
+static void dptxport_callback_end(struct apple_dcp *dcp, struct dptx_port *port)
+{
+	bool drained = true, blocked;
+
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		if (WARN_ON_ONCE(!port->native_callbacks))
+			return;
+		port->native_callbacks--;
+		for (int i = 0; i < ARRAY_SIZE(dcp->dptxport); i++)
+			if (dcp->dptxport[i].native_callbacks)
+				drained = false;
+		blocked = dptxport_native_blocked_locked(dcp);
+	}
+	if (drained && blocked)
+		dptxep_tunnel_idle(dcp);
 }
 
 static bool dptx_skip_phy(struct apple_epic_service *service)
@@ -873,15 +979,11 @@ static int dptxport_call_group1(u32 idx, const void *data, size_t data_size,
 
 #include "dptxep-tunnel-only.c"
 
-VISIBLE_IF_KUNIT int dptxport_call(struct apple_epic_service *service, u16 group, u32 idx,
+VISIBLE_IF_KUNIT int dptxport_call_native(struct apple_epic_service *service, u16 group, u32 idx,
 				   const void *data, size_t data_size, void *reply,
 				   size_t reply_size)
 {
 	struct dptx_port *dptx = service->cookie;
-
-	if (dptxport_tunnel_only(service->ep->dcp))
-		return dptxport_tunnel_only_call(service, group, idx, data, data_size,
-						reply, reply_size);
 
 	if (group == 1 && of_device_is_compatible(service->ep->dcp->dev->of_node,
 						 "apple,t8140-dcpext"))
@@ -944,6 +1046,34 @@ VISIBLE_IF_KUNIT int dptxport_call(struct apple_epic_service *service, u16 group
 	}
 }
 
+VISIBLE_IF_KUNIT int dptxport_call(struct apple_epic_service *service, u16 group, u32 idx,
+				 const void *data, size_t data_size,
+				 void *reply, size_t reply_size)
+{
+	struct dptx_port *port = NULL;
+	struct apple_dcp *dcp;
+	int ret;
+
+	if (!service || !service->ep || !service->ep->dcp)
+		return -ESTALE;
+	dcp = service->ep->dcp;
+	if (!dptxport_tunnel_only(dcp))
+		return dptxport_call_native(service, group, idx, data, data_size,
+					   reply, reply_size);
+	switch (dptxport_callback_begin(service, &port)) {
+	case DPTX_DISPATCH_TUNNEL:
+		return dptxport_tunnel_only_call(service, group, idx, data, data_size,
+						reply, reply_size);
+	case DPTX_DISPATCH_NATIVE:
+		ret = dptxport_call_native(service, group, idx, data, data_size,
+					   reply, reply_size);
+		dptxport_callback_end(dcp, port);
+		return ret;
+	default:
+		return -ESTALE;
+	}
+}
+
 static void dptxport_init(struct apple_epic_service *service, const char *name,
 			  const char *class, s64 unit)
 
@@ -968,15 +1098,22 @@ static void dptxport_init(struct apple_epic_service *service, const char *name,
 	switch (unit) {
 	case 0:
 	case 1:
-		if (service->ep->dcp->dptxport[unit].enabled) {
-			dev_err(service->ep->dcp->dev,
-				"DPTXPort: unit %lld already exists\n", unit);
-			return;
+		scoped_guard(spinlock_irqsave, &service->ep->dcp->link_lock) {
+			struct apple_dcp *dcp = service->ep->dcp;
+			struct dptx_port *port = &dcp->dptxport[unit];
+
+			/* No live endpoint replacement or native return after borrowing. */
+			if (port->enabled || port->service)
+				return;
+			for (int i = 0; i < ARRAY_SIZE(dcp->dptxport); i++)
+				if (dcp->dptxport[i].tunnel_dispatch ||
+				    dcp->dptxport[i].service == service)
+					return;
+			port->unit = unit;
+			port->service = service;
+			port->enabled = true;
+			service->cookie = port;
 		}
-		service->ep->dcp->dptxport[unit].unit = unit;
-		service->ep->dcp->dptxport[unit].service = service;
-		service->ep->dcp->dptxport[unit].enabled = true;
-		service->cookie = (void *)&service->ep->dcp->dptxport[unit];
 		complete(&service->ep->dcp->dptxport[unit].enable_completion);
 		break;
 	default:

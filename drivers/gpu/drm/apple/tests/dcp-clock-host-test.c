@@ -62,6 +62,8 @@ static void dcp_host_replace(struct dcp_clock_fixture *f, enum dcp_host_stage st
 	KUNIT_ASSERT_NOT_NULL(f->test, h->replacement);
 	s->ep = &f->ep;
 	s->enabled = true;
+	s->torndown = false;
+	s->unit = 0;
 	s->cookie = port;
 	spin_lock_init(&s->lock);
 	h->replacement->service = s;
@@ -72,6 +74,8 @@ static void dcp_host_replace(struct dcp_clock_fixture *f, enum dcp_host_stage st
 	f->dcp.tunnel_watch = h->replacement;
 	f->watch = h->replacement;
 	port->service = s;
+	/* Adversarial tunnel replacement, never a native role handoff. */
+	port->tunnel_dispatch = true;
 	port->active_link = h->replacement_link;
 	f->dcp.tunnel_port = NULL;
 	f->dcp.tunnel_phase = h->replacement_withdraw ?

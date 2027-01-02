@@ -90,6 +90,9 @@ struct dptx_port {
 	struct dptx_link idle_link;
 	bool idle_pending;
 	bool enabled, connected;
+	/* link_lock: retained for this accepted endpoint binding. */
+	bool tunnel_dispatch;
+	unsigned int native_callbacks;
 	struct completion enable_completion;
 	struct completion linkcfg_completion;
 	u32 unit;
@@ -115,10 +118,17 @@ static inline void dptx_forget_idle_link(struct dptx_port *port)
 void dptxport_tunnel_call_captured(struct apple_epic_service *service, u64 claim);
 int dptxport_call(struct apple_epic_service *service, u16 group, u32 idx,
 		  const void *data, size_t data_size, void *reply, size_t reply_size);
+int dptxport_call_native(struct apple_epic_service *service, u16 group, u32 idx,
+			 const void *data, size_t data_size, void *reply, size_t reply_size);
 #endif
 
 bool dptxport_phy_bypassed(void);
 bool dptxport_tunnel_only(struct apple_dcp *dcp);
+/* link_lock held: no RPC, PHY operation or synchronous work drain. */
+int dptxport_tunnel_claim_locked(struct apple_dcp *dcp,
+			       struct apple_epic_service *service);
+bool dptxport_native_blocked_locked(struct apple_dcp *dcp);
+int dptxport_native_connect_check_locked(struct apple_dcp *dcp, u32 port);
 u64 dptxep_tunnel_callback_claim(struct apple_epic_service *service);
 bool dptxep_tunnel_callback_closing(struct apple_epic_service *service,
 				     const struct dptx_loss_watch *expected, u64 claim);

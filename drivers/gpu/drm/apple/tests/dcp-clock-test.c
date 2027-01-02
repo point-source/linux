@@ -3,6 +3,9 @@
 #include <kunit/device.h>
 #include <kunit/static_stub.h>
 #include <kunit/test.h>
+#include <linux/atomic.h>
+#include <linux/delay.h>
+#include <linux/jiffies.h>
 #include <linux/kthread.h>
 #include <linux/unaligned.h>
 #include <drm/display/drm_dp.h>
@@ -15,7 +18,11 @@ struct dcp_clock_fixture {
 	struct dptx_loss_watch *watch;
 	struct phy generic_phy;
 	unsigned int generic_phy_calls, generic_validate_calls, generic_mode_calls;
-	bool restricted, replace_after_capture;
+	bool admission_enabled, replace_after_capture;
+	bool native_gate;
+	unsigned int native_phy_entries;
+	atomic_t native_kicks;
+	struct completion native_entered[2], native_release[2];
 	u64 captured_claim;
 	unsigned int parity_rows;
 	struct completion provider_entered, provider_release, closing_marked;
@@ -30,6 +37,18 @@ static int dcp_clock_test_phy_configure(struct phy *phy, union phy_configure_opt
 	struct dcp_clock_fixture *f = container_of(phy, struct dcp_clock_fixture, generic_phy);
 
 	f->generic_phy_calls++;
+	if (f->native_gate) {
+		unsigned int slot = f->native_phy_entries++;
+
+		KUNIT_EXPECT_FALSE(f->test, irqs_disabled());
+		lockdep_assert_not_held(&f->dcp.link_lock);
+		lockdep_assert_not_held(&f->dcp.hpd_mutex);
+		if (slot < ARRAY_SIZE(f->native_entered)) {
+			complete(&f->native_entered[slot]);
+			if (!wait_for_completion_timeout(&f->native_release[slot], 5 * HZ))
+				return -ETIMEDOUT;
+		}
+	}
 	return 0;
 }
 
@@ -50,11 +69,12 @@ static int dcp_clock_test_phy_mode(struct phy *phy, enum phy_mode mode, int subm
 	return 0;
 }
 
-static bool dcp_clock_test_restricted(struct apple_dcp *dcp)
+static bool dcp_clock_test_admission(struct apple_dcp *dcp)
 {
 	struct dcp_clock_fixture *f = container_of(dcp, struct dcp_clock_fixture, dcp);
 
-	return f->restricted;
+	/* This policy stub admits host claims; it never classifies callbacks. */
+	return f->admission_enabled;
 }
 
 static void dcp_clock_test_captured(struct apple_epic_service *service, u64 claim)
@@ -76,6 +96,14 @@ static const struct phy_ops dcp_clock_test_phy_ops = {
 };
 
 static void dcp_clock_test_work(struct work_struct *work) {}
+
+static void dcp_clock_test_tunnel_work(struct work_struct *work)
+{
+	struct apple_dcp *dcp = container_of(work, struct apple_dcp, tunnel_work);
+	struct dcp_clock_fixture *f = container_of(dcp, struct dcp_clock_fixture, dcp);
+
+	atomic_inc(&f->native_kicks);
+}
 
 static void dcp_clock_test_free(struct kref *ref)
 {
@@ -212,13 +240,19 @@ static int dcp_clock_test_init(struct kunit *test)
 	f->dcp.tunnel_mux = (struct mux_control *)f;
 	f->dcp.tunnel_limit = (struct dptx_link){DP_LINK_BW_8_1, 4};
 	f->ep.dcp = &f->dcp;
+	f->dcp.dptxep = &f->ep;
 	service = &f->ep.services[0];
 	service->ep = &f->ep;
 	service->enabled = true;
+	service->torndown = false;
+	service->unit = 0;
 	spin_lock_init(&service->lock);
 	port = &f->dcp.dptxport[0];
 	port->service = service;
 	port->enabled = true;
+	port->unit = 0;
+	/* The existing clock cases model an accepted current tunnel service. */
+	port->tunnel_dispatch = true;
 	port->lane_count = 4;
 	init_completion(&port->linkcfg_completion);
 	service->cookie = port;
@@ -233,7 +267,13 @@ static int dcp_clock_test_init(struct kunit *test)
 	init_completion(&f->closing_marked);
 	init_completion(&f->callback_done);
 	init_completion(&f->close_done);
-	kunit_activate_static_stub(test, dptxport_tunnel_only, dcp_clock_test_restricted);
+	for (unsigned int i = 0; i < ARRAY_SIZE(f->native_entered); i++) {
+		init_completion(&f->native_entered[i]);
+		init_completion(&f->native_release[i]);
+	}
+	atomic_set(&f->native_kicks, 0);
+	INIT_WORK(&f->dcp.tunnel_work, dcp_clock_test_tunnel_work);
+	kunit_activate_static_stub(test, dptxport_tunnel_only, dcp_clock_test_admission);
 	kunit_activate_static_stub(test, dptxport_tunnel_call_captured, dcp_clock_test_captured);
 	kunit_activate_static_stub(test, tb_dp_source_clock, dcp_clock_test_provider);
 	kunit_activate_static_stub(test, tb_dp_source_is_current, dcp_clock_test_source_current);
@@ -247,6 +287,7 @@ static void dcp_clock_test_exit(struct kunit *test)
 	struct dcp_clock_fixture *f = test->priv;
 	struct dptx_loss_watch *watch;
 
+	cancel_work_sync(&f->dcp.tunnel_work);
 	scoped_guard(spinlock_irqsave, &f->dcp.link_lock) {
 		watch = f->dcp.tunnel_watch;
 		f->dcp.tunnel_watch = NULL;
@@ -542,7 +583,7 @@ static void dcp_private_enable(struct kunit *test)
 {
 	struct dcp_clock_fixture *f = test->priv;
 
-	f->restricted = true;
+	f->admission_enabled = true;
 	f->dcp.phy = &f->generic_phy;
 	f->dcp.dptx_phy = 4;
 	f->dcp.dptxport[0].atcphy = &f->generic_phy;
@@ -870,13 +911,12 @@ static bool dcp_parity_compare(struct kunit *test, u16 group, u32 idx,
 		f->dcp.dptxport[0].lane_count = 2;
 	dcp_private_snapshot(f, &before);
 	reinit_completion(&f->dcp.dptxport[0].linkcfg_completion);
-	f->restricted = false;
-	old_ret = dptxport_call(&f->ep.services[0], group, idx,
+	/* Codec reference only: do not reclassify a sticky service as native. */
+	old_ret = dptxport_call_native(&f->ep.services[0], group, idx,
 				 request, in_len, legacy, out_len);
 	legacy_done = completion_done(&f->dcp.dptxport[0].linkcfg_completion);
 	dcp_private_snapshot(f, &legacy_cache);
 	dcp_parity_restore(f, &before);
-	f->restricted = true;
 	new_ret = dptxport_call(&f->ep.services[0], group, idx,
 				 request, in_len, restricted, out_len);
 	private_done = completion_done(&f->dcp.dptxport[0].linkcfg_completion);
@@ -1151,7 +1191,314 @@ static void dcp_private_neo_group_is_excluded(struct kunit *test)
 	kunit_info(test, "NEO_EXCLUSION comparisons=%u expected=1575", rows);
 }
 
+/* Accepted bindings only; no production classifier or callback lease is stubbed. */
+static void dcp_dispatch_bind(struct dcp_clock_fixture *f, unsigned int unit)
+{
+	struct apple_epic_service *service = &f->ep.services[unit];
+	struct dptx_port *port = &f->dcp.dptxport[unit];
+
+	service->ep = &f->ep;
+	service->enabled = true;
+	service->torndown = false;
+	service->unit = unit;
+	service->cookie = port;
+	spin_lock_init(&service->lock);
+	port->unit = unit;
+	port->enabled = true;
+	port->service = service;
+	port->atcphy = &f->generic_phy;
+	init_completion(&port->enable_completion);
+	init_completion(&port->linkcfg_completion);
+}
+
+static struct dcp_clock_fixture *dcp_dispatch_native_fixture(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = kunit_kzalloc(test, sizeof(*f), GFP_KERNEL);
+
+	if (!f)
+		return NULL;
+	f->test = test;
+	f->dcp.dev = kunit_device_register(test, "apple-dcp-native-dispatch");
+	if (IS_ERR_OR_NULL(f->dcp.dev))
+		return NULL;
+	spin_lock_init(&f->dcp.link_lock);
+	mutex_init(&f->dcp.hpd_mutex);
+	mutex_init(&f->generic_phy.mutex);
+	f->generic_phy.ops = &dcp_clock_test_phy_ops;
+	f->dcp.active = true;
+	f->ep.dcp = &f->dcp;
+	f->dcp.dptxep = &f->ep;
+	f->dcp.phy = &f->generic_phy;
+	f->dcp.dptx_phy = 4;
+	f->admission_enabled = true;
+	for (unsigned int i = 0; i < ARRAY_SIZE(f->native_entered); i++) {
+		init_completion(&f->native_entered[i]);
+		init_completion(&f->native_release[i]);
+	}
+	atomic_set(&f->native_kicks, 0);
+	INIT_WORK(&f->dcp.tunnel_work, dcp_clock_test_tunnel_work);
+	dcp_dispatch_bind(f, 0);
+	dcp_dispatch_bind(f, 1);
+	return f;
+}
+
+static int dcp_dispatch_connect_check(struct dcp_clock_fixture *f, u32 unit)
+{
+	guard(spinlock_irqsave)(&f->dcp.link_lock);
+	return dptxport_native_connect_check_locked(&f->dcp, unit);
+}
+
+static void dcp_dispatch_rejected(struct kunit *test, struct apple_epic_service *service)
+{
+	u8 request[32] = {}, reply[32], before[32];
+
+	put_unaligned_le32(DP_LINK_BW_5_4, request + 16);
+	memset(reply, 0xa5, sizeof(reply));
+	memcpy(before, reply, sizeof(before));
+	KUNIT_EXPECT_EQ(test, dptxport_call(service, 0, DPTX_APCALL_SET_LINK_RATE,
+			request, sizeof(request), reply, sizeof(reply)), -ESTALE);
+	KUNIT_EXPECT_MEMEQ(test, reply, before, sizeof(reply));
+}
+
+static void dcp_dispatch_binding_and_sticky_reuse(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = dcp_dispatch_native_fixture(test);
+	struct apple_epic_service *service;
+	struct apple_dcp_afkep *foreign;
+	struct dcp_private_cache before, after;
+	__le64 request[4] = {}, reply[4] = {};
+	int ret = -EINPROGRESS;
+
+	KUNIT_ASSERT_NOT_NULL(test, f);
+	service = &f->ep.services[0];
+	foreign = kunit_kzalloc(test, sizeof(*foreign), GFP_KERNEL);
+	KUNIT_ASSERT_NOT_NULL(test, foreign);
+	foreign->dcp = &f->dcp;
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 0), 0);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 1), 0);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, ARRAY_SIZE(f->dcp.dptxport)), -EINVAL);
+	service->enabled = false;
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 0), -ESTALE);
+	dcp_dispatch_rejected(test, service);
+	service->enabled = true;
+	service->torndown = true;
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 0), -ESTALE);
+	dcp_dispatch_rejected(test, service);
+	service->torndown = false;
+	service->ep = foreign;
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 0), -ESTALE);
+	dcp_dispatch_rejected(test, service);
+	service->ep = &f->ep;
+	service->cookie = (void *)1;
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 0), -ESTALE);
+	dcp_dispatch_rejected(test, service);
+	service->cookie = &f->dcp.dptxport[0];
+	/* Claiming another accepted native port cannot select the tunnel route. */
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock)
+		ret = dptxport_tunnel_claim_locked(&f->dcp, &f->ep.services[1]);
+	KUNIT_EXPECT_EQ(test, ret, -ESTALE);
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock)
+		ret = dptxport_tunnel_claim_locked(&f->dcp, service);
+	KUNIT_ASSERT_EQ(test, ret, 0);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 0), -EBUSY);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 1), -EBUSY);
+	dcp_dispatch_rejected(test, &f->ep.services[1]);
+	/* Unpublished ownership does not return this sticky service to native. */
+	dcp_private_seed(f);
+	dcp_private_snapshot(f, &before);
+	KUNIT_EXPECT_EQ(test, dptxport_call(service, 0, DPTX_APCALL_SET_ACTIVE_LANE_COUNT,
+		request, sizeof(request), reply, sizeof(reply)), 0);
+	KUNIT_EXPECT_EQ(test, get_unaligned_le32(reply), 0U);
+	request[2] = cpu_to_le64(4);
+	KUNIT_EXPECT_EQ(test, dptxport_call(service, 0, DPTX_APCALL_SET_ACTIVE_LANE_COUNT,
+		request, sizeof(request), reply, sizeof(reply)), 0);
+	KUNIT_EXPECT_EQ(test, get_unaligned_le32(reply), 1U);
+	dcp_private_snapshot(f, &after);
+	KUNIT_EXPECT_MEMEQ(test, &after, &before, sizeof(before));
+	/*
+	 * Fault-inject a second sticky slot: this tests address quarantine, not
+	 * support for admitting a real tunnel on port1 or a native handoff.
+	 */
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock) {
+		f->dcp.dptxport[1].tunnel_dispatch = true;
+		f->dcp.dptxport[1].service = service;
+		service->cookie = &f->dcp.dptxport[1];
+	}
+	dcp_dispatch_rejected(test, service);
+	dcp_private_snapshot(f, &after);
+	KUNIT_EXPECT_MEMEQ(test, &after, &before, sizeof(before));
+	KUNIT_EXPECT_EQ(test, f->dcp.dptxport[0].native_callbacks, 0U);
+	KUNIT_EXPECT_EQ(test, f->dcp.dptxport[1].native_callbacks, 0U);
+	KUNIT_EXPECT_EQ(test, f->provider_calls, 0U);
+	KUNIT_EXPECT_EQ(test, ((struct dcp_clock_fixture *)test->priv)->provider_calls, 0U);
+	KUNIT_EXPECT_EQ(test, f->generic_phy_calls, 0U);
+	KUNIT_EXPECT_EQ(test, f->generic_validate_calls, 0U);
+	KUNIT_EXPECT_EQ(test, f->generic_mode_calls, 0U);
+	cancel_work_sync(&f->dcp.tunnel_work);
+}
+
+struct dcp_native_call {
+	struct dcp_clock_fixture *f;
+	struct completion done;
+	int result;
+};
+
+static int dcp_dispatch_native_thread(void *data)
+{
+	struct dcp_native_call *call = data;
+	__le64 request[4] = {[2] = cpu_to_le64(DP_LINK_BW_5_4)}, reply[4] = {};
+
+	current->kunit_test = call->f->test;
+	call->result = dptxport_call(&call->f->ep.services[1], 0,
+		DPTX_APCALL_SET_LINK_RATE, request, sizeof(request), reply, sizeof(reply));
+	current->kunit_test = NULL;
+	complete_all(&call->done);
+	dcp_clock_test_wait_for_join();
+	return 0;
+}
+
+static unsigned int dcp_dispatch_native_count(struct dcp_clock_fixture *f)
+{
+	unsigned int count = 0;
+
+	guard(spinlock_irqsave)(&f->dcp.link_lock);
+	for (unsigned int i = 0; i < ARRAY_SIZE(f->dcp.dptxport); i++)
+		count += f->dcp.dptxport[i].native_callbacks;
+	return count;
+}
+
+static void dcp_dispatch_other_port_native_drain(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = dcp_dispatch_native_fixture(test);
+	struct dcp_native_call calls[3];
+	struct task_struct *tasks[3] = {};
+	unsigned long end, first, second;
+	bool have_two;
+	int ret = -EINPROGRESS;
+
+	KUNIT_ASSERT_NOT_NULL(test, f);
+	f->native_gate = true;
+	f->dcp.tunnel_pending = 91;
+	for (unsigned int i = 0; i < ARRAY_SIZE(calls); i++) {
+		calls[i].f = f;
+		calls[i].result = -EINPROGRESS;
+		init_completion(&calls[i].done);
+	}
+	/* Existing callbacks must reach their PHY leaf while host locks are held. */
+	dcp_lifecycle_lock();
+	mutex_lock(&f->dcp.hpd_mutex);
+	tasks[0] = kthread_run(dcp_dispatch_native_thread, &calls[0], "dcp-native-first");
+	first = IS_ERR(tasks[0]) ? 0 : wait_for_completion_timeout(&f->native_entered[0], HZ);
+	mutex_unlock(&f->dcp.hpd_mutex);
+	dcp_lifecycle_unlock();
+	KUNIT_EXPECT_FALSE(test, IS_ERR(tasks[0]));
+	KUNIT_EXPECT_NE(test, first, 0);
+	if (!first)
+		goto out;
+	tasks[1] = kthread_run(dcp_dispatch_native_thread, &calls[1], "dcp-native-second");
+	KUNIT_EXPECT_FALSE(test, IS_ERR(tasks[1]));
+	if (IS_ERR(tasks[1]))
+		goto out;
+	end = jiffies + HZ;
+	while (dcp_dispatch_native_count(f) != 2 && time_before(jiffies, end))
+		usleep_range(1000, 2000);
+	have_two = dcp_dispatch_native_count(f) == 2;
+	KUNIT_EXPECT_TRUE(test, have_two);
+	if (!have_two)
+		goto out;
+	dcp_lifecycle_lock();
+	mutex_lock(&f->dcp.hpd_mutex);
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock)
+		ret = dptxport_tunnel_claim_locked(&f->dcp, &f->ep.services[0]);
+	mutex_unlock(&f->dcp.hpd_mutex);
+	dcp_lifecycle_unlock();
+	KUNIT_EXPECT_EQ(test, ret, -EAGAIN);
+	KUNIT_EXPECT_TRUE(test, f->dcp.dptxport[0].tunnel_dispatch);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_service, NULL);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 1), -EBUSY);
+	/* Admission must reject before waiting behind the held native PHY. */
+	tasks[2] = kthread_run(dcp_dispatch_native_thread, &calls[2], "dcp-native-reject");
+	KUNIT_EXPECT_FALSE(test, IS_ERR(tasks[2]));
+	if (!IS_ERR(tasks[2])) {
+		KUNIT_EXPECT_NE(test, wait_for_completion_timeout(&calls[2].done, HZ), 0);
+		KUNIT_EXPECT_EQ(test, calls[2].result, -ESTALE);
+	}
+	complete_all(&f->native_release[0]);
+	second = wait_for_completion_timeout(&f->native_entered[1], HZ);
+	KUNIT_EXPECT_NE(test, second, 0);
+	KUNIT_EXPECT_NE(test, wait_for_completion_timeout(&calls[0].done, HZ), 0);
+	flush_work(&f->dcp.tunnel_work);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_native_count(f), 1U);
+	KUNIT_EXPECT_EQ(test, atomic_read(&f->native_kicks), 0);
+	complete_all(&f->native_release[1]);
+	KUNIT_EXPECT_NE(test, wait_for_completion_timeout(&calls[1].done, HZ), 0);
+	flush_work(&f->dcp.tunnel_work);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_native_count(f), 0U);
+	KUNIT_EXPECT_EQ(test, atomic_read(&f->native_kicks), 1);
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock)
+		ret = dptxport_tunnel_claim_locked(&f->dcp, &f->ep.services[0]);
+	KUNIT_EXPECT_EQ(test, ret, 0);
+out:
+	for (unsigned int i = 0; i < ARRAY_SIZE(f->native_release); i++)
+		complete_all(&f->native_release[i]);
+	for (unsigned int i = 0; i < ARRAY_SIZE(tasks); i++) {
+		if (tasks[i] && !IS_ERR(tasks[i])) {
+			KUNIT_EXPECT_NE(test,
+				wait_for_completion_timeout(&calls[i].done, 3 * HZ), 0);
+			kthread_stop(tasks[i]);
+		}
+	}
+	flush_work(&f->dcp.tunnel_work);
+	cancel_work_sync(&f->dcp.tunnel_work);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_native_count(f), 0U);
+	KUNIT_EXPECT_EQ(test, f->provider_calls, 0U);
+	KUNIT_EXPECT_EQ(test, ((struct dcp_clock_fixture *)test->priv)->provider_calls, 0U);
+	if (first && tasks[1] && !IS_ERR(tasks[1])) {
+		KUNIT_EXPECT_EQ(test, calls[0].result, 0);
+		KUNIT_EXPECT_EQ(test, calls[1].result, 0);
+		KUNIT_EXPECT_EQ(test, f->generic_phy_calls, 2U);
+	}
+}
+
+static void dcp_dispatch_sibling_native_and_error_unwind(struct kunit *test)
+{
+	struct dcp_clock_fixture *tunnel = test->priv;
+	struct dcp_clock_fixture *native = dcp_dispatch_native_fixture(test);
+	struct dcp_private_cache before, after;
+	__le64 request[4] = {[2] = cpu_to_le64(DP_LINK_BW_5_4)}, reply[4] = {};
+	int ret;
+
+	KUNIT_ASSERT_NOT_NULL(test, native);
+	tunnel->admission_enabled = true;
+	native->admission_enabled = true;
+	dcp_private_seed(tunnel);
+	dcp_private_snapshot(tunnel, &before);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(native, 0), 0);
+	ret = dptxport_call(&native->ep.services[0], 0, DPTX_APCALL_SET_LINK_RATE,
+			   request, sizeof(request), reply, sizeof(reply));
+	KUNIT_EXPECT_EQ(test, ret, 0);
+	KUNIT_EXPECT_EQ(test, get_unaligned_le32(reply), 0U);
+	KUNIT_EXPECT_EQ(test, native->generic_phy_calls, 1U);
+	KUNIT_EXPECT_EQ(test, native->dcp.dptxport[0].link_rate, (u32)DP_LINK_BW_5_4);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_native_count(native), 0U);
+	/* An early native handler error must release the same real lease. */
+	ret = dptxport_call(&native->ep.services[0], 0, DPTX_APCALL_SET_LINK_RATE,
+			   request, 0, reply, sizeof(reply));
+	KUNIT_EXPECT_EQ(test, ret, -EINVAL);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_native_count(native), 0U);
+	KUNIT_EXPECT_EQ(test, native->generic_phy_calls, 1U);
+	KUNIT_EXPECT_EQ(test, atomic_read(&native->native_kicks), 0);
+	dcp_private_snapshot(tunnel, &after);
+	KUNIT_EXPECT_MEMEQ(test, &after, &before, sizeof(before));
+	KUNIT_EXPECT_EQ(test, tunnel->provider_calls, 0U);
+	dcp_private_no_generic(test);
+	cancel_work_sync(&native->dcp.tunnel_work);
+}
+
 static struct kunit_case dcp_clock_cases[] = {
+	KUNIT_CASE(dcp_dispatch_binding_and_sticky_reuse),
+	KUNIT_CASE(dcp_dispatch_other_port_native_drain),
+	KUNIT_CASE(dcp_dispatch_sibling_native_and_error_unwind),
 	KUNIT_CASE(dcp_private_sequence_reply_parity),
 	KUNIT_CASE(dcp_private_neo_group_is_excluded),
 	KUNIT_CASE(dcp_private_default_reply_parity),

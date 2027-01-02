@@ -546,9 +546,10 @@ static int dcp_dptx_connect(struct apple_dcp *dcp, u32 port)
 	dev_info(dcp->dev, "%s(port=%d)\n", __func__, port);
 
 	mutex_lock(&dcp->hpd_mutex);
-	if (dcp->tunnel_service) {
-		ret = -EBUSY;
-		goto out_unlock;
+	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		ret = dptxport_native_connect_check_locked(dcp, port);
+		if (ret)
+			goto out_unlock;
 	}
 	if (!dcp->dptxport[port].enabled) {
 		dev_warn(dcp->dev, "dcp_dptx_connect: dptx service for port %d not enabled\n", port);

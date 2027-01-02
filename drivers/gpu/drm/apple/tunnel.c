@@ -777,8 +777,13 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, u64 source)
 		return -EAGAIN;
 	if (retired)
 		return -EHOSTDOWN;
-	dcp->tunnel_phase = DCP_TUNNEL_CLAIMED;
 	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
+		if (dptxport_tunnel_only(dcp)) {
+			ret = dptxport_tunnel_claim_locked(dcp, service);
+			if (ret)
+				return ret;
+		}
+		dcp->tunnel_phase = DCP_TUNNEL_CLAIMED;
 		dcp->tunnel_cookie = cookie;
 		dcp->tunnel_limit = (struct dptx_link){};
 		WRITE_ONCE(dcp->tunnel_service, service);
