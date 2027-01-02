@@ -90,25 +90,73 @@ The actual controller consumes the full saved86 ABI proof directly; inherited
 old83-equality and separate-dispatch receipt assumptions were corrected rather
 than fabricating obsolete fields.
 
-The candidate is now installed alongside the existing kernels, with its guarded
-one-shot controller and restore service. It has not yet booted. A new traced
-preboot85 shutdown also passed: fresh 35/48/53 typed/graph coverage, a post-READY
-source2/claim2 submitted frame, one normal monitor OFF, exactly one successful
-display-release RPC (1.429167 ms), then stored success, route release and owner
-clear with cookie2 retained as a watermark. All 192 observed buffer-loss counters
-were zero, and capture/owned-child cleanup completed. The original three
-negative teardown results remain recorded; this is no error-free-kernel claim.
+The candidate was installed alongside the existing kernels with its guarded
+one-shot controller and restore service. The traced preboot85 shutdown passed:
+a fresh source2/claim2 submitted frame, one normal monitor OFF and one successful
+display-release RPC, followed by stored success, route release and owner clear.
+Negative teardown results remain recorded; this is no error-free-kernel claim.
 
 Initramfs qualification SHA256:
 `bf7a6438bd2899feb8c9a437429608a8461d87a032d7dbced4a9351d94b9ff71`.
 New preboot OFF qualification SHA256:
 `aa4199151858536de73e3cd6f190721e81b98013aa7394b3498861c69402fcba`.
 
-The next step is one newly coordinated86 boot, followed by actual boot and
-restoration verification, fresh live observer qualification, visible session
-resume and a fresh display startup. Saved metadata does not qualify that runtime.
+## Native86 rear-left runtime
 
-Native86 runtime behavior, physical cancellation under native contention and
-general monitor compatibility remain unqualified. The running85 HDR control was preserved until that explicit traced preboot OFF.
+The single coordinated boot completed. Actual release, notes and BTF matched86;
+both original Linux boot bundles were restored, the one-shot entry was consumed,
+stock remained the default and all seven Apple read-only guards passed. The same
+visible terminal session resumed. Automatic login is not evidence of physical
+owner presence. No second boot or replay occurred.
+
+A fresh OFF-only live preflight compiled and attached all35 typed functions;
+47 graph names and the53-function union matched the saved contracts. It closed
+with no action, diagnostics, reported loss or owned-child cleanup errors.
+
+One new rear-left LG startup then accepted HBR3 x4 at the source and displayed
+5120x2160 at71.99767Hz, RGB10, using the native384-byte EDID with valid checksums.
+The first and final mode in that startup capture was SDR. Actual camera frames
+showed a clear desktop. Source1/claim1/DCP1 ownership was observed; native callback
+and cancellation entries were zero, so hardware cancellation under contention
+was not exercised. The accepted source rate and sequential DPTX setters do not
+constitute direct physical link measurement. Earlier transitional30/0 link state
+was retained rather than interpreted as the final lane count.
+
+A separate ordinary temporary compositor color change selected PQ/BT.2020 at
+exactly the same72Hz RGB10 timing and layout. The DCP cache independently reported
+EOTF2. Original camera frames showed both picture and the monitor's HDR badge.
+The internal display and USB4/PCI topology remained unchanged. That capture made
+no power, cable, EDID, profile or timing change. It supplies HDR evidence without
+rewriting the original SDR startup receipt.
+
+All owned observer, graph and camera children closed. Reported trace loss was
+zero. The startup camera recorded699 buffers, with2 empty; the separate HDR
+capture recorded385, with11 empty. Every nonempty frame decoded. Negative graph
+returns and camera gaps remain in the evidence; these short captures do not
+establish continuous stability or general compatibility.
+
+| Closed evidence | SHA256 |
+| --- | --- |
+| Fresh live preflight |147c0368c5644a7ace22ad56d022cb8704a08e8b24f93a5c2fd30b1cf324dac4|
+| Accepted rear-left startup |c66576150724aada348d05ee942ee2f8fbf33c65bf78a4463fa4cf794bcb936e|
+| Independent startup review |c7aa8af1ad77572ad74ad490b3040a3fa99b82cb2874548269ae0357238fd9db|
+| Current rear-left HDR output |3df88f438b0fecfcb075a4f48f03e206b6d636bb3720932c506488d7e05dac90|
+| Independent HDR review |4a05dfb013d892e394e761f89152f1e2a1ed5fa4e80a024a9b89d4bad56860cb|
+
+## Remaining port generalization
+
+The shared driver and independent optional resource descriptions cover all three
+hosts. Native86 has verified rear-left only. Earlier83 evidence showed each left
+port could work individually, but switching ports in the same boot could fail
+until returning to the original port. The current ownership changes are relevant
+to that failure, but a fix is not yet established. Next is a newly traced rear-left
+release, physical move to front-left, and fresh startup on the same86 boot.
+Right-side display output and cross-port return still require actual testing.
+
+General native/tunnel/native handback, native-contention cancellation on hardware,
+simultaneous displays, wider sink/dock coverage and production compatibility remain
+open. The independently prepared Type-C transition work has not yet compiled or
+run and is not claimed as a hardware fix.
+
 The existing provenance hold and exclusion remain; no excluded source, Apple
 binary, private key payload or new hardware description was used. No PR.
