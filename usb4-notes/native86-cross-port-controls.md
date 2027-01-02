@@ -1,0 +1,63 @@
+# Native86 same-boot left-port control
+
+Audience: For LLMs. Assisted-By: LLM.
+
+The same86 kernel now has a bounded rear-left to front-left functional success.
+A newly traced rear release cleared source1/claim1 ownership. The LG remained
+powered off during a real cable move under a fresh owned trace. After clean
+closure, a new front-left startup observed the expected USB4 host, source2,
+claim2 and DCP1, then active receiver completion, native EDID,72Hz output and
+visible picture. There was no intervening reboot or new driver installation.
+This qualifies this direction and control, not a general cross-port repair.
+
+A first front preparation stopped before camera startup and before any relay
+because the coordinator omitted the required camera path in its authority record.
+That failed capture remains preserved. A distinct fresh scope bound the actual
+camera path and performed one normal ON. No failed scope or power attempt was
+replayed; the reviewed driver and capture actor were unchanged.
+
+The successful front capture accepted8100Mb/s x4 at the source and successful
+DPTX wire-rate30 and lane4 setters. The early cached LINK30/0 preceded the lane
+setter and is not interpreted as final negotiation. DP_COMPLETION state2 occurred
+for source2. First/final DCP mode was5120x2160 at71.99767Hz, RGB10, PQ/BT.2020;
+the native384-byte EDID had three valid checksums. Actual camera frames420,480
+and600 showed wallpaper. An HDR badge was not established in the selected frames,
+so software PQ metadata and optical HDR confirmation remain distinct.
+
+The camera recorded702 buffers,11 empty; all691 nonempty frames decoded. All84
+state samples kept the internal display unchanged, with55 active external
+samples. The configured graph contained all16 optional names, including the12
+normal Type-C/ACIO functions. All12 were invoked; outer int API results were0.
+Two nested phy_set_mode_ext EINVAL returns, normal TMU/async/receiver-wait negative
+returns and a PCIe link-not-up message remain in the evidence. Final PCI topology
+had six functions. This is not a clean PCIe/dock or error-free-kernel claim.
+All reported trace loss was zero and owned typed/camera/journal children closed0.
+There was no observed native contention or unpublished-reservation cancellation.
+
+A subsequent fresh front release also passed: a post-READY source2/claim2/DCP1
+frame sequence146/swap150, exactly one successful display-release span
+(1,415,661ns), then stored success, route release and owner clear with watermark2.
+All192 loss values were0; internal video stayed active and the final OFF state
+had no remote USB4 router and five PCI functions. Release qualification compares
+the actual current mode and owner; an optical HDR badge is not a prerequisite.
+
+| Actual evidence | SHA256 |
+| --- | --- |
+| Traced rear-to-front move |6cb0bfa2475fa3dbb85b77f9c6c9caa48e49e4c6181aeeb859d893b241388ee1|
+| Independent move review |daadf5d285a1d31bea79587e5e9f3b5c197afef592f69e92e8a5871b4a9de598|
+| Accepted front startup |8e6743db7f0d3651a4e675475fff72a55e141eb8b96f8f2255ed1172240bbeeb|
+| Independent front startup review |574727c9d498d6852c102ebbf81353930db030e55cb586fe2036366bf06e8363|
+| Qualified front release |4a5bed458d1d2772c21deae376cf8055efda051efadf3ecfaf836f4f0e865ec1|
+
+The right-port test is prepared but not executed. It will require moving the
+camera's laptop connection to rear-left and the unpowered LG from front-left to
+right under fresh tracing. The next startup must observe the actual right host;
+unpowered cable-location acknowledgement is not host enumeration. New source,
+claim and DCP values are not predicted. Reverse/return coverage, right output,
+general native/tunnel/native handback and broader monitor/dock compatibility stay
+open. The earlier83 accepted-setup/no-receiver failure is not causally resolved
+by this successful reverse-direction control.
+
+All seven Apple read-only guards, original Linux boot bundles, current86 and
+rollback ownership remain protected. Excluded sources remain excluded. No human
+review, DCO or whole-history provenance certification is asserted. No PR.
