@@ -1,8 +1,9 @@
-# Native86 same-boot left-port control
+# Native86 same-boot all-port controls
 
 Audience: For LLMs. Assisted-By: LLM.
 
-The same86 kernel now has a bounded rear-left to front-left functional success.
+The same86 kernel has now driven the LG through all three ports in one boot,
+sequentially, including rear-left to front-left to right transitions.
 A newly traced rear release cleared source1/claim1 ownership. The LG remained
 powered off during a real cable move under a fresh owned trace. After clean
 closure, a new front-left startup observed the expected USB4 host, source2,
@@ -49,14 +50,41 @@ the actual current mode and owner; an optical HDR badge is not a prerequisite.
 | Independent front startup review |574727c9d498d6852c102ebbf81353930db030e55cb586fe2036366bf06e8363|
 | Qualified front release |4a5bed458d1d2772c21deae376cf8055efda051efadf3ecfaf836f4f0e865ec1|
 
-The right-port test is prepared but not executed. It will require moving the
-camera's laptop connection to rear-left and the unpowered LG from front-left to
-right under fresh tracing. The next startup must observe the actual right host;
-unpowered cable-location acknowledgement is not host enumeration. New source,
-claim and DCP values are not predicted. Reverse/return coverage, right output,
-general native/tunnel/native handback and broader monitor/dock compatibility stay
-open. The earlier83 accepted-setup/no-receiver failure is not causally resolved
-by this successful reverse-direction control.
+The follow-up right-port test also completed. With the LG off, a newly owned
+trace covered the camera connection moving from right to rear-left and the LG
+cable moving from front-left to right. A real moved reply arrived60.903s after
+READY. Two subsequent samples verified the unique0894 camera on the rear USB
+controller, stable five-function PCI topology, no remote USB4 and internal video.
+The move capture closed cleanly with zero reported loss before the next ON.
+
+One new right startup observed host391f, source3/claim3/DCP1 and active receiver
+completion. First/final mode was the same5120x2160@71.99767Hz RGB10 PQ/BT.2020,
+with accepted8100x4/source setters, native384-byte EDID/allchecksums and visible
+picture in original frames420/600. All84 samples preserved the internal display;
+54 showed active external output. Camera705 buffers were contiguous, two empty;
+all703 nonempty frames decoded. All16 optional graph names were configured;
+negative nested PHY/TMU/async/wait results and PCIe warnings remain recorded.
+Owned typed/camera/journal children closed0, with zero reported trace loss.
+The camera remained independent of the display on rear-left.
+
+| Right-port evidence | SHA256 |
+| --- | --- |
+| Traced camera/cable move |ffa83d8ea6af1b9d19a2c8aeaefa459f3af62ac081c009a509be96fa2f43e18f|
+| Independent move review |6e87d5bc3d96ff4152877731e8585a66719c93cb9debaaa4de31de6de3458ef7|
+| Accepted right startup |79e1029d03930798d94f1db2828fce56ae18c040ddb18df915858bf5bc183811|
+| Independent right startup review |d247729f848fe2a751a8086e6c9807efe7991419702efab9b184aaf224ad56f6|
+
+This establishes one-display functional routing through every port on this86
+boot, plus the two captured port transitions. It does not establish simultaneous
+multi-display operation, every transition direction, a repair cause for the old83
+receiver failure, native/tunnel/native handback, or broad monitor/dock compatibility.
+No hardware native-contention/cancellation callback was observed.
+
+Software PQ is selected both in DRM/DCP and in a later ordinary read-only Mutter
+query (external color-mode1). An optical HDR badge was not established in the
+selected new front/right startup frames. Badge absence alone is not a failure.
+A separately prepared temporary SDR-to-HDR color-mode diagnostic will compare
+that state at unchanged timing/layout; it has not run and is not a claimed fix.
 
 All seven Apple read-only guards, original Linux boot bundles, current86 and
 rollback ownership remain protected. Excluded sources remain excluded. No human
