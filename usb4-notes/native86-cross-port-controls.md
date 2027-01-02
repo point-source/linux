@@ -83,9 +83,29 @@ No hardware native-contention/cancellation callback was observed.
 Software PQ is selected both in DRM/DCP and in a later ordinary read-only Mutter
 query (external color-mode1). An optical HDR badge was not established in the
 selected new front/right startup frames. Badge absence alone is not a failure.
-A separately prepared temporary SDR-to-HDR color-mode diagnostic will compare
-that state at unchanged timing/layout; it has not run and is not a claimed fix.
+A separate ordinary temporary SDR-to-HDR diagnostic has now completed on the
+right port. Exactly one SDR request and one HDR request returned successfully.
+All35 state samples preserved the external timing, internal display and attachments:
+baseline PQ, then SDR without HDR metadata, then PQ again. The DCP selected
+color71/eotf0 followed by color78/eotf2 at the unchanged timing60, RGB10. All eight
+callback claims remained current source3/claim3; no source-clock reconfiguration
+was observed or required for this color-only case. Final Mutter color-mode1 and
+DRM PQ/BT.2020 agreed. All reported graph loss was zero and owned capture/worker
+children closed normally, with no automatic retry or restoration request.
+
+The continuous camera stream contained309 contiguous buffers, three empty; all306
+nonempty frames decoded. Original post-HDR frames270 and300 show visible wallpaper;
+transition frames were black. An HDR badge was not established. This is a qualified
+software color transition and return to picture, without an optical HDR verdict.
+It neither proves that the initial PQ startup was defective nor motivates a
+monitor-specific toggle workaround. The original right startup proof is unchanged.
 
 All seven Apple read-only guards, original Linux boot bundles, current86 and
 rollback ownership remain protected. Excluded sources remain excluded. No human
 review, DCO or whole-history provenance certification is asserted. No PR.
+
+| Color diagnostic evidence | SHA256 |
+| --- | --- |
+| Current display after the color cycle |b14bb58ba64c761985148d5f0416f484988cd01ab0db53558859c1b5d6ee25f0|
+| Independent actual review |af58464acf048ca7f107d7579fb956ff1af06b64f3be8b3c28f83eddd4191766|
+| Closed runtime ownership proof |b6882b031fd7872676d83b9186a0b5431769f45d555a50ed67bd130dc65becd2|
