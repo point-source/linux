@@ -66,12 +66,48 @@ An initial qualifier attempt stopped before decoding because a staging-directory
 name disagreed with its source predicate. A new narrower exact-directory predicate
 accepted the genuine sealed producer recipe; the initramfs was not regenerated.
 
-The running machine remains lab86 with the LG live on the right port. No native87
-installation or reboot has occurred. The flat installer and restore path are being
-reviewed before that next step; review found a file-mode issue under the restrictive
-creation mask, which must be corrected before installation. Saved qualifications
-do not claim live87 observer attachment, display success, native/tunnel/native
-handback or broad monitor/dock compatibility.
-The earlier same86-boot all-port controls remain their own evidence. No PR has
-been opened. Excluded sources remain excluded; no human review, DCO or whole-history
-provenance certification is asserted.
+The candidate is now installed alongside stock, working85 and current86. The
+running kernel remains86. The new flat one-shot controller checks those four
+explicit payload inventories, original Linux boot bundles, stock persistent default
+and the seven read-only Apple devices. A87 boot and its actual restoration have
+not happened yet; enabling the conditional restorer is not evidence of boot success.
+
+The installation preparation exposed two harness integration mistakes before any
+boot selection. An old failed test-unit status was preserved and cleared only after
+confirming it had no processes or pending job. A later private stage completed its
+payload copies but rejected the actual Fedora boot template's literal optional
+$tuned_initrd suffix. A narrow serializer correction passed the exact actual
+475-byte template and four invalid-token cases. A separately reviewed continuation
+verified the private staged files, preserved the original source metadata, changed
+only the serializer and its input pin, and completed the unfinished stage tail.
+It did not rebuild the kernel or recopy the payloads. Candidate module directories
+and files are explicitly755/644; opaque EFI bundle writes retain their existing
+VFAT mount-mask behavior. Public installation and current86 recovery checks passed.
+
+The first shutdown harness launch stopped during preflight because its service
+name matched the controller's legacy-unit pattern. It created no capture or relay
+action. A distinct second attempt used a new unit, source/capture directories,
+trace instance and authorities, with the same canonical unconsumed boot-plan
+context. No controller guard or kernel code was weakened.
+
+That second attempt completed one traced LG power-off. Fresh36 typed/48 graph/
+54 union coverage and16 READY records preceded a current source/claim frame whose
+raw graph submission matched within4015ns. Exactly one releaseDisplay RPC returned0
+in1,432,373ns, followed by stored result0, route release0 and owner clear0 with the
+claim watermark retained. All192 graph-loss counters were zero, typed stderr was
+empty, and the observer/unit/trace instance closed. The final cached samples showed
+USB4 absent, internal display active, external display inactive and a stable PCI
+map. Two earlier busy owner-clear returns and a teardown timing diagnostic were
+retained; this does not claim globally error-free operation or native cancellation.
+The83 frozen raw files were independently reviewed. Their qualified root receipt
+is27497b7468c2a646e16d107164e3c08932fb54190b24ba69d10c18385714892f;
+the independent raw review is9aec638bb5803c2a257945903c219a11f4d07545532c456199470d63e4bbbafb.
+
+Only the new OFF pointer was then added to the unconsumed boot plan; the original
+plan bytes and generated boot-entry hash were preserved. Next is one87 boot,
+actual original-bundle/default restoration, visible same-session resume, fresh live
+observer qualification and first external ON. Initial72Hz SDR or PQ will be
+observed honestly; existing user and system HDR profiles differ. No native87 live
+observer, display success, native/tunnel/native handback or broad monitor/dock
+compatibility is claimed. No PR has been opened. Excluded sources remain excluded;
+no human review, DCO or whole-history provenance certification is asserted.
