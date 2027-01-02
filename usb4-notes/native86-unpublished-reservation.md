@@ -52,14 +52,37 @@ An earlier draft read sleep state without its required lifecycle lock. That
 draft was rejected and preserved; the tested change fixes the lock contract.
 No human-review or DCO claim is made.
 
-The single private native86 compilation is now running. Its build-only scope
-does not install, reboot or operate the display. The older84 cache remains
-unchanged. Because the standalone85 counter file was not saved, logical85
-counter state is explicitly reconstructed in fresh scratch from the completed
-normal85 receipts and actual running85 kernel notes. One ordinary Kbuild then
-advances85 to86; no version override or dummy85 build is used. The actual86
-counter file will be saved. This records build-state continuity, not recovery
-of a nonexistent saved file.
+The single native86 compilation completed successfully: one ordinary Kbuild,
+all 4,938 raw modules, unchanged source inputs, configuration, DTBs, prior
+installed kernels and seven Apple read-only guards. Logical85 predecessor
+counter state was explicitly reconstructed in fresh scratch from completed
+normal85 receipts and actual running notes because its standalone counter file
+was not saved. Kbuild then advanced85 to86 once. The actual86 counter and
+version header are now preserved; no override or dummy build was used.
+
+The separate normal module package also completed: all 4,938 modules passed
+AArch64 ELF, version, allocated-section/BTF, dependency and ordinary signature
+verification against this kernel's public certificate. The package contains
+no signing key. Raw modules, source, selected build artifacts and running85
+installation remained unchanged. Module packaging does not install or boot it.
+
+Saved Image/EFI and 16KiB configuration checks passed. The saved observer ABI
+check passed all 53 named prototypes and 72 member contracts, covering 35 typed
+functions, 47 graph functions and their 53-function union. An earlier check
+stopped on a template incorrectly expecting a void cancellation return; the
+source and actual BTF both specify bool. That failed attempt remains intact.
+A fresh attempt changed only the expected return contract and passed the full
+check, without reused numeric BTF IDs, offsets or old BPF objects.
+
+Native build result SHA256:
+`479e2cd1c7a95370e390b291f37df5552a123b78a3bf88e83edf04ea23f74a3b`.
+Signed-module result SHA256:
+`7c27e4b7035987d7e33622a822631f00f25caf6d8c60fe9c00482ff1e66126b1`.
+Saved ABI result SHA256:
+`a6653a41ace1fc4232314a32ae9090edb391e11ee759fdc70026a32d4b9ca82f`.
+
+Initramfs generation and qualification, deployment and the new runtime trial
+remain separate pending steps at this checkpoint.
 
 Native86 runtime behavior, physical cancellation under native contention and
 general monitor compatibility remain unqualified. Running85 HDR stays live.
