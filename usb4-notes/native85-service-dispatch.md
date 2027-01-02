@@ -57,3 +57,39 @@ This is scoped generic Linux software work using admitted Gravity/Linux source
 and local model tests. The existing provenance hold is unchanged; excluded
 resource/audio material was not used or requalified. No human review, DCO or
 whole-history provenance certification is asserted. No PR is opened.
+
+
+## Endpoint-lifetime reachability clarification
+
+A subsequent read-only review narrowed the snapshot caveat above. An accepted
+DPTX service being reset in place during host connect is **not established**
+by the reviewed805/3378 Linux constructors. AFK is unchanged between those
+commits. Its ordered per-endpoint receive queue serializes callbacks, init,
+teardown and replies on that queue. The current DPTX constructor does not
+select the compact same-logical-service replacement path, and does not enable
+the compact teardown path that would disable a slot for reuse. Standard
+teardown marks a service torn down without disabling that slot. An ordinary
+fresh DPTX announcement therefore allocates another slot rather than resetting
+the accepted slot in place.
+
+Host connect runs outside that receive queue, so the entry check and callback
+counter still are not a host-operation lifetime lease. Incoming teardown or
+external OOB/unbind ownership remains outside this bounded conclusion. The
+review does not prove every message interleaving safe or infer actual firmware
+behavior. It corrects the earlier description of an inherited reset race:
+that particular reset producer must first be shown reachable for DPTX.
+
+No additional production patch or frozen85 build blocker follows from the
+unestablished reset hypothesis. If live service reuse is later introduced,
+first establish its selector/lifetime contract, then require immutable binding
+generations and host-operation cancellation/drain before storage reuse. Do not
+force an unreachable reset in a test and treat it as a demonstrated regression.
+Same-DCP native handback after sticky borrowing remains unsupported; this
+review does not remove that distinct limitation. Native85 runtime remains
+unqualified until the separate actual boot/display test.
+
+Inputs were the admitted local805/3378 AFK, DCP, DPTX and structural headers,
+with the relevant allocation/teardown predicates independently checked. Private
+review result SHA256:8cae784b5b7ff617cd1966e46e4b2b26f4042497d91b09b8246e93ccfed5f12f.
+No firmware, held sources, new hardware observation, source edit or retest was
+used. This is a scoped Linux source analysis, not a provenance certification.
