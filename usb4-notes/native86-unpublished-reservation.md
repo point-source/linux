@@ -81,10 +81,34 @@ Signed-module result SHA256:
 Saved ABI result SHA256:
 `a6653a41ace1fc4232314a32ae9090edb391e11ee759fdc70026a32d4b9ca82f`.
 
-Initramfs generation and qualification, deployment and the new runtime trial
-remain separate pending steps at this checkpoint.
+The initramfs generated successfully and passed the independent file-only
+qualification: 1,316 exact signed modules, 37 dracut modules, 31 opaque firmware
+files and 18 symlinks, seven early device records, three guard rules, and Linux
+loader, library-cache and dependency closure. No inner firmware interpretation
+or failed-producer exception was used. Generation and qualification each ran once.
+The actual controller consumes the full saved86 ABI proof directly; inherited
+old83-equality and separate-dispatch receipt assumptions were corrected rather
+than fabricating obsolete fields.
+
+The candidate is now installed alongside the existing kernels, with its guarded
+one-shot controller and restore service. It has not yet booted. A new traced
+preboot85 shutdown also passed: fresh 35/48/53 typed/graph coverage, a post-READY
+source2/claim2 submitted frame, one normal monitor OFF, exactly one successful
+display-release RPC (1.429167 ms), then stored success, route release and owner
+clear with cookie2 retained as a watermark. All 192 observed buffer-loss counters
+were zero, and capture/owned-child cleanup completed. The original three
+negative teardown results remain recorded; this is no error-free-kernel claim.
+
+Initramfs qualification SHA256:
+`bf7a6438bd2899feb8c9a437429608a8461d87a032d7dbced4a9351d94b9ff71`.
+New preboot OFF qualification SHA256:
+`aa4199151858536de73e3cd6f190721e81b98013aa7394b3498861c69402fcba`.
+
+The next step is one newly coordinated86 boot, followed by actual boot and
+restoration verification, fresh live observer qualification, visible session
+resume and a fresh display startup. Saved metadata does not qualify that runtime.
 
 Native86 runtime behavior, physical cancellation under native contention and
-general monitor compatibility remain unqualified. Running85 HDR stays live.
+general monitor compatibility remain unqualified. The running85 HDR control was preserved until that explicit traced preboot OFF.
 The existing provenance hold and exclusion remain; no excluded source, Apple
 binary, private key payload or new hardware description was used. No PR.
