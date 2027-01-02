@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 /* Copyright 2021 Alyssa Rosenzweig */
 
+#include <kunit/static_stub.h>
+#include <kunit/visibility.h>
 #include <linux/align.h>
 #include <linux/bitmap.h>
 #include <linux/clk.h>
@@ -877,15 +879,20 @@ static int dcp_typec_hpd_register(struct apple_dcp *dcp)
 }
 
 /* Caller holds the display lifecycle lock. */
-static void dcp_hdmi_update_locked(struct apple_dcp *dcp, int connected, bool restart)
+VISIBLE_IF_KUNIT void
+dcp_hdmi_update_locked(struct apple_dcp *dcp, int connected, bool restart)
 {
+	bool blocked;
 	int ret;
 
+	KUNIT_STATIC_STUB_REDIRECT(dcp_hdmi_update_locked, dcp, connected, restart);
 	if (connected < 0 || dcp->unbinding || dcp->crashed)
 		return;
 
 	/* The fixed output and the tunnel share a single transmitter. */
-	if (READ_ONCE(dcp->tunnel_service)) {
+	scoped_guard(spinlock_irqsave, &dcp->link_lock)
+		blocked = dptxport_native_blocked_locked(dcp);
+	if (blocked) {
 		dcp->hdmi_hpd_deferred = connected;
 		return;
 	}
@@ -908,6 +915,25 @@ static void dcp_hdmi_update_locked(struct apple_dcp *dcp, int connected, bool re
 		}
 	}
 	dcp_dptx_connect(dcp, 0);
+}
+
+VISIBLE_IF_KUNIT int dcp_native_hpd(struct apple_dcp *dcp)
+{
+	KUNIT_STATIC_STUB_REDIRECT(dcp_native_hpd, dcp);
+	return gpiod_get_value_cansleep(dcp->hdmi_hpd);
+}
+
+/* Caller holds the lifecycle lock; cancellation changed only callback admission. */
+void dcp_native_retry_locked(struct apple_dcp *dcp)
+{
+	if (dcp->hdmi_hpd_deferred) {
+		dcp->hdmi_hpd_deferred = false;
+		if (dcp_native_hpd(dcp) > 0) {
+			dcp_hdmi_update_locked(dcp, 1, false);
+			return;
+		}
+	}
+	dcp_typec_kick_waiters_locked();
 }
 
 /* The tunnel has stopped scanout and released both mux and transmitter. */

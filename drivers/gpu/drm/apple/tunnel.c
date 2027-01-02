@@ -779,7 +779,7 @@ static int dptx_tunnel_claim(struct apple_dcp *dcp, u64 cookie, u64 source)
 		return -EHOSTDOWN;
 	scoped_guard(spinlock_irqsave, &dcp->link_lock) {
 		if (dptxport_tunnel_only(dcp)) {
-			ret = dptxport_tunnel_claim_locked(dcp, service);
+			ret = dptxport_tunnel_claim_locked(dcp, service, source);
 			if (ret)
 				return ret;
 		}
@@ -898,6 +898,7 @@ void dptxep_fini_tunnel(struct apple_dcp *dcp)
 		if (watch)
 			watch->clock_closing = true;
 		dcp->tunnel_watch = NULL;
+		dptxport_tunnel_cancel_locked(dcp, dcp->dptxport[0].tunnel_reserving);
 	}
 	mutex_unlock(&dcp->hpd_mutex);
 	dptx_unwatch_source(watch);
@@ -991,9 +992,49 @@ static void dptx_offer_source(void *data, u64 id)
 {
 	struct apple_dcp *dcp = data;
 
-	scoped_guard(mutex, &dcp->hpd_mutex)
+	scoped_guard(mutex, &dcp->hpd_mutex) {
 		WRITE_ONCE(dcp->tunnel_pending, max(dcp->tunnel_pending, id));
+		/* Transfer only the unowned gate; an old cancellation cannot open it. */
+		scoped_guard(spinlock_irqsave, &dcp->link_lock)
+			if (dcp->dptxport[0].tunnel_reserving)
+				dcp->dptxport[0].tunnel_reserving = dcp->tunnel_pending;
+	}
 	queue_work(system_freezable_wq, &dcp->tunnel_work);
+}
+
+static bool dptx_offer_current(struct apple_dcp *dcp, u64 id)
+{
+	KUNIT_STATIC_STUB_REDIRECT(dptx_offer_current, dcp, id);
+	return tb_dp_source_can_prepare(id);
+}
+
+static void dptx_retry_native(struct apple_dcp *dcp)
+{
+	KUNIT_STATIC_STUB_REDIRECT(dptx_retry_native, dcp);
+	dcp_native_retry_locked(dcp);
+}
+
+static void dptx_cancel_pending(struct apple_dcp *dcp, u64 id)
+{
+	bool canceled = false;
+
+	dcp_lifecycle_lock();
+	/* The source registry can be unavailable while system sleep defers offers. */
+	if (dcp_lifecycle_sleeping()) {
+		dcp_lifecycle_unlock();
+		return;
+	}
+	scoped_guard(mutex, &dcp->hpd_mutex) {
+		if (dcp->tunnel_pending == id) {
+			WRITE_ONCE(dcp->tunnel_pending, 0);
+			scoped_guard(spinlock_irqsave, &dcp->link_lock)
+				canceled = dptxport_tunnel_cancel_locked(dcp, id);
+		}
+	}
+	/* Replay a native HPD edge only after the transient admission gate opens. */
+	if (canceled)
+		dptx_retry_native(dcp);
+	dcp_lifecycle_unlock();
 }
 
 static void dptx_start_pending(struct apple_dcp *dcp)
@@ -1001,6 +1042,7 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 	struct apple_epic_service *service;
 	struct dptx_loss_watch *watch;
 	u64 cookie, id;
+	bool sleeping;
 	int ret;
 
 	scoped_guard(mutex, &dcp->hpd_mutex) {
@@ -1026,14 +1068,20 @@ static void dptx_start_pending(struct apple_dcp *dcp)
 		cookie = dcp->tunnel_cookie + 1;
 	}
 
-	ret = dptx_tunnel_change_owner(dcp, cookie, id);
+	/* This snapshot can reject an old offer; preparation still rechecks it. */
+	dcp_lifecycle_lock();
+	sleeping = dcp_lifecycle_sleeping();
+	dcp_lifecycle_unlock();
+	if (sleeping)
+		ret = -EAGAIN;
+	else if (dptxport_tunnel_only(dcp) && !dptx_offer_current(dcp, id))
+		ret = -ESTALE;
+	else
+		ret = dptx_tunnel_change_owner(dcp, cookie, id);
 	if (ret) {
 		/* Sleep, native disable and display limits can defer an offer. */
-		if (ret != -EAGAIN) {
-			guard(mutex)(&dcp->hpd_mutex);
-			if (dcp->tunnel_pending == id)
-				WRITE_ONCE(dcp->tunnel_pending, 0);
-		}
+		if (ret != -EAGAIN)
+			dptx_cancel_pending(dcp, id);
 		dev_dbg(dcp->dev, "DP source unavailable: %d\n", ret);
 		return;
 	}
@@ -1221,8 +1269,12 @@ void dptxep_unregister_inputs(struct drm_device *drm)
 		dcp_lifecycle_lock();
 		list_del_init(&dcp->tunnel_node);
 		dcp_lifecycle_unlock();
-		scoped_guard(mutex, &dcp->hpd_mutex)
+		scoped_guard(mutex, &dcp->hpd_mutex) {
 			WRITE_ONCE(dcp->tunnel_pending, 0);
+			scoped_guard(spinlock_irqsave, &dcp->link_lock)
+				dptxport_tunnel_cancel_locked(dcp,
+							      dcp->dptxport[0].tunnel_reserving);
+		}
 		flush_work(&dcp->tunnel_work);
 	}
 }

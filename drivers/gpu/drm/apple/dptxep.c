@@ -74,7 +74,7 @@ bool dptxport_native_blocked_locked(struct apple_dcp *dcp)
 	if (dcp->tunnel_service)
 		return true;
 	for (int i = 0; i < ARRAY_SIZE(dcp->dptxport); i++)
-		if (dcp->dptxport[i].tunnel_dispatch)
+		if (dcp->dptxport[i].tunnel_dispatch || dcp->dptxport[i].tunnel_reserving)
 			return true;
 	return false;
 }
@@ -93,18 +93,36 @@ int dptxport_native_connect_check_locked(struct apple_dcp *dcp, u32 index)
 }
 
 int dptxport_tunnel_claim_locked(struct apple_dcp *dcp,
-			       struct apple_epic_service *service)
+			       struct apple_epic_service *service, u64 source)
 {
 	struct dptx_port *port = dptxport_bound_locked(dcp, service);
 
-	if (port != &dcp->dptxport[0])
+	if (!source || port != &dcp->dptxport[0])
 		return -ESTALE;
-	/* Close every native path sharing this DCP before publishing an owner. */
-	port->tunnel_dispatch = true;
+	/* Block new native callbacks without assigning an unpublished tunnel role. */
+	if (!port->tunnel_dispatch)
+		port->tunnel_reserving = source;
 	for (int i = 0; i < ARRAY_SIZE(dcp->dptxport); i++)
 		if (dcp->dptxport[i].native_callbacks)
 			return -EAGAIN;
+	/* The caller publishes the owner before dropping this same link lock. */
+	port->tunnel_dispatch = true;
+	port->tunnel_reserving = 0;
 	return 0;
+}
+
+bool dptxport_tunnel_cancel_locked(struct apple_dcp *dcp, u64 source)
+{
+	struct dptx_port *port = &dcp->dptxport[0];
+
+	lockdep_assert_held(&dcp->hpd_mutex);
+	lockdep_assert_held(&dcp->link_lock);
+	if (!source || port->tunnel_reserving != source || port->tunnel_dispatch ||
+	    dcp->tunnel_service || dcp->tunnel_watch || dcp->tunnel_mux ||
+	    dcp->tunnel_port || dcp->tunnel_retiring)
+		return false;
+	port->tunnel_reserving = 0;
+	return true;
 }
 
 enum dptx_dispatch {

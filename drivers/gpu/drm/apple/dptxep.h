@@ -92,6 +92,8 @@ struct dptx_port {
 	bool enabled, connected;
 	/* link_lock: retained for this accepted endpoint binding. */
 	bool tunnel_dispatch;
+	/* Unpublished offer blocking native admission while callbacks drain. */
+	u64 tunnel_reserving;
 	unsigned int native_callbacks;
 	struct completion enable_completion;
 	struct completion linkcfg_completion;
@@ -126,7 +128,9 @@ bool dptxport_phy_bypassed(void);
 bool dptxport_tunnel_only(struct apple_dcp *dcp);
 /* link_lock held: no RPC, PHY operation or synchronous work drain. */
 int dptxport_tunnel_claim_locked(struct apple_dcp *dcp,
-			       struct apple_epic_service *service);
+			       struct apple_epic_service *service, u64 source);
+/* HPD and link locks held: only an unpublished reservation may be canceled. */
+bool dptxport_tunnel_cancel_locked(struct apple_dcp *dcp, u64 source);
 bool dptxport_native_blocked_locked(struct apple_dcp *dcp);
 int dptxport_native_connect_check_locked(struct apple_dcp *dcp, u32 port);
 u64 dptxep_tunnel_callback_claim(struct apple_epic_service *service);

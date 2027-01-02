@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 /* Opt-in T8132 display-engine lifecycle. Keep all providers bound. */
+#include <kunit/static_stub.h>
 #include <linux/debugfs.h>
 #include <linux/gpio/consumer.h>
 #include <drm/drm_modeset_lock.h>
@@ -878,6 +879,7 @@ void dcp_retirement_unplug_locked(struct apple_dcp *dcp)
 {
 	struct dcp_retirement *idle = dcp->retirement;
 
+	KUNIT_STATIC_STUB_REDIRECT(dcp_retirement_unplug_locked, dcp);
 	/*
 	 * Fixed outputs become eligible after HPD and the CRTC are both off;
 	 * the power-down starts at once (no grace period). A replug before

@@ -1295,10 +1295,10 @@ static void dcp_dispatch_binding_and_sticky_reuse(struct kunit *test)
 	service->cookie = &f->dcp.dptxport[0];
 	/* Claiming another accepted native port cannot select the tunnel route. */
 	scoped_guard(spinlock_irqsave, &f->dcp.link_lock)
-		ret = dptxport_tunnel_claim_locked(&f->dcp, &f->ep.services[1]);
+		ret = dptxport_tunnel_claim_locked(&f->dcp, &f->ep.services[1], 91);
 	KUNIT_EXPECT_EQ(test, ret, -ESTALE);
 	scoped_guard(spinlock_irqsave, &f->dcp.link_lock)
-		ret = dptxport_tunnel_claim_locked(&f->dcp, service);
+		ret = dptxport_tunnel_claim_locked(&f->dcp, service, 91);
 	KUNIT_ASSERT_EQ(test, ret, 0);
 	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 0), -EBUSY);
 	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 1), -EBUSY);
@@ -1409,11 +1409,12 @@ static void dcp_dispatch_other_port_native_drain(struct kunit *test)
 	dcp_lifecycle_lock();
 	mutex_lock(&f->dcp.hpd_mutex);
 	scoped_guard(spinlock_irqsave, &f->dcp.link_lock)
-		ret = dptxport_tunnel_claim_locked(&f->dcp, &f->ep.services[0]);
+		ret = dptxport_tunnel_claim_locked(&f->dcp, &f->ep.services[0], 91);
 	mutex_unlock(&f->dcp.hpd_mutex);
 	dcp_lifecycle_unlock();
 	KUNIT_EXPECT_EQ(test, ret, -EAGAIN);
-	KUNIT_EXPECT_TRUE(test, f->dcp.dptxport[0].tunnel_dispatch);
+	KUNIT_EXPECT_FALSE(test, f->dcp.dptxport[0].tunnel_dispatch);
+	KUNIT_EXPECT_EQ(test, f->dcp.dptxport[0].tunnel_reserving, (u64)91);
 	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_service, NULL);
 	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 1), -EBUSY);
 	/* Admission must reject before waiting behind the held native PHY. */
@@ -1436,7 +1437,7 @@ static void dcp_dispatch_other_port_native_drain(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, dcp_dispatch_native_count(f), 0U);
 	KUNIT_EXPECT_EQ(test, atomic_read(&f->native_kicks), 1);
 	scoped_guard(spinlock_irqsave, &f->dcp.link_lock)
-		ret = dptxport_tunnel_claim_locked(&f->dcp, &f->ep.services[0]);
+		ret = dptxport_tunnel_claim_locked(&f->dcp, &f->ep.services[0], 91);
 	KUNIT_EXPECT_EQ(test, ret, 0);
 out:
 	for (unsigned int i = 0; i < ARRAY_SIZE(f->native_release); i++)
@@ -1458,6 +1459,65 @@ out:
 		KUNIT_EXPECT_EQ(test, calls[1].result, 0);
 		KUNIT_EXPECT_EQ(test, f->generic_phy_calls, 2U);
 	}
+}
+
+static void dcp_dispatch_cancel_unpublished_reservation(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = dcp_dispatch_native_fixture(test);
+	struct dcp_native_call call;
+	struct task_struct *task;
+	bool canceled;
+	int ret;
+
+	KUNIT_ASSERT_NOT_NULL(test, f);
+	f->native_gate = true;
+	f->dcp.tunnel_pending = 91;
+	call.f = f;
+	call.result = -EINPROGRESS;
+	init_completion(&call.done);
+	task = kthread_run(dcp_dispatch_native_thread, &call, "dcp-native-cancel");
+	KUNIT_ASSERT_FALSE(test, IS_ERR(task));
+	if (!wait_for_completion_timeout(&f->native_entered[0], HZ)) {
+		KUNIT_FAIL(test, "native callback did not enter its PHY leaf");
+		goto out;
+	}
+	dcp_lifecycle_lock();
+	mutex_lock(&f->dcp.hpd_mutex);
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock)
+		ret = dptxport_tunnel_claim_locked(&f->dcp, &f->ep.services[0], 91);
+	mutex_unlock(&f->dcp.hpd_mutex);
+	dcp_lifecycle_unlock();
+	KUNIT_EXPECT_EQ(test, ret, -EAGAIN);
+	KUNIT_EXPECT_FALSE(test, f->dcp.dptxport[0].tunnel_dispatch);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 0), -EBUSY);
+	dcp_dispatch_rejected(test, &f->ep.services[0]);
+	dcp_dispatch_rejected(test, &f->ep.services[1]);
+
+	/* A newer source inherits the still-closed gate. Old cleanup is inert. */
+	dptx_offer_source(&f->dcp, 92);
+	flush_work(&f->dcp.tunnel_work);
+	KUNIT_EXPECT_EQ(test, f->dcp.dptxport[0].tunnel_reserving, (u64)92);
+	mutex_lock(&f->dcp.hpd_mutex);
+	scoped_guard(spinlock_irqsave, &f->dcp.link_lock) {
+		canceled = dptxport_tunnel_cancel_locked(&f->dcp, 91);
+		KUNIT_EXPECT_FALSE(test, canceled);
+		canceled = dptxport_tunnel_cancel_locked(&f->dcp, 92);
+		KUNIT_EXPECT_TRUE(test, canceled);
+	}
+	mutex_unlock(&f->dcp.hpd_mutex);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_native_count(f), 1U);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 0), 0);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_connect_check(f, 1), 0);
+out:
+	complete_all(&f->native_release[0]);
+	KUNIT_EXPECT_NE(test, wait_for_completion_timeout(&call.done, 3 * HZ), 0);
+	kthread_stop(task);
+	flush_work(&f->dcp.tunnel_work);
+	cancel_work_sync(&f->dcp.tunnel_work);
+	KUNIT_EXPECT_EQ(test, dcp_dispatch_native_count(f), 0U);
+	KUNIT_EXPECT_FALSE(test, f->dcp.dptxport[0].tunnel_dispatch);
+	KUNIT_EXPECT_PTR_EQ(test, f->dcp.tunnel_service, NULL);
+	KUNIT_EXPECT_EQ(test, f->provider_calls, 0U);
 }
 
 static void dcp_dispatch_sibling_native_and_error_unwind(struct kunit *test)
@@ -1498,6 +1558,7 @@ static void dcp_dispatch_sibling_native_and_error_unwind(struct kunit *test)
 static struct kunit_case dcp_clock_cases[] = {
 	KUNIT_CASE(dcp_dispatch_binding_and_sticky_reuse),
 	KUNIT_CASE(dcp_dispatch_other_port_native_drain),
+	KUNIT_CASE(dcp_dispatch_cancel_unpublished_reservation),
 	KUNIT_CASE(dcp_dispatch_sibling_native_and_error_unwind),
 	KUNIT_CASE(dcp_private_sequence_reply_parity),
 	KUNIT_CASE(dcp_private_neo_group_is_excluded),

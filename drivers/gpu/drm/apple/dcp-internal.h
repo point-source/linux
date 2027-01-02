@@ -443,6 +443,11 @@ static inline bool dcp_typec_managed(const struct apple_dcp *dcp)
 }
 
 void dcp_tunnel_released_locked(struct apple_dcp *dcp);
+void dcp_native_retry_locked(struct apple_dcp *dcp);
+#if IS_ENABLED(CONFIG_KUNIT)
+void dcp_hdmi_update_locked(struct apple_dcp *dcp, int connected, bool restart);
+int dcp_native_hpd(struct apple_dcp *dcp);
+#endif
 void dcp_typec_set_ready(struct apple_dcp *dcp, bool ready);
 bool dcp_fixed_dp_hpd(struct apple_dcp *dcp);
 bool dcp_fixed_dp_settled(struct apple_dcp *dcp);

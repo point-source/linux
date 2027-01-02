@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only OR MIT
 /* One permanently wired display engine per Type-C output. */
+#include <kunit/static_stub.h>
 #include <linux/debugfs.h>
 #include <linux/gpio/consumer.h>
 #include <linux/list.h>
@@ -76,6 +77,7 @@ void dcp_lifecycle_unlock(void) { mutex_unlock(&display_lifecycle_lock); }
 bool dcp_lifecycle_sleeping(void)
 {
 	lockdep_assert_held(&display_lifecycle_lock);
+	KUNIT_STATIC_STUB_REDIRECT(dcp_lifecycle_sleeping);
 	return display_sleeping;
 }
 bool dcp_fixed_dp_hpd(struct apple_dcp *dcp)
@@ -195,6 +197,7 @@ static void floating_dp_kick_waiters_locked(struct apple_floating_dp *exclude)
 
 void dcp_typec_kick_waiters_locked(void)
 {
+	KUNIT_STATIC_STUB_REDIRECT(dcp_typec_kick_waiters_locked);
 	floating_dp_kick_waiters_locked(NULL);
 }
 

@@ -15,6 +15,12 @@ struct dcp_clock_host {
 	int request_error, validation_error, release_error, route_release_error;
 	bool hpd_callback, replacement_withdraw, expect_hpd_low;
 	bool release_callbacks;
+	bool offer_stale;
+	unsigned int native_retries;
+	bool sleeping, sleep_after_query;
+	unsigned int offer_queries, owner_checks;
+	unsigned int native_samples, native_updates, native_waiters, retirement_kicks;
+	int native_hpd;
 	int release_callback_result;
 	struct dptx_link replacement_link;
 };
@@ -100,6 +106,8 @@ static int dcp_host_prepare(struct apple_dcp *dcp, u64 source, u32 *target)
 	KUNIT_EXPECT_PTR_EQ(f->test, dcp->tunnel_watch, NULL);
 	scoped_guard(spinlock_irqsave, &dcp->link_lock)
 		dcp->tunnel_watch = dcp_host(f)->original;
+	/* Presence token for the route selected by the modeled prepare leaf. */
+	dcp->tunnel_mux = (struct mux_control *)f;
 	*target = 0x1234;
 	return 0;
 }
@@ -302,13 +310,64 @@ static int dcp_host_change_owner(struct apple_dcp *dcp, u64 claim, u64 source)
 	}
 	KUNIT_EXPECT_EQ(f->test, claim, (u64)7);
 	KUNIT_EXPECT_EQ(f->test, source, (u64)91);
+	h->owner_checks++;
+	dcp_lifecycle_lock();
+	if (dcp_lifecycle_sleeping()) {
+		dcp_lifecycle_unlock();
+		return -EAGAIN;
+	}
 	mutex_lock(&dcp->hpd_mutex);
 	dcp->tunnel_cookie = claim;
 	dcp->tunnel_service = &f->ep.services[0];
 	dcp->tunnel_watch = NULL;
 	dcp->tunnel_phase = DCP_TUNNEL_CLAIMED;
 	mutex_unlock(&dcp->hpd_mutex);
+	dcp_lifecycle_unlock();
 	return 0;
+}
+
+/* The real getter keeps its lifecycle lock assertion before this test hook. */
+static bool dcp_host_sleeping(void)
+{
+	struct kunit *test = kunit_get_current_test();
+	struct dcp_clock_fixture *f = test->priv;
+
+	return dcp_host(f)->sleeping;
+}
+
+static void dcp_host_set_sleep(struct dcp_clock_fixture *f, bool sleeping)
+{
+	dcp_lifecycle_lock();
+	dcp_host(f)->sleeping = sleeping;
+	dcp_lifecycle_unlock();
+}
+
+static void dcp_host_native_retry(struct apple_dcp *dcp)
+{
+	struct dcp_clock_fixture *f = dcp_host_fixture(dcp);
+
+	lockdep_assert_not_held(&dcp->hpd_mutex);
+	lockdep_assert_not_held(&dcp->link_lock);
+	KUNIT_EXPECT_EQ(f->test, dcp->tunnel_pending, (u64)0);
+	KUNIT_EXPECT_EQ(f->test, dcp->dptxport[0].tunnel_reserving, (u64)0);
+	KUNIT_EXPECT_FALSE(f->test, dcp->dptxport[0].tunnel_dispatch);
+	KUNIT_EXPECT_PTR_EQ(f->test, dcp->tunnel_service, NULL);
+	dcp_host(f)->native_retries++;
+}
+
+static bool dcp_host_offer_current(struct apple_dcp *dcp, u64 id)
+{
+	struct dcp_clock_fixture *f = dcp_host_fixture(dcp);
+	struct dcp_clock_host *h = dcp_host(f);
+
+	lockdep_assert_not_held(&dcp->hpd_mutex);
+	lockdep_assert_not_held(&dcp->link_lock);
+	KUNIT_EXPECT_EQ(f->test, id, (u64)91);
+	h->offer_queries++;
+	/* A PM notifier can take lifecycle while the registry query is in flight. */
+	if (h->sleep_after_query)
+		dcp_host_set_sleep(f, true);
+	return !h->offer_stale;
 }
 
 static int dcp_host_init(struct kunit *test)
@@ -331,6 +390,9 @@ static int dcp_host_init(struct kunit *test)
 	f->dcp.tunnel_phase = DCP_TUNNEL_CLAIMED;
 	/* Only a non-dereferencing presence predicate sees this token. */
 	f->dcp.hdmi_hpd = (void *)h;
+	kunit_activate_static_stub(test, dcp_lifecycle_sleeping, dcp_host_sleeping);
+	kunit_activate_static_stub(test, dptx_retry_native, dcp_host_native_retry);
+	kunit_activate_static_stub(test, dptx_offer_current, dcp_host_offer_current);
 	kunit_activate_static_stub(test, dptx_prepare_source, dcp_host_prepare);
 	kunit_activate_static_stub(test, dptx_tunnel_can_start, dcp_host_can_start);
 	kunit_activate_static_stub(test, dptxport_validate_target, dcp_host_target);
@@ -941,7 +1003,220 @@ static void dcp_host_release_reply_exact_guard(struct kunit *test)
 	KUNIT_EXPECT_TRUE(test, dcp_host_release_hint_current(f, 7));
 }
 
+static void dcp_host_stale_offer_cancels_only_unpublished(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+	struct dptx_port *port = &f->dcp.dptxport[0];
+
+	/* Start at the exact unowned EAGAIN boundary, before preparation/RPC. */
+	f->dcp.tunnel_service = NULL;
+	f->dcp.tunnel_mux = NULL;
+	f->dcp.tunnel_pending = 91;
+	port->tunnel_dispatch = false;
+	port->tunnel_reserving = 91;
+	h->offer_stale = true;
+	dptx_start_pending(&f->dcp);
+	KUNIT_EXPECT_EQ(test, f->dcp.tunnel_pending, (u64)0);
+	KUNIT_EXPECT_EQ(test, port->tunnel_reserving, (u64)0);
+	KUNIT_EXPECT_FALSE(test, port->tunnel_dispatch);
+	KUNIT_EXPECT_EQ(test, h->native_retries, 1U);
+	KUNIT_EXPECT_EQ(test, h->count, 0U);
+	KUNIT_EXPECT_EQ(test, f->provider_calls, 0U);
+
+	/* Delayed cleanup for the older ID cannot cancel the newer reservation. */
+	f->dcp.tunnel_pending = 92;
+	port->tunnel_reserving = 92;
+	dptx_cancel_pending(&f->dcp, 91);
+	KUNIT_EXPECT_EQ(test, f->dcp.tunnel_pending, (u64)92);
+	KUNIT_EXPECT_EQ(test, port->tunnel_reserving, (u64)92);
+	KUNIT_EXPECT_EQ(test, h->native_retries, 1U);
+
+	/* Successful reservation commits remain sticky even with owner unpublished. */
+	port->tunnel_reserving = 0;
+	port->tunnel_dispatch = true;
+	dptx_cancel_pending(&f->dcp, 92);
+	KUNIT_EXPECT_EQ(test, f->dcp.tunnel_pending, (u64)0);
+	KUNIT_EXPECT_TRUE(test, port->tunnel_dispatch);
+	KUNIT_EXPECT_EQ(test, h->native_retries, 1U);
+	f->dcp.tunnel_watch = h->original;
+}
+
+static void dcp_host_unpublished(struct dcp_clock_fixture *f)
+{
+	f->dcp.tunnel_cookie = 6;
+	f->dcp.tunnel_service = NULL;
+	f->dcp.tunnel_mux = NULL;
+	f->dcp.tunnel_pending = 91;
+	f->dcp.dptxport[0].tunnel_dispatch = false;
+	f->dcp.dptxport[0].tunnel_reserving = 91;
+}
+
+static void dcp_host_sleep_before_registry_query(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+
+	dcp_host_unpublished(f);
+	h->offer_stale = true;
+	dcp_host_set_sleep(f, true);
+	dptx_start_pending(&f->dcp);
+	KUNIT_EXPECT_EQ(test, h->offer_queries, 0U);
+	KUNIT_EXPECT_EQ(test, h->owner_checks, 0U);
+	KUNIT_EXPECT_EQ(test, f->dcp.tunnel_pending, (u64)91);
+	KUNIT_EXPECT_EQ(test, f->dcp.dptxport[0].tunnel_reserving, (u64)91);
+	KUNIT_EXPECT_EQ(test, h->native_retries, 0U);
+	dcp_host_set_sleep(f, false);
+	dptx_start_pending(&f->dcp);
+	KUNIT_EXPECT_EQ(test, h->offer_queries, 1U);
+	KUNIT_EXPECT_EQ(test, h->native_retries, 1U);
+	KUNIT_EXPECT_EQ(test, h->count, 0U);
+	f->dcp.tunnel_watch = h->original;
+}
+
+static void dcp_host_sleep_after_registry_query(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+
+	dcp_host_unpublished(f);
+	h->offer_stale = true;
+	h->sleep_after_query = true;
+	dptx_start_pending(&f->dcp);
+	KUNIT_EXPECT_EQ(test, h->offer_queries, 1U);
+	KUNIT_EXPECT_EQ(test, h->owner_checks, 0U);
+	KUNIT_EXPECT_EQ(test, f->dcp.tunnel_pending, (u64)91);
+	KUNIT_EXPECT_EQ(test, f->dcp.dptxport[0].tunnel_reserving, (u64)91);
+	KUNIT_EXPECT_EQ(test, h->native_retries, 0U);
+
+	/* A live snapshot racing sleep must also defer at the later claim check. */
+	dcp_host_set_sleep(f, false);
+	h->offer_stale = false;
+	dptx_start_pending(&f->dcp);
+	KUNIT_EXPECT_EQ(test, h->offer_queries, 2U);
+	KUNIT_EXPECT_EQ(test, h->owner_checks, 1U);
+	KUNIT_EXPECT_EQ(test, f->dcp.tunnel_pending, (u64)91);
+	KUNIT_EXPECT_EQ(test, f->dcp.dptxport[0].tunnel_reserving, (u64)91);
+	KUNIT_EXPECT_EQ(test, h->native_retries, 0U);
+	KUNIT_EXPECT_EQ(test, h->count, 0U);
+	dcp_host_set_sleep(f, false);
+	f->dcp.tunnel_watch = h->original;
+}
+
+static void dcp_host_default_false_preserves_legacy_offer(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+
+	dcp_host_unpublished(f);
+	f->dcp.dptxport[0].tunnel_reserving = 0;
+	/* A rejected opt-in registry snapshot must not become default admission. */
+	f->admission_enabled = false;
+	h->offer_stale = true;
+	dptx_start_pending(&f->dcp);
+	KUNIT_EXPECT_EQ(test, h->offer_queries, 0U);
+	KUNIT_EXPECT_EQ(test, h->owner_checks, 1U);
+	KUNIT_EXPECT_EQ(test, h->requests, 1U);
+	KUNIT_EXPECT_EQ(test, h->hpds, 1U);
+	KUNIT_EXPECT_EQ(test, h->native_retries, 0U);
+	KUNIT_EXPECT_FALSE(test, f->dcp.dptxport[0].tunnel_dispatch);
+	KUNIT_EXPECT_EQ(test, f->dcp.dptxport[0].tunnel_reserving, (u64)0);
+}
+
+static int dcp_host_native_hpd(struct apple_dcp *dcp)
+{
+	struct dcp_clock_fixture *f = dcp_host_fixture(dcp);
+	struct dcp_clock_host *h = dcp_host(f);
+
+	KUNIT_EXPECT_FALSE(f->test, dcp_lifecycle_sleeping());
+	lockdep_assert_not_held(&dcp->hpd_mutex);
+	lockdep_assert_not_held(&dcp->link_lock);
+	h->native_samples++;
+	return h->native_hpd;
+}
+
+static void dcp_host_native_update(struct apple_dcp *dcp, int connected, bool restart)
+{
+	struct dcp_clock_fixture *f = dcp_host_fixture(dcp);
+
+	KUNIT_EXPECT_FALSE(f->test, dcp_lifecycle_sleeping());
+	lockdep_assert_not_held(&dcp->hpd_mutex);
+	lockdep_assert_not_held(&dcp->link_lock);
+	KUNIT_EXPECT_EQ(f->test, connected, 1);
+	KUNIT_EXPECT_FALSE(f->test, restart);
+	KUNIT_EXPECT_FALSE(f->test, dcp->hdmi_hpd_deferred);
+	KUNIT_EXPECT_EQ(f->test, dcp->dptxport[0].tunnel_reserving, (u64)0);
+	KUNIT_EXPECT_EQ(f->test, dcp->dptxport[0].native_callbacks, 1U);
+	dcp_host(f)->native_updates++;
+}
+
+static void dcp_host_native_waiters(void)
+{
+	struct kunit *test = kunit_get_current_test();
+	struct dcp_clock_fixture *f = test->priv;
+
+	KUNIT_EXPECT_FALSE(test, dcp_lifecycle_sleeping());
+	lockdep_assert_not_held(&f->dcp.hpd_mutex);
+	lockdep_assert_not_held(&f->dcp.link_lock);
+	dcp_host(f)->native_waiters++;
+}
+
+static void dcp_host_retirement_kick(struct apple_dcp *dcp)
+{
+	dcp_host(dcp_host_fixture(dcp))->retirement_kicks++;
+}
+
+static void dcp_host_cancel_replays_native_hpd_without_retirement(struct kunit *test)
+{
+	struct dcp_clock_fixture *f = test->priv;
+	struct dcp_clock_host *h = dcp_host(f);
+	struct dptx_port *port = &f->dcp.dptxport[0];
+
+	dcp_host_unpublished(f);
+	/* The existing threaded case proves the real lease; retain its boundary here. */
+	port->native_callbacks = 1;
+	dcp_lifecycle_lock();
+	dcp_hdmi_update_locked(&f->dcp, 1, false);
+	dcp_lifecycle_unlock();
+	KUNIT_EXPECT_TRUE(test, f->dcp.hdmi_hpd_deferred);
+	KUNIT_EXPECT_EQ(test, h->count, 0U);
+
+	kunit_deactivate_static_stub(test, dptx_retry_native);
+	kunit_activate_static_stub(test, dcp_native_hpd, dcp_host_native_hpd);
+	kunit_activate_static_stub(test, dcp_hdmi_update_locked, dcp_host_native_update);
+	kunit_activate_static_stub(test, dcp_typec_kick_waiters_locked, dcp_host_native_waiters);
+	kunit_activate_static_stub(test, dcp_retirement_unplug_locked, dcp_host_retirement_kick);
+	h->native_hpd = 1;
+	dptx_cancel_pending(&f->dcp, 91);
+	KUNIT_EXPECT_EQ(test, h->native_samples, 1U);
+	KUNIT_EXPECT_EQ(test, h->native_updates, 1U);
+	KUNIT_EXPECT_EQ(test, h->native_waiters, 0U);
+	KUNIT_EXPECT_EQ(test, h->retirement_kicks, 0U);
+	KUNIT_EXPECT_EQ(test, port->native_callbacks, 1U);
+
+	/* An edge whose sink disappeared wakes waiters without unplug retirement. */
+	h->native_hpd = 0;
+	f->dcp.hdmi_hpd_deferred = true;
+	dcp_lifecycle_lock();
+	dcp_native_retry_locked(&f->dcp);
+	dcp_native_retry_locked(&f->dcp);
+	dcp_lifecycle_unlock();
+	KUNIT_EXPECT_EQ(test, h->native_samples, 2U);
+	KUNIT_EXPECT_EQ(test, h->native_updates, 1U);
+	KUNIT_EXPECT_EQ(test, h->native_waiters, 2U);
+	KUNIT_EXPECT_EQ(test, h->retirement_kicks, 0U);
+	KUNIT_EXPECT_FALSE(test, f->dcp.hdmi_hpd_deferred);
+	KUNIT_EXPECT_EQ(test, h->count, 0U);
+	port->native_callbacks = 0;
+	f->dcp.tunnel_watch = h->original;
+}
+
 static struct kunit_case dcp_host_cases[] = {
+	KUNIT_CASE(dcp_host_cancel_replays_native_hpd_without_retirement),
+	KUNIT_CASE(dcp_host_sleep_before_registry_query),
+	KUNIT_CASE(dcp_host_sleep_after_registry_query),
+	KUNIT_CASE(dcp_host_default_false_preserves_legacy_offer),
+	KUNIT_CASE(dcp_host_stale_offer_cancels_only_unpublished),
 	KUNIT_CASE(dcp_host_release_callback_success_window),
 	KUNIT_CASE(dcp_host_release_callback_timeout_late_rejected),
 	KUNIT_CASE(dcp_host_release_callback_replacement_rejected),
