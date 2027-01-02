@@ -390,6 +390,10 @@ struct cd321x {
 	struct delayed_work update_work;
 	struct usb_pd_identity cur_partner_identity;
 	bool hpd_irq_asserted;
+	bool hpd_irq_pending;
+	bool applied_valid;
+	bool reset_pending;
+	struct typec_thunderbolt_switch_data applied_cio;
 };
 
 struct sn201202x {

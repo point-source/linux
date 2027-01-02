@@ -88,4 +88,14 @@ config USB4_APPLE_SOC
 	  To compile the driver as a module, choose M here. The module
 	  will be called thunderbolt_apple.
 
+config USB4_APPLE_CIO_KUNIT_TEST
+	bool "KUnit tests for Apple ACIO transition errors" if !KUNIT_ALL_TESTS
+	depends on KUNIT=y && USB4_APPLE_SOC=y
+	default KUNIT_ALL_TESTS
+	help
+	  Exercise the real ACIO switch callback with software start, stop and
+	  power-domain wait leaves. Cover rejected active transitions,
+	  successful duplicates and propagation of final start errors after
+	  the existing single timeout retry. No hardware access is performed.
+
 endif # USB4

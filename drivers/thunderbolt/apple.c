@@ -1194,6 +1194,7 @@ static void apple_cio_stop(struct apple_cio *acio)
 {
 	int ret, i;
 
+	KUNIT_STATIC_STUB_REDIRECT(apple_cio_stop, acio);
 	lockdep_assert_held(&acio->lock);
 
 	/*
@@ -1237,6 +1238,7 @@ static int apple_cio_start(struct apple_cio *acio)
 	int i, ret;
 	u32 state;
 
+	KUNIT_STATIC_STUB_REDIRECT(apple_cio_start, acio);
 	lockdep_assert_held(&acio->lock);
 
 	/* Create device links to the power domains in order to power them on */
@@ -1346,6 +1348,7 @@ static int apple_cio_wait_powered_off(struct apple_cio *acio)
 {
 	int i, active = 0;
 
+	KUNIT_STATIC_STUB_REDIRECT(apple_cio_wait_powered_off, acio);
 	for (i = 0; i < acio->pd_list->num_pds; i++) {
 		struct device *pd_dev = acio->pd_list->pd_devs[i];
 		bool off;
@@ -1357,6 +1360,12 @@ static int apple_cio_wait_powered_off(struct apple_cio *acio)
 	}
 
 	return active;
+}
+
+static struct apple_cio *apple_cio_switch_data(struct typec_thunderbolt_switch_dev *sw)
+{
+	KUNIT_STATIC_STUB_REDIRECT(apple_cio_switch_data, sw);
+	return typec_thunderbolt_switch_get_drvdata(sw);
 }
 
 /**
@@ -1374,7 +1383,7 @@ static int apple_cio_wait_powered_off(struct apple_cio *acio)
 static int apple_cio_tbt_switch_set(struct typec_thunderbolt_switch_dev *sw,
 				    const struct typec_thunderbolt_switch_data *data)
 {
-	struct apple_cio *acio = typec_thunderbolt_switch_get_drvdata(sw);
+	struct apple_cio *acio = apple_cio_switch_data(sw);
 
 	guard(mutex)(&acio->lock);
 
@@ -1433,6 +1442,9 @@ static int apple_cio_tbt_switch_set(struct typec_thunderbolt_switch_dev *sw,
 			"Invalid cable transition from 0x%x to 0x%x, shutting down instead\n",
 			acio->current_cable_info, acio->target_cable_info);
 		acio->target_cable_info = 0;
+		apple_cio_stop(acio);
+		/* The requested active target was not applied. */
+		return -EAGAIN;
 	}
 
 	/*
@@ -1466,6 +1478,10 @@ static int apple_cio_tbt_switch_set(struct typec_thunderbolt_switch_dev *sw,
 	apple_cio_stop(acio);
 	return 0;
 }
+
+#if IS_ENABLED(CONFIG_USB4_APPLE_CIO_KUNIT_TEST)
+#include "apple-acio-test.c"
+#endif
 
 static int apple_cio_probe(struct platform_device *pdev)
 {

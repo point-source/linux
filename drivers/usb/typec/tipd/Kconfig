@@ -26,3 +26,13 @@ config TYPEC_SN201202X
 
 	  If you choose to build this driver as a dynamically linked module, the
 	  module will be called sn201202x.ko.
+
+config TYPEC_CD321X_KUNIT_TEST
+	bool "KUnit tests for CD321x transition recovery" if !KUNIT_ALL_TESTS
+	depends on KUNIT=y && TYPEC_TPS6598X_CORE=y
+	default KUNIT_ALL_TESTS
+	help
+	  Exercise the real CD321x transition helpers with software leaf
+	  callbacks. Cover failed role release, mux and router errors, applied
+	  target caching, partner reset recovery and HPD delivery retries.
+	  The tests perform no controller or PHY access.

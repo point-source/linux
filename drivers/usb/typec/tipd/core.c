@@ -6,6 +6,7 @@
  * Author: Heikki Krogerus <heikki.krogerus@linux.intel.com>
  */
 
+#include <kunit/static_stub.h>
 #include <linux/i2c.h>
 #include <linux/acpi.h>
 #include <linux/gpio/consumer.h>
@@ -580,39 +581,141 @@ static bool cd321x_data_connected(const struct cd321x_status *st)
 	return st->data_status & TPS_DATA_STATUS_DATA_CONNECTION;
 }
 
-/*
- * Switch the Type-C mux to cd321x->state. The PHY can only change modes while
- * dwc3 has released its PIPE interface: a switch under an active USB role
- * leaves the port on USB2. The role is restored by the caller afterwards.
- */
-static int cd321x_mux_set(struct tps6598x *tps)
+/* Test seams are at device/API leaves, never at the transition algorithm. */
+static enum usb_role cd321x_role_get(struct tps6598x *tps)
 {
-	struct cd321x *cd321x = container_of(tps, struct cd321x, tps);
-
-	if (usb_role_switch_get_role(tps->role_sw) != USB_ROLE_NONE)
-		usb_role_switch_set_role(tps->role_sw, USB_ROLE_NONE);
-	return typec_mux_set(cd321x->mux, &cd321x->state);
+	KUNIT_STATIC_STUB_REDIRECT(cd321x_role_get, tps);
+	return usb_role_switch_get_role(tps->role_sw);
 }
 
-static void cd321x_typec_update_mode(struct tps6598x *tps, struct cd321x_status *st)
+static int cd321x_role_set(struct tps6598x *tps, enum usb_role role)
 {
-	struct cd321x *cd321x = container_of(tps, struct cd321x, tps);
-	struct typec_thunderbolt_switch_data tbt_switch_data = {
+	KUNIT_STATIC_STUB_REDIRECT(cd321x_role_set, tps, role);
+	return usb_role_switch_set_role(tps->role_sw, role);
+}
+
+static int cd321x_mux_call(struct cd321x *cd, struct typec_mux_state *state)
+{
+	KUNIT_STATIC_STUB_REDIRECT(cd321x_mux_call, cd, state);
+	return typec_mux_set(cd->mux, state);
+}
+
+static int cd321x_orientation_set(struct tps6598x *tps,
+				  enum typec_orientation orientation)
+{
+	KUNIT_STATIC_STUB_REDIRECT(cd321x_orientation_set, tps, orientation);
+	return typec_set_orientation(tps->port, orientation);
+}
+
+static int cd321x_cio_call(struct cd321x *cd,
+			   const struct typec_thunderbolt_switch_data *data)
+{
+	KUNIT_STATIC_STUB_REDIRECT(cd321x_cio_call, cd, data);
+	return typec_thunderbolt_switch_set(cd->tbt_switch, data);
+}
+
+struct cd321x_apply_result {
+	int error;
+	int cleanup_error;
+	bool role_none;
+	bool router_off;
+	bool orientation_set;
+	bool usb2_fallback;
+};
+
+struct cd321x_target {
+	struct typec_mux_state mux;
+	struct typec_thunderbolt_switch_data cio;
+	struct typec_displayport_data dp;
+	bool hpd;
+	bool irq;
+};
+
+static int cd321x_release_role(struct tps6598x *tps)
+{
+	if (cd321x_role_get(tps) == USB_ROLE_NONE)
+		return 0;
+	return cd321x_role_set(tps, USB_ROLE_NONE);
+}
+
+/*
+ * The PHY can only change modes while dwc3 has released its PIPE interface:
+ * a switch under an active USB role leaves the port on USB2. ACIO must also
+ * be off before changing the PHY. Restore the role in the worker afterwards.
+ */
+static int cd321x_mux_set(struct cd321x *cd, struct typec_mux_state *target,
+			  enum typec_orientation orientation,
+			  struct cd321x_apply_result *result)
+{
+	const struct typec_thunderbolt_switch_data off = {
 		.state = TYPEC_THUNDERBOLT_SWITCH_OFF,
 	};
+	int ret;
 
+	ret = cd321x_release_role(&cd->tps);
+	if (ret)
+		return ret;
+	result->role_none = true;
+	ret = cd321x_cio_call(cd, &off);
+	if (ret)
+		return ret;
+	result->router_off = true;
+	ret = cd321x_orientation_set(&cd->tps, orientation);
+	if (ret)
+		return ret;
+	result->orientation_set = true;
+	return cd321x_mux_call(cd, target);
+}
+
+static bool cd321x_same_target(struct cd321x *cd,
+			       const struct cd321x_target *target)
+{
+	const struct typec_thunderbolt_switch_data *a = &cd->applied_cio;
+	const struct typec_thunderbolt_switch_data *b = &target->cio;
+
+	if (!cd->applied_valid || cd->state.alt != target->mux.alt ||
+	    cd->state.mode != target->mux.mode || a->state != b->state ||
+	    a->orientation != b->orientation)
+		return false;
+	if (b->state == TYPEC_THUNDERBOLT_SWITCH_USB4)
+		return a->usb4.eudo == b->usb4.eudo &&
+		       a->usb4.active_link_training == b->usb4.active_link_training;
+	if (b->state == TYPEC_THUNDERBOLT_SWITCH_TBT)
+		return a->tbt.cable_mode == b->tbt.cable_mode &&
+		       a->tbt.device_mode == b->tbt.device_mode &&
+		       a->tbt.enter_vdo == b->tbt.enter_vdo;
+	return true;
+}
+
+static void cd321x_commit_target(struct cd321x *cd,
+				 const struct cd321x_target *target)
+{
+	cd->state = target->mux;
+	cd->state.data = NULL;
+	cd->applied_cio = target->cio;
+	cd->applied_valid = true;
+}
+
+static void cd321x_clear_hpd(struct cd321x *cd)
+{
+	cd->hpd_irq_asserted = false;
+	cd->hpd_irq_pending = false;
+}
+
+static int cd321x_build_target(struct cd321x *cd, const struct cd321x_status *st,
+			       struct cd321x_target *target)
+{
+	struct typec_thunderbolt_data *tbt = &target->cio.tbt;
+	unsigned long mode;
+
+	*target = (struct cd321x_target){};
+	target->cio.orientation = TPS_STATUS_TO_UPSIDE_DOWN(st->status) ?
+		TYPEC_ORIENTATION_REVERSE : TYPEC_ORIENTATION_NORMAL;
 	if (!cd321x_data_connected(st)) {
-		if (cd321x->state.mode == TYPEC_STATE_SAFE)
-			return;
-		cd321x->state.alt = NULL;
-		cd321x->state.mode = TYPEC_STATE_SAFE;
-		cd321x->state.data = NULL;
-		typec_thunderbolt_switch_set(cd321x->tbt_switch, &tbt_switch_data);
-		cd321x_mux_set(tps);
-	} else if (st->data_status & TPS_DATA_STATUS_DP_CONNECTION) {
-		struct typec_displayport_data dp_data;
-		unsigned long mode;
-
+		target->mux.mode = TYPEC_STATE_SAFE;
+		return 0;
+	}
+	if (st->data_status & TPS_DATA_STATUS_DP_CONNECTION) {
 		switch (TPS_DATA_STATUS_DP_SPEC_PIN_ASSIGNMENT(st->data_status)) {
 		case TPS_DATA_STATUS_DP_SPEC_PIN_ASSIGNMENT_A:
 			mode = TYPEC_DP_STATE_A;
@@ -633,130 +736,201 @@ static void cd321x_typec_update_mode(struct tps6598x *tps, struct cd321x_status 
 			mode = TYPEC_DP_STATE_F;
 			break;
 		default:
-			dev_err(tps->dev, "Invalid DP pin assignment\n");
-			return;
+			return -EINVAL;
 		}
+		target->hpd = !!(st->data_status & CD321X_DATA_STATUS_HPD_LEVEL);
+		target->irq = !!(st->data_status & CD321X_DATA_STATUS_HPD_IRQ);
+		target->dp.status = le32_to_cpu(st->dp_sid_status.status_rx);
+		target->dp.status &= ~(DP_STATUS_HPD_STATE | DP_STATUS_IRQ_HPD);
+		if (target->hpd)
+			target->dp.status |= DP_STATUS_HPD_STATE;
+		target->dp.conf = le32_to_cpu(st->dp_sid_status.configure);
+		target->mux.alt = cd->port_altmode_dp;
+		target->mux.mode = mode;
+		target->mux.data = &target->dp;
+		return 0;
+	}
+	if (!cd->tbt_switch &&
+	    (st->data_status & (TPS_DATA_STATUS_TBT_CONNECTION |
+			       CD321X_DATA_STATUS_USB4_CONNECTION))) {
+		/* No host supplies USB4 PIPE clocks; retain explicit USB2. */
+		target->mux.mode = TYPEC_MODE_USB2;
+		return 0;
+	}
+	if (st->data_status & TPS_DATA_STATUS_TBT_CONNECTION) {
+		tbt->cable_mode = TBT_MODE |
+			TBT_SET_CABLE_SPEED(TPS_DATA_STATUS_TBT_CABLE_SPEED(st->data_status)) |
+			TBT_SET_CABLE_ROUNDED(TPS_DATA_STATUS_TBT_CABLE_GEN(st->data_status));
+		if (st->data_status & TPS_DATA_STATUS_OPTICAL_CABLE)
+			tbt->cable_mode |= TBT_CABLE_OPTICAL;
+		if (st->data_status & TPS_DATA_STATUS_ACTIVE_LINK_TRAIN)
+			tbt->cable_mode |= TBT_CABLE_LINK_TRAINING;
+		if (st->data_status & TPS_DATA_STATUS_ACTIVE_CABLE)
+			tbt->cable_mode |= TBT_CABLE_ACTIVE_PASSIVE;
+		tbt->device_mode = TBT_MODE |
+			(u32)le16_to_cpu(st->intel_vid_status.device_mode) << 16;
+		tbt->enter_vdo = (u32)le16_to_cpu(st->intel_vid_status.enter_vdo) << 16;
+		target->cio.state = TYPEC_THUNDERBOLT_SWITCH_TBT;
+		target->mux.alt = cd->port_altmode_tbt;
+		target->mux.mode = TYPEC_TBT_MODE;
+		target->mux.data = tbt;
+		return 0;
+	}
+	if (st->data_status & CD321X_DATA_STATUS_USB4_CONNECTION) {
+		target->cio.state = TYPEC_THUNDERBOLT_SWITCH_USB4;
+		target->cio.usb4.eudo = le32_to_cpu(st->usb4_status.eudo);
+		target->cio.usb4.active_link_training =
+			!!(st->data_status & TPS_DATA_STATUS_ACTIVE_LINK_TRAIN);
+		target->mux.mode = TYPEC_MODE_USB4;
+		target->mux.data = &target->cio.usb4;
+		return 0;
+	}
+	target->mux.mode = TYPEC_STATE_USB;
+	return 0;
+}
 
-		bool same_assignment = cd321x->state.alt == cd321x->port_altmode_dp &&
-				       cd321x->state.mode == mode;
+static int cd321x_usb2_fallback(struct cd321x *cd,
+				const struct cd321x_target *failed)
+{
+	struct cd321x_target fallback = {
+		.mux.mode = TYPEC_STATE_SAFE,
+		.cio.orientation = failed->cio.orientation,
+	};
+	struct cd321x_apply_result cleanup = {};
+	int ret;
 
-		dp_data.status = le32_to_cpu(st->dp_sid_status.status_rx);
+	ret = cd321x_mux_set(cd, &fallback.mux, fallback.cio.orientation, &cleanup);
+	if (ret)
+		return ret;
+	fallback.mux.mode = TYPEC_MODE_USB2;
+	ret = cd321x_mux_call(cd, &fallback.mux);
+	if (ret)
+		return ret;
+	cd321x_commit_target(cd, &fallback);
+	/* A DP request's undelivered IRQ survives temporary USB2 fallback. */
+	if (failed->mux.alt != cd->port_altmode_dp)
+		cd321x_clear_hpd(cd);
+	return 0;
+}
+
+static struct cd321x_apply_result
+cd321x_typec_update_mode(struct tps6598x *tps, const struct cd321x_status *st)
+{
+	struct cd321x *cd = container_of(tps, struct cd321x, tps);
+	struct cd321x_apply_result result = {};
+	struct cd321x_target target;
+	bool dp;
+	int ret;
+
+	lockdep_assert_held(&tps->lock);
+	ret = cd321x_build_target(cd, st, &target);
+	if (ret) {
+		result.error = ret;
+		return result;
+	}
+	dp = target.mux.alt && target.mux.alt == cd->port_altmode_dp;
+	if (dp) {
+		if (!target.irq)
+			cd->hpd_irq_asserted = false;
+		if (target.hpd && target.irq && !cd->hpd_irq_asserted)
+			cd->hpd_irq_pending = true;
+		if (target.hpd && cd->hpd_irq_pending)
+			target.dp.status |= DP_STATUS_IRQ_HPD;
+	}
+	if (cd321x_same_target(cd, &target)) {
 		/*
 		 * HPD can change without a new pin assignment. Forward every
 		 * snapshot to the HPD consumer; avoid tearing down the USB role
 		 * when the pin assignment itself did not change.
 		 */
-		dp_data.status &= ~(DP_STATUS_HPD_STATE | DP_STATUS_IRQ_HPD);
-		if (st->data_status & CD321X_DATA_STATUS_HPD_LEVEL)
-			dp_data.status |= DP_STATUS_HPD_STATE;
-		if ((st->data_status & CD321X_DATA_STATUS_HPD_IRQ) &&
-		    !cd321x->hpd_irq_asserted)
-			dp_data.status |= DP_STATUS_IRQ_HPD;
-		cd321x->hpd_irq_asserted =
-			!!(st->data_status & CD321X_DATA_STATUS_HPD_IRQ);
-		dp_data.conf = le32_to_cpu(st->dp_sid_status.configure);
-		cd321x->state.alt = cd321x->port_altmode_dp;
-		cd321x->state.data = &dp_data;
-		cd321x->state.mode = mode;
-		typec_thunderbolt_switch_set(cd321x->tbt_switch, &tbt_switch_data);
-		if (same_assignment) {
-			typec_mux_set(cd321x->mux, &cd321x->state);
-		} else if (cd321x_mux_set(tps)) {
-			cd321x->state.alt = NULL;
-			cd321x->state.mode = TYPEC_STATE_SAFE;
+		ret = dp ? cd321x_mux_call(cd, &target.mux) : 0;
+		if (ret) {
+			result.error = ret;
+			return result;
 		}
-	} else if (!cd321x->tbt_switch &&
-		   (st->data_status & (TPS_DATA_STATUS_TBT_CONNECTION |
-				       CD321X_DATA_STATUS_USB4_CONNECTION))) {
-		/*
-		 * The controller entered USB4 or Thunderbolt mode, but no USB4 host
-		 * is wired to this port, so nothing can use the lanes or a tunnel.
-		 * Keep the PHY out of USB4 mode, whose PIPE clock comes from that
-		 * missing controller, and leave USB2, which such devices still
-		 * provide on D+/D-.
-		 */
-		if (cd321x->state.alt == NULL && cd321x->state.mode == TYPEC_MODE_USB2)
-			return;
-		cd321x->state.alt = NULL;
-		cd321x->state.mode = TYPEC_MODE_USB2;
-		cd321x->state.data = NULL;
-		cd321x_mux_set(tps);
-	} else if (st->data_status & TPS_DATA_STATUS_TBT_CONNECTION) {
-		struct typec_thunderbolt_data tbt_data;
-
-		if (cd321x->state.alt == cd321x->port_altmode_tbt &&
-		   cd321x->state.mode == TYPEC_TBT_MODE)
-			return;
-
-		tbt_data.cable_mode = TBT_MODE |
-			TBT_SET_CABLE_SPEED(TPS_DATA_STATUS_TBT_CABLE_SPEED(st->data_status)) |
-			TBT_SET_CABLE_ROUNDED(TPS_DATA_STATUS_TBT_CABLE_GEN(st->data_status));
-		if (st->data_status & TPS_DATA_STATUS_OPTICAL_CABLE)
-			tbt_data.cable_mode |= TBT_CABLE_OPTICAL;
-		if (st->data_status & TPS_DATA_STATUS_ACTIVE_LINK_TRAIN)
-			tbt_data.cable_mode |= TBT_CABLE_LINK_TRAINING;
-		if (st->data_status & TPS_DATA_STATUS_ACTIVE_CABLE)
-			tbt_data.cable_mode |= TBT_CABLE_ACTIVE_PASSIVE;
-		tbt_data.device_mode = TBT_MODE |
-			(u32)le16_to_cpu(st->intel_vid_status.device_mode) << 16;
-		tbt_data.enter_vdo =
-			(u32)le16_to_cpu(st->intel_vid_status.enter_vdo) << 16;
-		cd321x->state.alt = cd321x->port_altmode_tbt;
-		cd321x->state.mode = TYPEC_TBT_MODE;
-		cd321x->state.data = &tbt_data;
-		if (cd321x_mux_set(tps)) {
-			dev_err(tps->dev, "PHY configuration failed; not starting USB4 router\n");
-			cd321x->state.mode = TYPEC_STATE_SAFE;
-			cd321x->state.alt = NULL;
-			cd321x->state.data = NULL;
-			return;
-		}
-
-		tbt_switch_data.state = TYPEC_THUNDERBOLT_SWITCH_TBT;
-		tbt_switch_data.tbt = tbt_data;
-		tbt_switch_data.orientation = TPS_STATUS_TO_UPSIDE_DOWN(st->status) ?
-						      TYPEC_ORIENTATION_REVERSE :
-						      TYPEC_ORIENTATION_NORMAL;
-		typec_thunderbolt_switch_set(cd321x->tbt_switch, &tbt_switch_data);
-	} else if (st->data_status & CD321X_DATA_STATUS_USB4_CONNECTION) {
-		struct enter_usb_data eusb_data;
-
-		if (cd321x->state.alt == NULL && cd321x->state.mode == TYPEC_MODE_USB4)
-			return;
-
-		eusb_data.eudo = le32_to_cpu(st->usb4_status.eudo);
-		eusb_data.active_link_training =
-			!!(st->data_status & TPS_DATA_STATUS_ACTIVE_LINK_TRAIN);
-
-		cd321x->state.alt = NULL;
-		cd321x->state.data = &eusb_data;
-		cd321x->state.mode = TYPEC_MODE_USB4;
-		if (cd321x_mux_set(tps)) {
-			dev_err(tps->dev, "PHY configuration failed; not starting USB4 router\n");
-			cd321x->state.mode = TYPEC_STATE_SAFE;
-			cd321x->state.alt = NULL;
-			cd321x->state.data = NULL;
-			return;
-		}
-
-		tbt_switch_data.state = TYPEC_THUNDERBOLT_SWITCH_USB4;
-		tbt_switch_data.usb4 = eusb_data;
-		tbt_switch_data.orientation = TPS_STATUS_TO_UPSIDE_DOWN(st->status) ?
-						      TYPEC_ORIENTATION_REVERSE :
-						      TYPEC_ORIENTATION_NORMAL;
-		typec_thunderbolt_switch_set(cd321x->tbt_switch, &tbt_switch_data);
-	} else {
-		if (cd321x->state.alt == NULL && cd321x->state.mode == TYPEC_STATE_USB)
-			return;
-		cd321x->state.alt = NULL;
-		cd321x->state.mode = TYPEC_STATE_USB;
-		cd321x->state.data = NULL;
-		typec_thunderbolt_switch_set(cd321x->tbt_switch, &tbt_switch_data);
-		cd321x_mux_set(tps);
+		goto accepted;
 	}
+	cd->applied_valid = false;
+	ret = cd321x_mux_set(cd, &target.mux, target.cio.orientation, &result);
+	if (!ret && target.cio.state != TYPEC_THUNDERBOLT_SWITCH_OFF)
+		ret = cd321x_cio_call(cd, &target.cio);
+	if (ret) {
+		result.error = ret;
+		if (result.role_none && result.router_off && result.orientation_set) {
+			result.cleanup_error = cd321x_usb2_fallback(cd, &target);
+			result.usb2_fallback = !result.cleanup_error;
+		}
+		return result;
+	}
+accepted:
+	cd321x_commit_target(cd, &target);
+	if (dp) {
+		cd->hpd_irq_pending = false;
+		cd->hpd_irq_asserted = target.hpd && target.irq;
+	} else {
+		cd321x_clear_hpd(cd);
+	}
+	return result;
+}
 
-	/* Clear data since it's no longer used after typec_mux_set and points to the stack */
-	cd321x->state.data = NULL;
+static int cd321x_reset_epoch(struct cd321x *cd,
+			      enum typec_orientation orientation)
+{
+	struct cd321x_target safe = {
+		.mux.mode = TYPEC_STATE_SAFE,
+		.cio.orientation = orientation,
+	};
+	struct cd321x_apply_result result = {};
+	int ret;
+
+	cd->applied_valid = false;
+	/*
+	 * cd->mux and port->mux resolve the same connector fwnode. This is
+	 * already the SAFE mux operation; typec_set_mode() would repeat it.
+	 */
+	ret = cd321x_mux_set(cd, &safe.mux, orientation, &result);
+	if (ret)
+		return ret;
+	cd321x_commit_target(cd, &safe);
+	cd321x_clear_hpd(cd);
+	cd->reset_pending = false;
+	return 0;
+}
+
+static void cd321x_properties(struct tps6598x *tps, const struct cd321x_status *st,
+			      enum typec_pwr_opmode opmode)
+{
+	KUNIT_STATIC_STUB_REDIRECT(cd321x_properties, tps, st, opmode);
+	typec_set_pwr_opmode(tps->port, opmode);
+	typec_set_pwr_role(tps->port, TPS_STATUS_TO_TYPEC_PORTROLE(st->status));
+	typec_set_vconn_role(tps->port, TPS_STATUS_TO_TYPEC_VCONN(st->status));
+	typec_set_data_role(tps->port, TPS_STATUS_TO_TYPEC_DATAROLE(st->status));
+	power_supply_changed(tps->psy);
+}
+
+static void cd321x_partner_remove(struct tps6598x *tps)
+{
+	KUNIT_STATIC_STUB_REDIRECT(cd321x_partner_remove, tps);
+	typec_unregister_partner(tps->partner);
+}
+
+static struct typec_partner *
+cd321x_partner_add(struct tps6598x *tps, struct typec_partner_desc *desc)
+{
+	KUNIT_STATIC_STUB_REDIRECT(cd321x_partner_add, tps, desc);
+	return typec_register_partner(tps->port, desc);
+}
+
+static void cd321x_partner_identity(struct tps6598x *tps)
+{
+	KUNIT_STATIC_STUB_REDIRECT(cd321x_partner_identity, tps);
+	typec_partner_set_identity(tps->partner);
+}
+
+static void cd321x_changed(struct tps6598x *tps)
+{
+	KUNIT_STATIC_STUB_REDIRECT(cd321x_changed, tps);
+	power_supply_changed(tps->psy);
 }
 
 static void cd321x_update_work(struct work_struct *work)
@@ -765,113 +939,90 @@ static void cd321x_update_work(struct work_struct *work)
 					    struct cd321x, update_work);
 	struct tps6598x *tps = &cd321x->tps;
 	struct cd321x_status st;
-	struct typec_thunderbolt_switch_data tbt_switch_data = {
-		.state = TYPEC_THUNDERBOLT_SWITCH_OFF,
-	};
-
-	guard(mutex)(&tps->lock);
-
-	st = cd321x->update_status;
-	cd321x->update_status.status_changed = 0;
-
-	bool old_connected = !!tps->partner;
-	bool new_connected = st.status & TPS_STATUS_PLUG_PRESENT;
-	bool was_disconnected = st.status_changed & TPS_STATUS_PLUG_PRESENT;
-
-	bool usb_connection = st.data_status &
-			      (TPS_DATA_STATUS_USB2_CONNECTION | TPS_DATA_STATUS_USB3_CONNECTION);
-
-	enum usb_role old_role = usb_role_switch_get_role(tps->role_sw);
-	enum usb_role new_role = USB_ROLE_NONE;
+	struct cd321x_apply_result result;
 	enum typec_pwr_opmode pwr_opmode = TYPEC_PWR_MODE_USB;
 	enum typec_orientation orientation = TYPEC_ORIENTATION_NONE;
+	enum usb_role old_role, new_role = USB_ROLE_NONE;
+	bool old_connected, new_connected, was_disconnected, is_pd, partner_changed;
+	int ret;
 
-	if (usb_connection) {
-		if (st.data_status & TPS_DATA_STATUS_USB_DATA_ROLE)
-			new_role = USB_ROLE_DEVICE;
-		else
-			new_role = USB_ROLE_HOST;
-	}
-
+	guard(mutex)(&tps->lock);
+	st = cd321x->update_status;
+	old_connected = !IS_ERR_OR_NULL(tps->partner);
+	new_connected = !!(st.status & TPS_STATUS_PLUG_PRESENT);
+	was_disconnected = !!(st.status_changed & TPS_STATUS_PLUG_PRESENT);
+	if (st.data_status & (TPS_DATA_STATUS_USB2_CONNECTION | TPS_DATA_STATUS_USB3_CONNECTION))
+		new_role = st.data_status & TPS_DATA_STATUS_USB_DATA_ROLE ?
+			USB_ROLE_DEVICE : USB_ROLE_HOST;
 	if (new_connected) {
 		pwr_opmode = TPS_POWER_STATUS_PWROPMODE(st.pwr_status);
 		orientation = TPS_STATUS_TO_UPSIDE_DOWN(st.status) ?
 			TYPEC_ORIENTATION_REVERSE : TYPEC_ORIENTATION_NORMAL;
 	}
-
-	bool is_pd = pwr_opmode == TYPEC_PWR_MODE_PD;
-	bool partner_changed = old_connected && new_connected &&
-		(was_disconnected ||
-		 (is_pd && memcmp(&st.partner_identity,
-				  &cd321x->cur_partner_identity, sizeof(struct usb_pd_identity))));
-
-	/* If we are switching from an active role, transition to USB_ROLE_NONE first */
-	if (old_role != USB_ROLE_NONE && (new_role != old_role || was_disconnected))
-		usb_role_switch_set_role(tps->role_sw, USB_ROLE_NONE);
-
-	/* Process partner disconnection or change */
-	if (!new_connected || partner_changed) {
-		if (!IS_ERR(tps->partner))
-			typec_unregister_partner(tps->partner);
+	is_pd = pwr_opmode == TYPEC_PWR_MODE_PD;
+	partner_changed = old_connected && new_connected && (was_disconnected ||
+		(is_pd && memcmp(&st.partner_identity, &cd321x->cur_partner_identity,
+				 sizeof(st.partner_identity))));
+	if (was_disconnected || partner_changed ||
+	    (!new_connected && (old_connected || !cd321x->applied_valid ||
+				cd321x->state.mode != TYPEC_STATE_SAFE)))
+		cd321x->reset_pending = true;
+	/* Keep the epoch latch even if this work consumes the original edge. */
+	cd321x->update_status.status_changed = 0;
+	old_role = cd321x_role_get(tps);
+	if (old_role != USB_ROLE_NONE && (new_role != old_role || cd321x->reset_pending)) {
+		ret = cd321x_role_set(tps, USB_ROLE_NONE);
+		if (ret)
+			goto failed;
+	}
+	if (cd321x->reset_pending) {
+		ret = cd321x_reset_epoch(cd321x, orientation);
+		if (ret)
+			goto failed;
+		if (old_connected)
+			cd321x_partner_remove(tps);
 		tps->partner = NULL;
 	}
-
-	/* If there was a disconnection, set PHY to off */
-	if (!new_connected || was_disconnected) {
-		typec_thunderbolt_switch_set(cd321x->tbt_switch, &tbt_switch_data);
-		cd321x->state.alt = NULL;
-		cd321x->state.mode = TYPEC_STATE_SAFE;
-		cd321x->state.data = NULL;
-		typec_set_mode(tps->port, TYPEC_STATE_SAFE);
-		cd321x->hpd_irq_asserted = false;
-		typec_mux_set(cd321x->mux, &cd321x->state);
-	}
-
-	/* Update Type-C properties */
-	typec_set_pwr_opmode(tps->port, pwr_opmode);
-	typec_set_pwr_role(tps->port, TPS_STATUS_TO_TYPEC_PORTROLE(st.status));
-	typec_set_vconn_role(tps->port, TPS_STATUS_TO_TYPEC_VCONN(st.status));
-	typec_set_orientation(tps->port, orientation);
-	typec_set_data_role(tps->port, TPS_STATUS_TO_TYPEC_DATAROLE(st.status));
-	power_supply_changed(tps->psy);
-
-	/* If the plug is disconnected, we are done */
+	cd321x_properties(tps, &st, pwr_opmode);
 	if (!new_connected)
 		return;
+	if (IS_ERR_OR_NULL(tps->partner)) {
+		struct usb_pd_identity previous = cd321x->cur_partner_identity;
+		struct typec_partner_desc desc = { .usb_pd = is_pd };
 
-	/* Set up partner if we were previously disconnected (or changed). */
-	if (!tps->partner) {
-		struct typec_partner_desc desc = { };
-
-		desc.usb_pd = is_pd;
-		desc.accessory = TYPEC_ACCESSORY_NONE; /* XXX: handle accessories */
-
-		if (desc.usb_pd) {
-			/* The Type-C core retains this pointer after work returns. */
+		if (is_pd) {
+			/* Stable lifetime for Type-C core; restore on registration failure. */
 			cd321x->cur_partner_identity = st.partner_identity;
 			desc.identity = &cd321x->cur_partner_identity;
 		}
-
-		tps->partner = typec_register_partner(tps->port, &desc);
+		tps->partner = cd321x_partner_add(tps, &desc);
 		if (IS_ERR(tps->partner)) {
-			dev_warn(tps->dev, "%s: failed to register partner\n", __func__);
-			return;
+			cd321x->cur_partner_identity = previous;
+			ret = PTR_ERR(tps->partner);
+			goto failed;
 		}
-
-		if (desc.identity) {
-			typec_partner_set_identity(tps->partner);
-			cd321x->cur_partner_identity = st.partner_identity;
-		}
+		if (desc.identity)
+			cd321x_partner_identity(tps);
 	}
-
-	/* Update the TypeC MUX/PHY state */
-	cd321x_typec_update_mode(tps, &st);
-
-	/* Launch the USB role switch */
-	usb_role_switch_set_role(tps->role_sw, new_role);
-
-	power_supply_changed(tps->psy);
+	result = cd321x_typec_update_mode(tps, &st);
+	if (result.error) {
+		dev_warn(tps->dev, "Type-C target failed: %d, USB2 fallback=%u cleanup=%d\n",
+			 result.error, result.usb2_fallback, result.cleanup_error);
+		if (!result.usb2_fallback)
+			return;
+	}
+	ret = cd321x_role_set(tps, new_role);
+	if (ret)
+		goto failed;
+	cd321x_changed(tps);
+	return;
+failed:
+	dev_warn(tps->dev, "Type-C transition incomplete: %d\n", ret);
 }
+
+#if IS_ENABLED(CONFIG_TYPEC_CD321X_KUNIT_TEST)
+#include "cd321x-test.c"
+#endif
 
 static void cd321x_queue_status(struct cd321x *cd321x)
 {
