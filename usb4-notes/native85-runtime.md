@@ -70,13 +70,59 @@ the reason remains unresolved. DP video success does not qualify PCIe
 tunneling, and the selected zero error IRQ counters do not establish that the
 whole machine is error-free.
 
-Next is one fresh guarded disconnect followed by a separate reconnect to
-check sticky dispatch across owner retirement and reuse. An independent
-source review is also preparing a bounded improvement for cancellation of an
-unpublished tunnel reservation. Clearing isolation after a real tunnel claim
-is a different problem and remains unsupported. Other displays, dock chains,
-native coexistence and broader suspend/resume compatibility remain open.
+The disconnect and warm-reconnect results below extend this first-attachment
+control. The next source change addresses cancellation of an unpublished
+tunnel reservation. Clearing isolation after a real tunnel claim remains
+unsupported. Other displays, dock chains, native coexistence and broader
+suspend/resume compatibility remain open.
 
 No PR, default-policy change, human-review claim or DCO statement is made.
 Original private logs, camera data, failed attempts and prior boot records
 remain preserved; none are embedded in this document.
+
+## Completed retirement and warm reattachment
+
+A separate one-OFF case verified its current owner from a fresh post-readiness
+frame snapshot correlated with the submitted-frame event. The passive frame
+arrived without needing the ordinary-window fallback. The extended observer
+freshly attached35 typed functions, including the existing frame metadata
+bridge; this did not reuse a BPF object or an old field offset.
+
+Exactly one releaseDisplay request returned0 in1.378ms. Its stored result
+became0 before successful route release and owner clearing. Six entry/return
+spans matched; two earlier owner-busy retries issued no extra release request.
+The source, service, watch, retiring claim and route cleared while the old
+cookie remained the monotonic watermark. USB4 disappeared, PCI returned to
+its original five-function topology, external scanout stopped and the internal
+display stayed active. Trace closure and all reported loss checks passed.
+
+A new one-ON case then observed the sticky dispatch tag still set before the
+new claim, with both native callback counts0. A fresh source and claim were
+assigned; all22 current DPTX callback pairs succeeded. HBR3 and four lanes
+were accepted again, and the first mode returned automatically as72Hz RGB10
+PQ/BT.2020, without another Mutter Apply request. Native EDID and its three
+checksums remained valid. An original camera frame shows picture and the HDR
+badge. Its699 contiguous camera buffers include two empty buffers, retained
+as gaps. This is a bounded warm-reconnect result, not prolonged stability or
+native-role handback coverage.
+
+## Broader diagnostic baseline
+
+The filtered capture stream is not the complete kernel journal. A bounded
+full-journal review retained13 diagnostic records covering PHY pipe-handler
+locking, CIO command timeouts, PCI link/resource assignment, DCP clock/PMU
+messages and USB power-management notices. All13 selected messages and their
+repeat counts also occur in both the admitted84 rear-port control and the
+first85 attachment. PHY/CIO diagnostics precede claim and DP activation in
+all three cases. This is evidence that they predate the85 dispatcher change,
+not a proof that they are harmless or cannot affect another display.
+
+PCI message receipt order relative to DP completion differs in the warm case;
+that concurrent ordering difference is preserved. The first85 capture also
+contains an additional display-clock factor fallback notice. No causal fix,
+whole-kernel error-free claim or physical timing-accuracy result follows from
+the comparison. Existing log traces were used; no Apple binary or disassembly
+was inspected.
+
+The next independent source change is documented in
+[Cancel unpublished DPTX reservations](native86-unpublished-reservation.md).
